@@ -14,7 +14,8 @@
     "prepackage": "npm run sync:ui",
     "package": "electron-forge package",
     "premake": "npm run sync:ui",
-    "make": "electron-forge make"
+    "make": "electron-forge make",
+    "test": "node --test tests/slice0.test.cjs"
   },
   "devDependencies": {
     "@electron-forge/cli": "^7.8.1",

@@ -1,5 +1,25 @@
 # TuningSea Desktop — Design (Phase 0)
 
+> **[Repo status — updated after Slice 0 + repo cleanup]** Phase-0 sections below (notably §0
+> and §7) describe the repository **as found in Phase 0** and are kept verbatim as history.
+> Where they mention the old layout, the current state is:
+>
+> - The desktop app lives in `app/` (was `DESKTOP_APPLICATION/`); `docs/` and `.gitignore` are
+>   at the repo root — commit `b040a13`.
+> - **One UI source of truth: `app/ui/`** (HTML, JS, CSS). The TuningSea design shell (screens,
+>   sidebar, routing) was **merged** with the Slice-0 walking skeleton; the mock `WEB/` frontend,
+>   `slice0/` and the `sync-ui.cjs` build step were removed, and the unbuilt screens stay in the
+>   markup but hidden per §1 — **frontend-merge commit `2598562`**. `WEB/index.html` no longer
+>   exists; there is no browser preview.
+> - Python dependencies are pinned + locked in `app/pyproject.toml` + committed `app/uv.lock`
+>   (LlamaFactory pinned by git commit `1dd33bae0f560f05549a9fd9a9492348ee2589a6`, never a
+>   version string); venv via `uv sync --locked --python 3.13.15` → `app/.venv` — commit
+>   `3bec1b2`. The interim root `.venv-lf` was verified against it, then deleted.
+> - Exactly one README, at the repo root — commit `2a392d5`. The LlamaFactory checkout sits
+>   outside this repo at `D:\07_development\third_party\LlamaFactory` (clean at the pinned commit).
+> - The `TS_CAPTURE_PATH` screenshot instrumentation was removed from `app/main.cjs`; captures
+>   come from test tooling, not app source.
+
 Status: **proposal for review**. Phase 0 is investigation + plan only; no product code has been
 written. Everything labelled **[verified]** was run on this machine with the command shown;
 **[read]** means read from the checked-out source; **[inferred]** means reasoned, not executed.

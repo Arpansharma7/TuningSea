@@ -1,0 +1,64 @@
+{
+  "config_version": 1,
+  "unverified": true,
+  "note": "Machine Sense thresholds (DESIGN.md 3.1/10). Every number here is a memory ESTIMATE, not a measured run: tiers stay unverified:true until real trainer_log VRAM measurements confirm them. Thresholds live only in this file - code never hard-codes them, and GPU model names are never used for tiering.",
+  "tiers": {
+    "high": {
+      "min_vram_gb": 16.0,
+      "basis": "16 GB or more measured VRAM leaves margin for ~7B full-precision training plus optimizer state and activations."
+    },
+    "medium": {
+      "min_vram_gb": 8.0,
+      "basis": "~7B at 4 bits is roughly 3.5 GB of weights plus adapters/activations/overhead ≈ 6.5 GB; 8 GB leaves headroom."
+    },
+    "low": {
+      "min_vram_gb": 4.0,
+      "basis": "~1-3B at 4 bits is roughly 0.5-1.5 GB of weights; with gradient checkpointing and batch 1 it fits a 4 GB card."
+    }
+  },
+  "unsupported": {
+    "min_vram_gb": 4.0,
+    "basis": "Below 4 GB the 4-bit training overhead (CUDA context, allocator, activations) does not fit with any margin; the CPU-only path is offered instead."
+  },
+  "free_memory": {
+    "min_free_vram_gb": 1.5,
+    "min_free_ram_gb": 2.0,
+    "basis": "Free-memory headroom checked just before starting: other apps and the CUDA context need slack beyond the estimate."
+  },
+  "model_fit_classes": [
+    {
+      "id": "tiny_1b",
+      "label": "tiny models (~1B, 4-bit)",
+      "estimated_vram_gb": 2.5,
+      "basis": "1B params x 0.5 byte/param (4-bit) ≈ 0.5 GB + activations/allocator/CUDA overhead."
+    },
+    {
+      "id": "small_3b",
+      "label": "small models (~3B, 4-bit)",
+      "estimated_vram_gb": 4.5,
+      "basis": "3B params x 0.5 byte/param (4-bit) ≈ 1.5 GB + adapters, activations, context."
+    },
+    {
+      "id": "seven_b_qlora",
+      "label": "~7B models (4-bit memory-saving training)",
+      "estimated_vram_gb": 6.5,
+      "basis": "7B params x 0.5 byte/param (4-bit) ≈ 3.5 GB + LoRA optimizer state, activations, context."
+    },
+    {
+      "id": "seven_b_8bit",
+      "label": "~7B models (8-bit)",
+      "estimated_vram_gb": 9.0,
+      "basis": "7B params x 1 byte/param (8-bit) ≈ 7 GB + overhead."
+    },
+    {
+      "id": "seven_b_full",
+      "label": "~7B models (full precision)",
+      "estimated_vram_gb": 17.0,
+      "basis": "7B params x 2 bytes/param (fp16/bf16) ≈ 14 GB + optimizer/activations."
+    }
+  ],
+  "preflight": {
+    "block_below_disk_free_gb": 10.0,
+    "basis": "Checkpoints and outputs are written during training; below 10 GB free a run is likely to fail mid-way."
+  }
+}

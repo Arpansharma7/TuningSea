@@ -1,0 +1,247 @@
+"""Machine Sense: capability tiers, plain-language verdicts, preflight (DESIGN §3.1).
+
+Pure functions over a *measured* profile - no I/O, no GPU-name inference: tiering
+uses only measured VRAM/CUDA capability, never the model string (a 4 GB RTX 2050
+and any other 4 GB card classify identically). Thresholds live in ONE config
+file (`config/machine_sense.json`) and every threshold stays `unverified: true`
+until real runs confirm it (DESIGN §10). Model presets/recommendations arrive in
+slice 3; this module only classifies and explains what was measured.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "machine_sense.json"
+
+# Best-to-worst tier order; must match the descending min_vram_gb thresholds.
+TIER_ORDER = ("high", "medium", "low", "unsupported")
+
+VERDICTS = {
+    "high": "Ready to train",
+    "medium": "Ready to train",
+    "low": "Will be slow",
+    "unsupported": "Not supported on this computer",
+}
+
+# What each tier constrains, in plain words (§3.1 UI: "what it limits").
+TIER_LIMITS = {
+    "high": "Nothing in particular: larger models, longer text and bigger batches are within reach.",
+    "medium": "About 7B-class models in memory-saving mode; much larger models are out of reach.",
+    "low": "Smaller models, shorter text and conservative memory settings - expect slow progress.",
+    "unsupported": "GPU training is not available here; only the slow CPU path can be used.",
+}
+
+_GB = 1024**3
+
+
+@lru_cache(maxsize=1)
+def load_config() -> dict[str, Any]:
+    with CONFIG_PATH.open(encoding="utf-8") as handle:
+        config = json.load(handle)
+    required = ("config_version", "unverified", "tiers", "model_fit_classes", "preflight", "free_memory")
+    missing = [key for key in required if key not in config]
+    if missing:
+        raise ValueError(f"machine_sense config is missing: {', '.join(missing)}")
+    if not isinstance(config["tiers"], dict) or not set(TIER_ORDER[:-1]) <= set(config["tiers"]):
+        raise ValueError("machine_sense config tiers must define high/medium/low")
+    thresholds = [config["tiers"][tier]["min_vram_gb"] for tier in TIER_ORDER[:-1]]
+    if thresholds != sorted(thresholds, reverse=True):
+        raise ValueError("machine_sense tier thresholds must descend high -> low")
+    if config["unverified"] is not True:
+        raise ValueError("machine_sense config must stay unverified until measured runs exist (DESIGN 10)")
+    return config
+
+
+def _gb(value_bytes: int | float | None) -> float | None:
+    return None if value_bytes is None else round(value_bytes / _GB, 2)
+
+
+def _tier_for(vram_bytes: int, config: dict[str, Any]) -> str:
+    vram_gb = vram_bytes / _GB
+    for tier in TIER_ORDER[:-1]:
+        if vram_gb >= config["tiers"][tier]["min_vram_gb"]:
+            return tier
+    return "unsupported"
+
+
+def classify(profile: dict[str, Any]) -> dict[str, Any]:
+    """Classify a measured hardware profile.
+
+    Expected profile keys:
+      gpu: {present, vram_total_bytes, vram_free_bytes, cuda_available}
+      ram: {total_bytes, available_bytes}
+      bitsandbytes: {available, reason}
+    """
+    config = load_config()
+    gpu = profile.get("gpu") or {}
+    ram = profile.get("ram") or {}
+    bnb = profile.get("bitsandbytes") or {}
+
+    present = bool(gpu.get("present"))
+    cuda_ok = bool(gpu.get("cuda_available"))
+    total = gpu.get("vram_total_bytes")
+    free = gpu.get("vram_free_bytes")
+    ram_total = ram.get("total_bytes")
+    ram_free = ram.get("available_bytes")
+
+    reasons: list[str] = []
+    warnings: list[str] = []
+
+    if not present:
+        tier = "unsupported"
+        verdict_copy = (
+            "No usable graphics processor was found for training. "
+            "Very small models can still train on the CPU, which is slow."
+        )
+    elif not cuda_ok:
+        tier = "unsupported"
+        verdict_copy = (
+            "The graphics processor can't be used for training by this build of PyTorch (CPU-only build). "
+            "Very small models can still train on the CPU, which is slow."
+        )
+    elif total is None:
+        tier = "unsupported"
+        verdict_copy = (
+            "The graphics processor was found, but its memory size could not be read, so training will not be started."
+        )
+    else:
+        tier = _tier_for(total, config)
+        if tier == "unsupported":
+            minimum = config["unsupported"]["min_vram_gb"]
+            verdict_copy = (
+                f"Graphics memory is {_gb(total)} GB, below the {minimum} GB this app needs for GPU training. "
+                "Very small models can still train on the CPU, which is slow."
+            )
+        elif tier == "low":
+            verdict_copy = f"You have {_gb(total)} GB of graphics memory, so we'll use smaller models and shorter text."
+        elif tier == "medium":
+            verdict_copy = f"{_gb(total)} GB of graphics memory - about 7B models in memory-saving mode should fit."
+        else:
+            verdict_copy = (
+                f"{_gb(total)} GB of graphics memory - enough for larger models, longer text and bigger batches."
+            )
+
+    if present and total is not None:
+        free_text = "unknown" if free is None else f"{_gb(free)} GB free right now"
+        reasons.append(f"Graphics memory: {_gb(total)} GB total, {free_text}.")
+    if ram_total is not None:
+        ram_free_text = "unknown" if ram_free is None else f"{_gb(ram_free)} GB free right now"
+        reasons.append(f"Memory (RAM): {_gb(ram_total)} GB total, {ram_free_text}.")
+    reasons.append(f"Memory-saving 4-bit training: {bnb.get('reason', 'unknown state')}.")
+
+    free_now_cfg = config["free_memory"]
+    if tier != "unsupported" and free is not None and free < free_now_cfg["min_free_vram_gb"] * _GB:
+        warnings.append(f"Only {_gb(free)} GB of graphics memory is free right now - close other apps before training.")
+    if ram_free is not None and ram_free < free_now_cfg["min_free_ram_gb"] * _GB:
+        warnings.append(f"Only {_gb(ram_free)} GB of memory is free right now - close other apps before training.")
+
+    fit: list[dict[str, Any]] = []
+    for model_class in config["model_fit_classes"]:
+        estimate = float(model_class["estimated_vram_gb"])
+        if tier == "unsupported" or total is None:
+            fits = False
+            reason = "No usable graphics processor for GPU training."
+        else:
+            fits = estimate <= total / _GB
+            if not fits:
+                reason = f"Needs about {estimate} GB; this computer has {_gb(total)} GB."
+            elif free is not None and estimate > free / _GB:
+                reason = f"Fits this card ({_gb(total)} GB), but only {_gb(free)} GB is free right now."
+            else:
+                reason = f"About {estimate} GB of your {_gb(total)} GB graphics memory."
+        fit.append(
+            {
+                "id": model_class["id"],
+                "label": model_class["label"],
+                "estimated_vram_gb": estimate,
+                "unverified": True,
+                "fits": fits,
+                "reason": reason,
+            }
+        )
+
+    bnb_available = bool(bnb.get("available"))
+    result: dict[str, Any] = {
+        "tier": tier,
+        "unverified": bool(config["unverified"]),
+        "config_version": config["config_version"],
+        "verdict": VERDICTS[tier],
+        "verdict_copy": verdict_copy,
+        "reasons": reasons,
+        "limits": TIER_LIMITS[tier],
+        "warnings": warnings,
+        "qlora": {
+            "available": bnb_available,
+            "reason": bnb.get("reason") if bnb.get("reason") else "bitsandbytes state unknown",
+        },
+        "cpu_mode": {
+            "note": (
+                "Only the CPU path is usable here: very small models, slowly."
+                if tier == "unsupported"
+                else "The GPU path is available; CPU training would be much slower."
+            )
+        },
+        "fit": fit,
+    }
+    if free is not None:
+        result["vram_free_now_gb"] = _gb(free)
+    if total is not None:
+        result["vram_total_gb"] = _gb(total)
+    return result
+
+
+def run_preflight(hardware: dict[str, Any]) -> dict[str, Any]:
+    """Hardware-only readiness check: what can start *right now* (DESIGN §3).
+
+    Slice 1 scope: GPU/tier, disk, free memory, internet. Dataset/model checks
+    arrive with the slices that own them.
+    """
+    config = load_config()
+    machine_sense = hardware["machine_sense"]
+    disk = hardware["disk"]["data_directory"]
+    internet = hardware["internet"]
+
+    blockers: list[dict[str, str]] = []
+    warnings: list[dict[str, str]] = []
+
+    if machine_sense["tier"] == "unsupported":
+        blockers.append({"code": "no_gpu_training", "message": machine_sense["verdict_copy"]})
+
+    disk_free_gb = disk["free_bytes"] / _GB
+    block_below = float(config["preflight"]["block_below_disk_free_gb"])
+    if disk_free_gb < block_below:
+        blockers.append(
+            {
+                "code": "low_disk",
+                "message": (
+                    f"Only {round(disk_free_gb, 1)} GB free on {disk['path']}; "
+                    f"training saves checkpoints and needs at least {block_below} GB."
+                ),
+            }
+        )
+
+    for warning in machine_sense["warnings"]:
+        warnings.append({"code": "low_free_memory", "message": warning})
+    if not internet.get("online"):
+        warnings.append(
+            {
+                "code": "offline",
+                "message": (
+                    "No internet connection right now. Local work still runs, but downloading a model would fail."
+                ),
+            }
+        )
+
+    return {
+        "checked_at": datetime.now(UTC).isoformat(),
+        "ok": not blockers,
+        "blockers": blockers,
+        "warnings": warnings,
+        "tier": machine_sense["tier"],
+        "unverified": machine_sense["unverified"],
+    }

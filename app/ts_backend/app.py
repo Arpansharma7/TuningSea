@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from .observability.logging import configure_logging, get_logger
+from .observability.logging import get_logger
 from .security.auth import (
     UNAUTHENTICATED_PATHS,
     host_ok,

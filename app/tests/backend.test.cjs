@@ -77,6 +77,16 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   assert.ok(!/defaults\s*=/.test(app), 'no mock defaults');
   assert.ok(app.includes('window.tuningSea'), 'slice-0 bridge used for real health');
 
+  // slice 1: hardware comes from the backend payload, never hard-coded numbers
+  assert.ok(!/\b(RTX|GeForce|Quadro)\s*\d{3,4}\b/.test(app), 'no hard-coded GPU names');
+  assert.ok(!/vram\.used|hw\.storage\.capacityPct/.test(app), 'old mock hardware shape removed');
+  assert.ok(app.includes('machine_sense'), 'Machine Sense renders the backend payload');
+  assert.ok(app.includes('desktop.hardware()'), 'hardware fetched through the bridge');
+  assert.ok(app.includes('desktop.preflight()'), 'readiness check fetched through the bridge');
+  const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
+  assert.ok(preload.includes('/v1/system/hardware'), 'preload exposes hardware');
+  assert.ok(preload.includes('/v1/system/preflight'), 'preload exposes preflight');
+
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(!css.includes('compute-visual'), 'unused compute-visual rule removed');
   assert.ok(!css.includes('compute-die'), 'unused image reference removed');

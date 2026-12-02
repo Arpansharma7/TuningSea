@@ -2,9 +2,10 @@
  *
  * Shell, routing and screen layout come from the original TuningSea design
  * system (its standalone web mock was merged in here and removed). Only the
- * Status screen is wired to real data through the
- * desktop bridge (window.tuningSea); every other screen is layout without data
- * and hidden in the nav until the slice that builds it lands (DESIGN.md §1/§8).
+ * Status screen is wired to real data through the desktop bridge
+ * (window.tuningSea): backend health (slice 0) and the Machine Sense hardware
+ * check (slice 1). Every other screen is layout without data and hidden in the
+ * nav until the slice that builds it lands (DESIGN.md §1/§8).
  * No mock data: all screen content arrives as arguments from real backend data.
  */
 'use strict';
@@ -113,7 +114,18 @@ function chart(values, options = {}) {
   return `<figure class="chart-wrap"><svg class="chart" viewBox="0 0 600 190" role="img" aria-label="${esc(options.y || 'Value')} by ${esc(options.x || 'step')}"><g class="chart-grid"><path d="M34 35H582M34 77H582M34 119H582M34 160H582M171 20V160M308 20V160M445 20V160"/></g><polyline class="chart-line" points="${pts}"/>${points.map((p, i) => `<circle cx="${p.x}" cy="${p.y}" r="4" fill="transparent" tabindex="0"><title>${esc(options.x || 'Point')} ${i + 1}: ${esc(p.v)}</title></circle>`).join('')}<text class="chart-axis" x="34" y="182">${esc(options.x || '')}</text><text class="chart-axis" x="8" y="16">${esc(options.y || '')}</text></svg>${options.takeaway ? `<figcaption class="takeaway">${esc(options.takeaway)}</figcaption>` : ''}</figure>`;
 }
 
-// --- Status screen (Slice 0): real backend health through the desktop bridge ---
+// --- Status screen (Slices 0-1): real backend health + hardware via the desktop bridge ---
+
+const GB = 1024 ** 3;
+
+// Last real payloads. Re-visiting the screen renders them again without
+// re-checking (and re-recording) hardware; "Check readiness now" re-measures.
+let hardwareCache = null;
+let preflightResult = null;
+
+function gb(bytes) {
+  return bytes == null ? 'n/a' : (bytes / GB).toFixed(1);
+}
 
 function messageScreen(title, bodyHtml) {
   return `<div class="grid"><section class="card span-12 message-screen">
@@ -134,18 +146,46 @@ async function renderHealth() {
     const res = await desktop.health();
     if (res.status === 200 && res.data && res.data.status === 'ok') {
       const h = res.data;
-      view.innerHTML = `<div class="grid"><section class="card span-12 message-screen">
-        <div class="label">TuningSea Studio</div>
-        <h1>Backend ready</h1>
-        <p class="muted">Local backend is running on this computer. Training is not part of this slice.</p>
-        <div class="metric"><div class="row"><span>Service</span><span>${esc(h.service)}</span></div></div>
-        <div class="metric"><div class="row"><span>App version</span><span>${esc(h.app_version)}</span></div></div>
-        <div class="metric"><div class="row"><span>Schema version</span><span>${esc(h.schema_version)}</span></div></div>
-        <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
-        <div class="metric"><div class="row"><span>Uptime</span><span>${esc(h.uptime_seconds)}s</span></div></div>
-        <div class="metric"><div class="row"><span>Bind</span><span>${esc(h.bind.host)} (localhost only)</span></div></div>
-        <div class="metric"><div class="row"><span>Platform</span><span>${esc(h.platform)} ${esc(h.python)}</span></div></div>
-      </section></div>`;
+      if (!hardwareCache) {
+        const hwRes = await desktop.hardware();
+        if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) {
+          hardwareCache = hwRes.data;
+        } else {
+          const detail = hwRes.status && hwRes.status !== 200
+            ? `The backend answered with status ${hwRes.status}.`
+            : 'No hardware data came back.';
+          view.innerHTML = `<div class="grid"><section class="card span-8 message-screen">
+            <div class="label">TuningSea Studio</div>
+            <h1>Backend ready</h1>
+            <p class="muted">Local backend is running on this computer.</p>
+            <div class="metric"><div class="row"><span>Service</span><span>${esc(h.service)}</span></div></div>
+            <div class="metric"><div class="row"><span>App version</span><span>${esc(h.app_version)}</span></div></div>
+            <div class="metric"><div class="row"><span>Bind</span><span>${esc(h.bind.host)} (localhost only)</span></div></div>
+          </section>
+          <section class="card"><div class="label">Your computer</div>
+            <p class="muted">The hardware check failed. ${esc(detail)}</p>
+            ${button('Check readiness now', 'preflight-check')}
+          </section></div>`;
+          if (hasRendered) view.focus({ preventScroll: true });
+          hasRendered = true;
+          return;
+        }
+      }
+      view.innerHTML = `<div class="grid">
+        <section class="card span-8 message-screen">
+          <div class="label">TuningSea Studio</div>
+          <h1>Backend ready</h1>
+          <p class="muted">Local backend is running on this computer. Training is not part of this slice.</p>
+          <div class="metric"><div class="row"><span>Service</span><span>${esc(h.service)}</span></div></div>
+          <div class="metric"><div class="row"><span>App version</span><span>${esc(h.app_version)}</span></div></div>
+          <div class="metric"><div class="row"><span>Schema version</span><span>${esc(h.schema_version)}</span></div></div>
+          <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
+          <div class="metric"><div class="row"><span>Uptime</span><span>${esc(h.uptime_seconds)}s</span></div></div>
+          <div class="metric"><div class="row"><span>Bind</span><span>${esc(h.bind.host)} (localhost only)</span></div></div>
+          <div class="metric"><div class="row"><span>Platform</span><span>${esc(h.platform)} ${esc(h.python)}</span></div></div>
+        </section>
+        ${machineSense(hardwareCache, preflightResult)}
+      </div>`;
     } else {
       view.innerHTML = messageScreen('Backend not ready',
         '<p class="muted">The local backend responded unexpectedly. Check local logs.</p>');
@@ -160,18 +200,70 @@ async function renderHealth() {
   hasRendered = true;
 }
 
-// --- Machine Sense card (Slice 1 wires real hardware numbers into this layout) ---
+// "Check readiness now": fresh measurement (backend records it), then show the
+// hardware-only blockers/warnings inline and refresh the card.
+async function runPreflight() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  const btn = $('[data-action="preflight-check"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  try {
+    const pfRes = await desktop.preflight();
+    if (pfRes.status !== 200 || !pfRes.data) {
+      toast(`Readiness check failed (status ${pfRes.status}).`);
+      return;
+    }
+    preflightResult = pfRes.data;
+    const hwRes = await desktop.hardware();
+    if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) hardwareCache = hwRes.data;
+    renderHealth();
+    toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
+  } catch (err) {
+    toast(`Readiness check failed: ${err && err.message ? err.message : 'unknown error'}`);
+  }
+}
 
-function machineSense(hw) {
+// --- Machine Sense card (slice 1): measured payload from GET /v1/system/hardware ---
+
+function machineSense(hw, preflight) {
+  const ms = hw.machine_sense;
+  const gpu = hw.gpu;
+  const ram = hw.ram;
+  const disk = hw.disk.data_directory;
+  const vramTotal = gpu.vram_total_bytes;
+  const vramFree = gpu.vram_free_bytes;
+  const vramUsed = vramTotal != null && vramFree != null ? vramTotal - vramFree : null;
   const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
-  const vramPct = pct(hw.vram.used, hw.vram.total);
-  const ramPct = pct(hw.ram.used, hw.ram.total);
+  const vramPct = vramUsed != null && vramTotal ? pct(vramUsed, vramTotal) : 0;
+  const ramPct = pct(ram.used_bytes, ram.total_bytes);
+  const storagePct = pct(disk.used_bytes, disk.total_bytes);
+  const tierLabels = { high: 'High tier', medium: 'Medium tier', low: 'Low tier', unsupported: 'Unsupported' };
+  const gpuName = gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected';
+  const checkedAt = new Date(hw.checked_at);
+  const tierReasons = (ms.reasons || []).map((r) => `<div class="meta">${esc(r)}</div>`).join('');
+  const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${esc(f.label)} ${info('memory estimate', f.reason)}</span><span>${f.fits ? 'Fits' : 'Too big'}</span></div>`).join('');
+  const warnings = (ms.warnings || []).map((w) => `<div class="meta">${esc(w)}</div>`).join('');
+  const qloraRow = `<div class="metric"><div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div></div>`;
+  const preflightHtml = !preflight ? '' : `
+    <div class="metric"><div class="row"><span>Readiness check</span><span>${esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
+    ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
+    ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked (${esc(b.code)}):</strong> ${esc(b.message)}</div>`).join('')}
+    ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning (${esc(w.code)}):</strong> ${esc(w.message)}</div>`).join('')}`;
   return `<section class="card">
-    <div class="label">Your computer</div>
-    <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${esc(hw.verdict)}</strong><div class="muted">${esc(hw.verdictCopy)}</div></div></div>
-    <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${esc(hw.vram.used)} / ${esc(hw.vram.total)} GB</span></div>${meter(vramPct, false, `Graphics memory use: ${vramPct}%`)}</div>
-    <div class="metric"><div class="row"><span>Memory (RAM) ${info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${esc(hw.ram.used)} / ${esc(hw.ram.total)} GB</span></div>${meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
-    <div class="metric"><div class="row"><span>Free storage</span><span>${esc(hw.storage.free)} GB</span></div>${meter(hw.storage.capacityPct, false, `Storage capacity available: ${esc(hw.storage.capacityPct)}%`)}</div>
+    <div class="label">Your computer <span class="pill">${esc(tierLabels[ms.tier] || ms.tier)}</span>${ms.unverified ? '<span class="pill">Estimates unverified</span>' : ''}</div>
+    <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${esc(ms.verdict)}</strong><div class="muted">${esc(ms.verdict_copy)}</div></div></div>
+    <div class="metric"><div class="row"><span>Graphics card</span><span>${esc(gpuName)}</span></div></div>
+    <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${gb(vramUsed)} / ${gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
+    <div class="metric"><div class="row"><span>Memory (RAM) ${info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${gb(ram.used_bytes)} / ${gb(ram.total_bytes)} GB</span></div>${meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
+    <div class="metric"><div class="row"><span>Free storage</span><span>${gb(disk.free_bytes)} GB</span></div>${meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
+    <div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
+    ${qloraRow}
+    ${tierReasons}
+    ${warnings}
+    <div class="meta">${esc(ms.limits)}</div>
+    ${preflightHtml}
+    ${button('Check readiness now', 'preflight-check')}
+    <div class="meta">Last checked ${esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
   </section>`;
 }
 
@@ -381,6 +473,10 @@ function navigate(route) {
 document.addEventListener('click', (e) => {
   if (e.target.closest('#theme-toggle')) {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    return;
+  }
+  if (e.target.closest('[data-action="preflight-check"]')) {
+    runPreflight();
     return;
   }
   const route = e.target.closest('[data-route]')?.dataset.route;

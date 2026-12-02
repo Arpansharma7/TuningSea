@@ -1,0 +1,40 @@
+# TuningSea Python manifest (DESIGN.md §7).
+#
+# - requires-python: >=3.11 floor; exactly ONE interpreter is shipped/tested
+#   (CPython 3.13.15) — create the venv with `uv sync --python 3.13.15`.
+# - LlamaFactory is pinned by GIT COMMIT, never a version string and never a
+#   local path (DESIGN.md §0.1/§7).
+# - uv.lock pins every transitive dependency. torch/torchvision/torchaudio are
+#   declared directly (verified builds) so the explicit cu128 index applies;
+#   resolving them implicitly would silently give CPU-only torch on Windows.
+
+[project]
+name = "tuningsea-backend"
+version = "0.1.0"
+description = "TuningSea Studio local backend (ts_backend) with the pinned training engine"
+requires-python = ">=3.11"
+dependencies = [
+    # ts_backend runtime
+    "fastapi",
+    "uvicorn",
+    # training engine, pinned by commit
+    "llamafactory @ git+https://github.com/hiyouga/LlamaFactory@1dd33bae0f560f05549a9fd9a9492348ee2589a6",
+    # verified CUDA stack (installed from the cu128 index below)
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "torchaudio==2.11.0",
+]
+
+[tool.uv]
+# dependency environment only; ts_backend runs as a plain module
+package = false
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128" }]
+torchvision = [{ index = "pytorch-cu128" }]
+torchaudio = [{ index = "pytorch-cu128" }]

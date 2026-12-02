@@ -11,9 +11,9 @@ const isWin = process.platform === 'win32';
 
 function pythonPath() {
   if (process.env.TS_PYTHON) return process.env.TS_PYTHON;
-  const venv = path.join(desktopRoot, '..', '.venv-lf', 'Scripts', 'python.exe');
+  const venv = path.join(desktopRoot, '.venv', 'Scripts', 'python.exe');
   if (isWin && fs.existsSync(venv)) return venv;
-  const venvNix = path.join(desktopRoot, '..', '.venv-lf', 'bin', 'python');
+  const venvNix = path.join(desktopRoot, '.venv', 'bin', 'python');
   if (!isWin && fs.existsSync(venvNix)) return venvNix;
   return isWin ? 'python' : 'python3';
 }

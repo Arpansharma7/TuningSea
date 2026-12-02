@@ -19,8 +19,7 @@ function pythonPath() {
   if (process.env.TS_PYTHON) return process.env.TS_PYTHON;
   const candidates = [
     path.join(desktopRoot, '.venv', 'Scripts', 'python.exe'),
-    path.join(desktopRoot, '..', '.venv-lf', 'Scripts', 'python.exe'),
-    path.join(desktopRoot, '..', '.venv-lf', 'bin', 'python'),
+    path.join(desktopRoot, '.venv', 'bin', 'python'),
   ];
   for (const c of candidates) {
     try { if (fs.existsSync(c)) return c; } catch { /* ignore */ }

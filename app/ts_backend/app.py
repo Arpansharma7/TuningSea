@@ -16,6 +16,7 @@ from .security.auth import (
     origin_ok,
     token_ok,
 )
+from .storage.db import initialize
 from .system.health import APP_VERSION, health
 
 logger = get_logger("ts_backend")
@@ -26,6 +27,9 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 
 def create_app(port: int) -> FastAPI:
+    # Storage comes up with the API (DESIGN §4: schema added per slice; slice 1 =
+    # App/settings + HardwareSnapshot). Failure to init aborts boot (no silent skip).
+    initialize(app_version=APP_VERSION)
     app = FastAPI(title="TuningSea backend", version=APP_VERSION, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")

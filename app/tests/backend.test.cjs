@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const desktopRoot = path.resolve(__dirname, '..');
@@ -56,9 +57,11 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {
   const token = 'test-token-' + Date.now();
+  // isolated app-data: tests must never touch the real %LOCALAPPDATA%\TuningSea
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuningsea-test-'));
   const proc = spawn(pythonPath(), ['-m', 'ts_backend'], {
     cwd: desktopRoot,
-    env: { ...process.env, TS_TOKEN: token, TS_PORT: '0', PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+    env: { ...process.env, TS_TOKEN: token, TS_PORT: '0', TS_DATA_DIR: dataDir, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -91,6 +94,16 @@ test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, n
     // bound to localhost only
     assert.ok(base.startsWith('http://127.0.0.1'));
 
+    // slice 1 storage is live: the real DB exists in the isolated data dir and its
+    // schema level matches what health reports
+    assert.equal(body.database, true);
+    const userVersion = execFileSync(pythonPath(), [
+      '-c',
+      'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("PRAGMA user_version").fetchone()[0])',
+      path.join(dataDir, 'ts_backend.db'),
+    ], { encoding: 'utf8' }).trim();
+    assert.equal(Number(userVersion), body.schema_version, 'DB schema matches health.schema_version');
+
     // shutdown requires token
     const unauth = await fetch(`${base}/v1/system/shutdown`, { method: 'POST' });
     assert.equal(unauth.status, 401);
@@ -111,6 +124,7 @@ test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, n
   } finally {
     killTree(proc.pid);
     await new Promise((r) => { proc.on('exit', r); setTimeout(r, 2000); });
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 
   // no orphan python left from this backend

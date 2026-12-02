@@ -25,7 +25,8 @@ def health() -> dict[str, object]:
         "bind": {"host": "127.0.0.1", "localhost_only": True},
         "platform": platform.system(),
         "python": platform.python_version(),
-        # Slice 0: training never runs here; no jobs yet.
+        # Training never runs in this process (slice 0+); DB comes up in slice 1
+        # (init failure aborts boot, so reaching health means storage is up).
         "training_in_process": False,
-        "database": False,
+        "database": True,
     }

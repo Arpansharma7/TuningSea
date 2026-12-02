@@ -42,6 +42,7 @@ select = ["E", "F", "W", "I", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
+pythonpath = ["."]
 
 [tool.uv]
 # dependency environment only; ts_backend runs as a plain module

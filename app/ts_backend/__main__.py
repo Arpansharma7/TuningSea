@@ -32,7 +32,12 @@ def main() -> None:
     requested = int(os.environ.get("TS_PORT", "0"))
     port = requested or _free_port()
 
-    app = create_app(port=port)
+    try:
+        app = create_app(port=port)
+    except Exception as exc:  # noqa: BLE001 - one-line fatal to the launcher; details in local logs
+        logger.exception("backend init failed")
+        print(f"TS_FATAL backend init failed: {exc}", flush=True)
+        sys.exit(2)
 
     async def _announce() -> None:
         print(f"TS_READY {port}", flush=True)

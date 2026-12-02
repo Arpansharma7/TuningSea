@@ -174,30 +174,6 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-    const capturePath = process.env.TS_CAPTURE_PATH;
-    if (capturePath) {
-      // screenshot capture from the REAL window (not a test stub)
-      setTimeout(async () => {
-        try {
-          // Force a fresh render, then bring the window forward so the
-          // compositor commits frames (occluded windows stop painting).
-          await mainWindow.webContents.executeJavaScript('typeof renderHealth === "function" ? renderHealth() : null');
-          mainWindow.show();
-          mainWindow.setAlwaysOnTop(true);
-          mainWindow.focus();
-          await new Promise((r) => setTimeout(r, 800));
-          const png = await mainWindow.webContents.capturePage();
-          mainWindow.setAlwaysOnTop(false);
-          fs.writeFileSync(capturePath, png.toPNG());
-          const dom = await mainWindow.webContents.executeJavaScript('document.getElementById("view").innerHTML').catch(() => '');
-          fs.writeFileSync(capturePath + '.dom.txt', String(dom));
-          const bridge = await mainWindow.webContents.executeJavaScript('typeof window.tuningSea').catch((e) => 'ERR ' + e);
-          console.log('TS_CAPTURE ' + capturePath + ' bridge=' + bridge);
-        } catch (e) { console.error('capture failed', e); }
-        await shutdownBackend();
-        app.quit();
-      }, 4000);
-    }
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url);

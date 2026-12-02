@@ -16,7 +16,6 @@ module.exports = {
       /(^|[\\/])tests([\\/]|$)/,
       /(^|[\\/])docs([\\/]|$)/,
       /(^|[\\/])out([\\/]|$)/,
-      /(^|[\\/])ui\.(tmp|old)([\\/]|$)/,
       /node_modules[\\/].*[\\/]node_modules/
     ]
   },

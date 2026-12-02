@@ -1,7 +1,8 @@
 /* TuningSea desktop UI.
  *
  * Shell, routing and screen layout come from the original TuningSea design
- * (merged from WEB/). Only the Status screen is wired to real data through the
+ * system (its standalone web mock was merged in here and removed). Only the
+ * Status screen is wired to real data through the
  * desktop bridge (window.tuningSea); every other screen is layout without data
  * and hidden in the nav until the slice that builds it lands (DESIGN.md §1/§8).
  * No mock data: all screen content arrives as arguments from real backend data.

@@ -80,6 +80,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .nav-item span { font-size: 12px; text-transform: none; }
 .nav-item:hover { color: var(--fg); border-color: var(--outline); }
 .nav-item.active { color: var(--on-active); background: var(--active); border-color: var(--active); }
+/* Screens for later slices stay in the markup but are hidden until that slice wires them. */
+.nav-item[hidden] { display: none; }
 .nav-bottom { margin-top: auto; }
 main { min-width: 0; }
 .page { animation: enter .2s ease-out; }
@@ -100,7 +102,6 @@ main { min-width: 0; }
 .visual-card { isolation: isolate; background-color: var(--panel); background-position: center; background-size: cover; }
 .visual-card::before { position: absolute; inset: 0; z-index: -1; background: var(--image-overlay); content: ''; }
 .visual-card::after { display: none; }
-.compute-visual { min-height: 360px; background-image: url('assets/images/compute-die.png'); background-position: center; }
 .visual-copy { max-width: 390px; padding: 18px; border-left: 1px solid var(--fg); background: var(--visual-copy); backdrop-filter: blur(2px); }
 .visual-copy h2 { margin: 5px 0 8px; font-size: clamp(22px, 4vw, 42px); line-height: 1; letter-spacing: -.04em; }
 .visual-index { position: absolute; top: 16px; right: 16px; padding: 4px 8px; border: 1px solid #ffffff55; background: #111a; color: var(--hi); font-size: 12px; }
@@ -190,6 +191,9 @@ main { min-width: 0; }
 .export-option:hover { border-color: var(--hi); }
 .empty-state { min-height: 180px; display: grid; place-items: center; padding: 24px; text-align: center; }
 .empty-state p { max-width: 55ch; color: var(--secondary); }
+/* Full-width message screens (status/errors): never clip long content. */
+.message-screen { display: flex; flex-direction: column; justify-content: center; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.message-screen pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 [data-theme="light"] .logo-mark { color: var(--sea-deep); }
 [data-theme="light"] .button { background: var(--sea-deep); color: #fff; }
 [data-theme="light"] .button:hover { background: #0b2d37; }
@@ -237,7 +241,6 @@ main { min-width: 0; }
   .clock-wrap { min-width: 0; }
   .clock { min-width: 0; font-size: 12px; }
   .theme-toggle span { display: none; }
-  .compute-visual { min-height: 440px; background-position: 62% center; }
   .visual-copy { max-width: 100%; }
   .hero-wordmark-card { min-height: 220px; }
   .chrome-word.wordmark { padding: .14em 0 .28em; font-size: clamp(36px, 11vw, 58px); }

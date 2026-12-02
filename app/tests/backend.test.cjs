@@ -3,9 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
-const { execFile } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
 const desktopRoot = path.resolve(__dirname, '..');
@@ -26,24 +24,34 @@ function killTree(pid) {
   else { try { process.kill(-pid, 'SIGKILL'); } catch { /* ignore */ } try { process.kill(pid, 'SIGKILL'); } catch { /* ignore */ } }
 }
 
-test('sync-ui copies from WEB + slice0, safe order, atomic, idempotent', () => {
-  execFileSync('node', [path.join(desktopRoot, 'scripts', 'sync-ui.cjs')], { cwd: desktopRoot });
-  execFileSync('node', [path.join(desktopRoot, 'scripts', 'sync-ui.cjs')], { cwd: desktopRoot }); // run twice
+test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build step', () => {
   const ui = path.join(desktopRoot, 'ui');
   assert.ok(fs.existsSync(path.join(ui, 'index.html')));
   assert.ok(fs.existsSync(path.join(ui, 'app.js')));
   assert.ok(fs.existsSync(path.join(ui, 'styles.css')));
-  assert.ok(fs.existsSync(path.join(ui, 'assets')), 'WEB assets copied');
+
   const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8');
+  assert.ok(html.includes('Content-Security-Policy'), 'strict CSP meta present');
+  assert.ok(!html.includes('fonts.googleapis'), 'no external fonts (CSP would block them)');
   assert.ok(!html.includes('desktop-renderer'), 'no legacy bridge script');
-  // no mock training in slice-0 app
+  // only the built screen is visible; the seven unbuilt screens stay hidden in the nav
+  assert.ok(/data-route="status"/.test(html), 'status route present');
+  assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 7, 'seven unbuilt nav items hidden');
+
   const app = fs.readFileSync(path.join(ui, 'app.js'), 'utf8');
   assert.ok(!/Math\.random\(\)/.test(app), 'no fake random training');
-  // source of truth not destroyed
-  assert.ok(fs.existsSync(path.join(desktopRoot, '..', 'WEB', 'app.js')), 'WEB source intact');
-  // no scratch left
-  assert.ok(!fs.existsSync(path.join(ui + '.tmp')), 'no ui.tmp');
-  assert.ok(!fs.existsSync(path.join(ui + '.old')), 'no ui.old');
+  assert.ok(!/localStorage\.setItem\('tuningsea-state'/.test(app), 'no localStorage state persistence');
+  assert.ok(!/defaults\s*=/.test(app), 'no mock defaults');
+  assert.ok(app.includes('window.tuningSea'), 'slice-0 bridge used for real health');
+
+  const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
+  assert.ok(!css.includes('compute-visual'), 'unused compute-visual rule removed');
+  assert.ok(!css.includes('compute-die'), 'unused image reference removed');
+
+  // no generation step: ui/ IS the source; mock frontend and sync script are gone
+  assert.ok(!fs.existsSync(path.join(desktopRoot, 'scripts', 'sync-ui.cjs')), 'sync-ui removed');
+  assert.ok(!fs.existsSync(path.join(desktopRoot, '..', 'WEB', 'app.js')), 'mock frontend removed');
+  assert.ok(!fs.existsSync(path.join(desktopRoot, 'slice0')), 'slice0 folder folded into ui/');
 });
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {
@@ -123,7 +131,7 @@ test('per-launch token is random 256-bit in main, not in renderer/preload source
   assert.ok(main.includes("authorization: `Bearer ${launchToken}`"), 'main adds auth');
   const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
   assert.ok(!/launchToken/.test(preload), 'preload has no token');
-  const app = fs.readFileSync(path.join(desktopRoot, 'slice0', 'app.js'), 'utf8');
+  const app = fs.readFileSync(path.join(desktopRoot, 'ui', 'app.js'), 'utf8');
   assert.ok(!/Bearer/.test(app) && !/launchToken/.test(app), 'renderer has no token');
   assert.ok(main.includes("sandbox: true") && main.includes("contextIsolation: true") && main.includes("nodeIntegration: false"));
 });

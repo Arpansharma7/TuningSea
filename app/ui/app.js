@@ -1,0 +1,396 @@
+/* TuningSea desktop UI.
+ *
+ * Shell, routing and screen layout come from the original TuningSea design
+ * (merged from WEB/). Only the Status screen is wired to real data through the
+ * desktop bridge (window.tuningSea); every other screen is layout without data
+ * and hidden in the nav until the slice that builds it lands (DESIGN.md §1/§8).
+ * No mock data: all screen content arrives as arguments from real backend data.
+ */
+'use strict';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+function esc(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// localStorage holds the theme only — never app data (DESIGN §1).
+function applyTheme(theme) {
+  const t = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  const toggle = $('#theme-toggle');
+  if (toggle) {
+    toggle.setAttribute('aria-pressed', String(t === 'light'));
+    toggle.setAttribute('aria-label', t === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
+    const label = $('#theme-label');
+    if (label) label.textContent = t === 'light' ? 'Dark theme' : 'Light theme';
+  }
+  try { localStorage.setItem('tuningsea-theme', t); } catch { /* ignore */ }
+}
+
+function tickClock() {
+  const el = $('#clock');
+  if (el) el.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
+}
+
+function toast(message) {
+  const el = $('#toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+function openModal(html) {
+  const content = $('#modal-content');
+  const modal = $('#modal');
+  if (!content || !modal) return;
+  content.innerHTML = html;
+  modal.showModal();
+}
+
+function closeModal() {
+  const modal = $('#modal');
+  if (modal) modal.close();
+}
+
+// --- shared layout helpers (DESIGN §1 keep-list) ---
+
+function pageHead(section, title, copy, action = '') {
+  return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div>${action}</header>`;
+}
+
+function button(text, action, type = '') {
+  return `<button class="button ${type}" data-action="${action}" type="button">${esc(text)}</button>`;
+}
+
+function meter(value, gradient = false, label = 'Progress') {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  return `<div class="meter ${gradient ? 'gradient' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i style="width:${v}%"></i></div>`;
+}
+
+function info(label, text) {
+  return `<button class="info" type="button" aria-label="About ${esc(label)}" data-tooltip="${esc(text)}">i</button>`;
+}
+
+function statusText(status) {
+  return ({
+    'READY TO TRAIN': 'Ready',
+    'DATASET REVIEW': 'Needs review',
+    'COMPLETE': 'Done',
+    'SETUP': 'Needs setup',
+    'READY': 'Ready',
+    'REVIEW': 'Needs review',
+    'CLEAN': 'Ready',
+    'ADJUSTMENTS': 'Needs small adjustments',
+  })[status] || status;
+}
+
+function statusClass(status) {
+  return status === 'COMPLETE' ? 'complete' : String(status).includes('NOT') ? 'blocked' : '';
+}
+
+function emptyState(title, copy, actionHtml = '') {
+  return `<div class="empty-state"><div><h3>${esc(title)}</h3><p>${esc(copy)}</p>${actionHtml}</div></div>`;
+}
+
+function setting(key, title, copy, on) {
+  return `<div class="setting-row"><div><div class="item-title">${esc(title)}</div><div class="muted">${esc(copy)}</div></div><button class="toggle ${on ? 'on' : ''}" data-action="toggle-setting:${esc(key)}" aria-label="Toggle ${esc(title)}" aria-pressed="${Boolean(on)}" type="button"><i></i></button></div>`;
+}
+
+function chart(values, options = {}) {
+  const max = Math.max(...values), min = Math.min(...values);
+  const points = values.map((v, i) => ({ x: 34 + i / (values.length - 1) * 548, y: 160 - (v - min) / (max - min || 1) * 125, v }));
+  const pts = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  return `<figure class="chart-wrap"><svg class="chart" viewBox="0 0 600 190" role="img" aria-label="${esc(options.y || 'Value')} by ${esc(options.x || 'step')}"><g class="chart-grid"><path d="M34 35H582M34 77H582M34 119H582M34 160H582M171 20V160M308 20V160M445 20V160"/></g><polyline class="chart-line" points="${pts}"/>${points.map((p, i) => `<circle cx="${p.x}" cy="${p.y}" r="4" fill="transparent" tabindex="0"><title>${esc(options.x || 'Point')} ${i + 1}: ${esc(p.v)}</title></circle>`).join('')}<text class="chart-axis" x="34" y="182">${esc(options.x || '')}</text><text class="chart-axis" x="8" y="16">${esc(options.y || '')}</text></svg>${options.takeaway ? `<figcaption class="takeaway">${esc(options.takeaway)}</figcaption>` : ''}</figure>`;
+}
+
+// --- Status screen (Slice 0): real backend health through the desktop bridge ---
+
+function messageScreen(title, bodyHtml) {
+  return `<div class="grid"><section class="card span-12 message-screen">
+    <div class="label">TuningSea Studio</div>
+    <h1>${esc(title)}</h1>${bodyHtml}</section></div>`;
+}
+
+async function renderHealth() {
+  const view = $('#view');
+  const desktop = window.tuningSea;
+  if (!view) return;
+  if (!desktop) {
+    view.innerHTML = messageScreen('Desktop bridge unavailable',
+      '<p class="muted">This build must run inside the TuningSea desktop app.</p>');
+    return;
+  }
+  try {
+    const res = await desktop.health();
+    if (res.status === 200 && res.data && res.data.status === 'ok') {
+      const h = res.data;
+      view.innerHTML = `<div class="grid"><section class="card span-12 message-screen">
+        <div class="label">TuningSea Studio</div>
+        <h1>Backend ready</h1>
+        <p class="muted">Local backend is running on this computer. Training is not part of this slice.</p>
+        <div class="metric"><div class="row"><span>Service</span><span>${esc(h.service)}</span></div></div>
+        <div class="metric"><div class="row"><span>App version</span><span>${esc(h.app_version)}</span></div></div>
+        <div class="metric"><div class="row"><span>Schema version</span><span>${esc(h.schema_version)}</span></div></div>
+        <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
+        <div class="metric"><div class="row"><span>Uptime</span><span>${esc(h.uptime_seconds)}s</span></div></div>
+        <div class="metric"><div class="row"><span>Bind</span><span>${esc(h.bind.host)} (localhost only)</span></div></div>
+        <div class="metric"><div class="row"><span>Platform</span><span>${esc(h.platform)} ${esc(h.python)}</span></div></div>
+      </section></div>`;
+    } else {
+      view.innerHTML = messageScreen('Backend not ready',
+        '<p class="muted">The local backend responded unexpectedly. Check local logs.</p>');
+    }
+  } catch (err) {
+    const msg = err && err.message ? String(err.message) : 'unknown error';
+    view.innerHTML = messageScreen("Can't reach local backend",
+      `<p class="muted">TuningSea couldn't reach its local backend. Close and reopen the app. If this keeps happening, save diagnostics.</p>
+       <details><summary>Details</summary><pre>${esc(msg)}</pre></details>`);
+  }
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+// --- Machine Sense card (Slice 1 wires real hardware numbers into this layout) ---
+
+function machineSense(hw) {
+  const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
+  const vramPct = pct(hw.vram.used, hw.vram.total);
+  const ramPct = pct(hw.ram.used, hw.ram.total);
+  return `<section class="card">
+    <div class="label">Your computer</div>
+    <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${esc(hw.verdict)}</strong><div class="muted">${esc(hw.verdictCopy)}</div></div></div>
+    <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${esc(hw.vram.used)} / ${esc(hw.vram.total)} GB</span></div>${meter(vramPct, false, `Graphics memory use: ${vramPct}%`)}</div>
+    <div class="metric"><div class="row"><span>Memory (RAM) ${info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${esc(hw.ram.used)} / ${esc(hw.ram.total)} GB</span></div>${meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
+    <div class="metric"><div class="row"><span>Free storage</span><span>${esc(hw.storage.free)} GB</span></div>${meter(hw.storage.capacityPct, false, `Storage capacity available: ${esc(hw.storage.capacityPct)}%`)}</div>
+  </section>`;
+}
+
+// --- Screens for later slices: layout only, data arrives from the real backend ---
+
+const views = {
+  projects(data = {}) {
+    const projects = data.projects || [];
+    return `<div class="page">
+      ${pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', button('New project', 'new-project'))}
+      <div class="grid">
+        <section class="card span-12 hero-panel hero-wordmark-card">
+          <div class="chrome-word wordmark">Tuning Sea</div>
+        </section>
+        ${data.nextStep ? `<section class="card span-8">
+          <div class="card-head"><div><div class="label">Next step</div><h2>${esc(data.nextStep.title)}</h2></div><span class="status ${data.nextStep.ready ? 'complete' : ''}">${esc(data.nextStep.status)}</span></div>
+          <p class="muted">${esc(data.nextStep.copy)}</p>
+          <div class="steps project-steps" aria-label="Project setup steps">${(data.nextStep.steps || []).map((s) => `<div class="step ${s.state === 'done' ? 'done' : s.state === 'active' ? 'active' : ''}">${esc(s.label)}</div>`).join('')}</div>
+          ${data.nextStep.action ? button(data.nextStep.action.label, data.nextStep.action.action) : ''}
+        </section>` : ''}
+        ${data.hardware ? machineSense(data.hardware) : ''}
+        <section class="card span-12">
+          <div class="card-head"><div><div class="label">Projects on this computer</div><h2>${projects.length} project${projects.length === 1 ? '' : 's'}</h2></div><span class="pill">Stored locally</span></div>
+          ${projects.length ? projects.map((p) => `<div class="project-row">
+            <div><div class="item-title">${esc(p.name)}</div><div class="muted">${esc(p.goal)}</div><div class="meta">${esc(p.model)}${p.data ? ' / ' + esc(p.data) : ''}</div></div>
+            <div><span class="status ${statusClass(p.status)}">${esc(statusText(p.status))}</span>${p.updated ? `<div class="meta">Updated ${esc(String(p.updated).toLowerCase())}</div>` : ''}</div>
+            <div>${p.progress != null ? `${meter(p.progress, true, `${p.name} progress`)}<div class="meta">${Math.round(p.progress)}%</div>` : ''}</div>
+            ${button('Open', `open-project:${p.id}`, 'ghost small')}
+          </div>`).join('') : emptyState('No projects yet', 'Create a project to prepare your data, choose a model, and train locally.', button('Create your first project', 'new-project'))}
+        </section>
+      </div>
+    </div>`;
+  },
+
+  data(data = {}) {
+    const sets = data.datasets || [];
+    return `<div class="page">
+      ${pageHead('Training data', 'Data', 'Add examples for the behavior you want your model to learn. TuningSea checks each file before making changes.', button('Import data', 'import-data'))}
+      <div class="grid">
+        <section class="card span-8">
+          <div class="card-head"><div><div class="label">Datasets</div><h2>Files on this computer</h2></div><span class="pill">${sets.length} file${sets.length === 1 ? '' : 's'}</span></div>
+          ${sets.length ? sets.map((s) => `<div class="data-row">
+            <div><div class="item-title">${esc(s.name)}</div><div class="meta">Your original file is kept untouched</div></div>
+            <div>${esc(s.examples)}</div>
+            <div>${esc(s.tokens)} ${info('tokens', 'Tokens are small pieces of text that models process while training.')}</div>
+            <span class="status ${s.status === 'CLEAN' || s.status === 'READY' ? 'complete' : ''}">${esc(statusText(s.status))}</span>
+          </div>`).join('') : emptyState('No datasets yet', 'Import a file to get started. Your original file is kept untouched.', button('Import data', 'import-data'))}
+        </section>
+        ${data.quality ? `<section class="card">
+          <div class="label">Data quality</div><div class="big">${esc(data.quality.score)} / 100</div><p class="muted">${esc(data.quality.copy)}</p>
+          <div class="metric"><div class="row"><span>Usable examples</span><span>${esc(data.quality.usablePct)}%</span></div>${meter(data.quality.usablePct, false, `Usable examples: ${esc(data.quality.usablePct)}%`)}</div>
+          <div class="metric"><div class="row"><span>Possible duplicates</span><span>${esc(data.quality.duplicatePct)}%</span></div>${meter(data.quality.duplicatePct, false, `Possible duplicates: ${esc(data.quality.duplicatePct)}%`)}</div>
+          <div class="metric"><div class="row"><span>Unusually long examples</span><span>${esc(data.quality.longPct)}%</span></div>${meter(data.quality.longPct, false, `Unusually long examples: ${esc(data.quality.longPct)}%`)}</div>
+          ${data.quality.reviewCount ? button(`Review ${data.quality.reviewCount} possible issues`, 'review-data', 'ghost full') : ''}
+        </section>` : ''}
+        ${data.lengthHistogram ? `<section class="card span-12"><div class="label">Example length</div>${chart(data.lengthHistogram.values, { x: 'Length in tokens', y: 'Examples', takeaway: data.lengthHistogram.takeaway })}</section>` : ''}
+      </div>
+    </div>`;
+  },
+
+  models(data = {}) {
+    const models = data.models || [];
+    return `<div class="page">
+      ${pageHead('Choose a base model', 'Models', 'Compare practical strengths and select a model that fits your goal and computer.')}
+      <div class="grid">
+        <section class="card span-8"><div class="label">Compatible with your computer</div>
+          ${models.length ? models.map((m, i) => `<div class="model-row">
+            <div><div class="item-title">${esc(m.name)}</div><div class="meta">${esc(m.use)}</div><div class="muted">${esc(m.note)}</div></div>
+            <div><span class="label">Expected quality</span><div>${esc(m.quality)}</div></div>
+            <div><span class="status ${statusClass(m.status)}">${esc(statusText(m.status))}</span></div>
+            ${button('Select', `select-model:${m.name}`, i === 0 ? 'small' : 'ghost small')}
+          </div>`).join('') : emptyState('No compatible models found', 'TuningSea checks which models fit this computer.')}
+        </section>
+        ${data.recommended ? `<section class="card">
+          <div class="label">Recommended</div><h2>${esc(data.recommended.name)}</h2><p>${esc(data.recommended.copy)}</p>
+          <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${esc(data.recommended.vramNeeded)} GB</strong></div>${meter(data.recommended.vramPct, false, `Estimated graphics memory use: ${esc(data.recommended.vramPct)}%`)}</div>
+          <p class="muted">${esc(data.recommended.methodCopy)} ${info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
+          ${button(`Select recommended model`, `select-model:${data.recommended.name}`, 'full')}
+        </section>` : ''}
+      </div>
+    </div>`;
+  },
+
+  runs(data = {}) {
+    const r = data.run;
+    if (!r) {
+      return `<div class="page">
+        ${pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
+        <div class="grid"><section class="card span-12">${emptyState('No training runs yet', 'Start a project to train a model on this computer.')}</section></div>
+      </div>`;
+    }
+    return `<div class="page">
+      ${pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
+      <div class="grid">
+        <section class="card span-8">
+          <div class="card-head"><div><div class="label">${esc(r.name)}</div><h2>${esc(r.heading)}</h2></div><div class="big">${Math.round(r.progress)}%</div></div>
+          <div class="label">Training · ${Math.round(r.progress)}%</div>${meter(r.progress, true, `Training progress: ${Math.round(r.progress)}%`)}
+          <div class="row meta"><span>Update ${esc(r.step)} of ${esc(r.totalSteps)}</span>${r.minutesLeft != null ? `<span>${esc(r.minutesLeft)} minutes remaining</span>` : ''}</div>
+          <div class="steps">${(r.steps || []).map((s) => `<div class="step ${s.state === 'done' ? 'done' : s.state === 'active' ? 'active' : ''}">${esc(s.label)}</div>`).join('')}</div>
+          <div class="row"><span class="status ${r.running ? 'complete' : ''}">${r.running ? 'Running' : 'Paused'}</span><div>${button(r.running ? 'Pause' : 'Resume training', 'toggle-training', r.running ? 'ghost' : '')} ${button('Stop', 'stop-training', 'danger')}</div></div>
+        </section>
+        ${data.hardware ? `<section class="card">
+          <div class="label">${esc(data.hardware.name)}</div>
+          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${esc(data.hardware.vramUsed)} / ${esc(data.hardware.vramTotal)} GB</span></div>${meter(data.hardware.vramPct, false, `Graphics memory use: ${esc(data.hardware.vramPct)}%`)}</div>
+          <div class="metric"><div class="row"><span>GPU usage ${info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span>${esc(data.hardware.gpuPct)}%</span></div>${meter(data.hardware.gpuPct, false, `GPU usage: ${esc(data.hardware.gpuPct)}%`)}</div>
+          <div class="metric"><div class="row"><span>GPU temperature ${info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span>${esc(data.hardware.tempC)}°C</span></div>${meter(data.hardware.tempC, false, `GPU temperature: ${esc(data.hardware.tempC)} degrees Celsius`)}</div>
+        </section>` : ''}
+        ${data.lossHistory ? `<section class="card span-8"><div class="label">Training loss${r.running ? ' · Live' : ''}</div>${chart(data.lossHistory.values, { x: 'Training updates', y: 'Loss', takeaway: data.lossHistory.takeaway })}</section>` : ''}
+        ${r.details ? `<section class="card">
+          <div class="label">Training details</div><div class="big">${esc(r.details.loss)}</div><div class="muted">Current loss ${info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
+          <div class="metric"><div class="row"><span>Learning rate</span><span>${esc(r.details.learningRate)}</span></div></div>
+          <div class="metric"><div class="row"><span>Pass through data</span><span>${esc(r.details.passes)}</span></div></div>
+          <div class="metric"><div class="row"><span>Latest recovery point ${info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${esc(r.details.checkpoint)}</span></div></div>
+        </section>` : ''}
+        ${r.log && r.log.length ? `<section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${r.log.map((line) => `&gt; ${esc(line)}`).join('\n')}</pre></section>` : ''}
+      </div>
+    </div>`;
+  },
+
+  evaluation(data = {}) {
+    const ev = data.eval;
+    return `<div class="page">
+      ${pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.', button('Run test', 'run-eval'))}
+      <div class="grid">
+        ${ev ? `
+        <section class="card span-12"><div class="field"><label for="test-prompt">Test prompt</label><textarea id="test-prompt">${esc(ev.prompt)}</textarea></div></section>
+        <section class="card span-12"><div class="compare"><div><div class="label">Original model</div><div class="response" id="base-response">${esc(ev.baseResponse)}</div></div><div><div class="label">Trained model</div><div class="response" id="tuned-response">${esc(ev.tunedResponse)}</div></div></div></section>
+        <section class="card"><div class="label">Intent match</div><div class="big">${esc(ev.intentPct)}%</div>${meter(ev.intentPct, true, `Intent match: ${esc(ev.intentPct)}%`)}<p class="takeaway"><strong>Good:</strong> answers what was asked.</p></section>
+        <section class="card"><div class="label">Format consistency</div><div class="big">${esc(ev.formatPct)}%</div>${meter(ev.formatPct, true, `Format consistency: ${esc(ev.formatPct)}%`)}<p class="takeaway"><strong>Good:</strong> reliably follows the requested structure.</p></section>
+        <section class="card"><div class="label">Memorization risk</div><div class="big">${esc(ev.memorizationLabel)}</div>${meter(ev.memorizationPct, false, `Memorization risk: ${esc(ev.memorizationLabel)}`)}<p class="takeaway">${esc(ev.memorizationCopy)}</p></section>`
+      : `<section class="card span-12">${emptyState('No evaluations yet', 'Train a model version, then run a test to compare it with the original.')}</section>`}
+      </div>
+    </div>`;
+  },
+
+  library(data = {}) {
+    const items = data.items || [];
+    return `<div class="page">
+      ${pageHead('Saved models', 'Library', 'Use completed model versions locally, evaluate them, or export them to another tool.')}
+      <div class="grid"><section class="card span-12">
+        ${items.length ? items.map((it) => `<div class="library-row">
+          <div><div class="item-title">${esc(it.title)}</div><div class="meta">${esc(it.meta)}</div></div>
+          <div>${esc(it.size)}</div>
+          <div><span class="status ${it.status === 'COMPLETE' ? 'complete' : ''}">${esc(statusText(it.status))}</span>${it.statusCopy ? `<div class="meta">${esc(it.statusCopy)}</div>` : ''}</div>
+          ${it.action ? button(it.action.label, it.action.action, 'small') : ''}
+        </div>`).join('') : emptyState('No saved versions yet', 'Complete a training run to keep a model version here.')}
+      </section>
+      ${data.chat ? `<section class="card span-8"><div class="label">${esc(data.chat.title)}</div><div class="response">${esc(data.chat.greeting)}</div><div class="field" style="margin-top:10px"><label for="library-message">Test message</label><input id="library-message" placeholder="Ask the model a question"></div></section>` : ''}
+      ${data.exportFormats && data.exportFormats.length ? `<section class="card"><div class="label">Export formats</div><p class="muted">Choose where or how you want to use this model.</p><div class="export-options">${data.exportFormats.map((f) => `<button class="export-option" data-action="export-model" type="button"><strong>${esc(f.name)}</strong><span>${esc(f.copy)}</span></button>`).join('')}</div></section>` : ''}
+      </div>
+    </div>`;
+  },
+
+  settings(data = {}) {
+    const s = data.settings || {};
+    return `<div class="page">
+      ${pageHead('App preferences', 'Settings', 'Manage this computer, privacy, storage, and training recovery.')}
+      <div class="grid">
+        ${data.hardware ? machineSense(data.hardware) : ''}
+        <section class="card span-8"><div class="label">Privacy and reliability</div>
+          ${setting('localOnly', 'Keep processing local', 'Never upload datasets without explicit permission.', s.localOnly)}
+          ${setting('telemetry', 'Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.', s.telemetry)}
+          ${setting('checkpoints', 'Save recovery points automatically', 'Save training progress so interrupted runs can resume.', s.checkpoints)}
+          ${setting('temperature', 'Protect against high temperatures', 'Pause training if the graphics card becomes too hot.', s.temperature)}
+        </section>
+        ${data.storage ? `<section class="card span-12">
+          <div class="card-head"><div><div class="label">Storage location</div><h2>${esc(data.storage.location)}</h2></div>${button('Change location', 'change-location')}</div>
+          <div class="project-row"><div><div class="item-title">Datasets</div><div class="meta">${esc(data.storage.datasets.path)}</div></div><div>${esc(data.storage.datasets.size)}</div><div>${meter(data.storage.datasets.pct, false, `Dataset storage use: ${esc(data.storage.datasets.pct)}%`)}</div><span></span></div>
+          <div class="project-row"><div><div class="item-title">Models and recovery points</div><div class="meta">${esc(data.storage.models.path)}</div></div><div>${esc(data.storage.models.size)}</div><div>${meter(data.storage.models.pct, false, `Model storage use: ${esc(data.storage.models.pct)}%`)}</div><span></span></div>
+        </section>` : ''}
+      </div>
+    </div>`;
+  },
+};
+
+// --- routing (DESIGN §1 keep-list) ---
+
+const routes = ['status', 'projects', 'data', 'models', 'runs', 'evaluation', 'library', 'settings'];
+let currentRoute = 'status';
+let hasRendered = false;
+
+function markNav() {
+  $$('.nav-item').forEach((n) => {
+    const active = n.dataset.route === currentRoute;
+    n.classList.toggle('active', active);
+    if (active) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current');
+  });
+}
+
+function render(route = currentRoute) {
+  currentRoute = routes.includes(route) ? route : 'status';
+  markNav();
+  if (currentRoute === 'status') { renderHealth(); return; }
+  const view = $('#view');
+  if (!view) return;
+  view.innerHTML = views[currentRoute]();
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function navigate(route) {
+  render(route);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// data-action handlers are added by the slice that builds each feature (DESIGN §1).
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#theme-toggle')) {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    return;
+  }
+  const route = e.target.closest('[data-route]')?.dataset.route;
+  if (route) navigate(route);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  let saved = 'dark';
+  try { saved = localStorage.getItem('tuningsea-theme') || 'dark'; } catch { /* ignore */ }
+  applyTheme(saved);
+  tickClock();
+  setInterval(tickClock, 1000);
+  render('status');
+});

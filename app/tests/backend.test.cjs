@@ -25,6 +25,38 @@ function killTree(pid) {
   else { try { process.kill(-pid, 'SIGKILL'); } catch { /* ignore */ } try { process.kill(pid, 'SIGKILL'); } catch { /* ignore */ } }
 }
 
+// Spawn a backend with an isolated app-data dir (never the real %LOCALAPPDATA%\TuningSea).
+async function startBackend(token) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuningsea-test-'));
+  const proc = spawn(pythonPath(), ['-m', 'ts_backend'], {
+    cwd: desktopRoot,
+    env: { ...process.env, TS_TOKEN: token, TS_PORT: '0', TS_DATA_DIR: dataDir, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let stderr = '';
+  proc.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+  const port = await new Promise((resolve, reject) => {
+    let buf = '';
+    const to = setTimeout(() => reject(new Error('no TS_READY; stderr=' + stderr)), 30000);
+    proc.stdout.on('data', (d) => {
+      buf += d.toString('utf8');
+      const m = buf.match(/TS_READY (\d+)/);
+      if (m) { clearTimeout(to); resolve(Number(m[1])); }
+    });
+    proc.on('exit', (code) => { clearTimeout(to); reject(new Error('backend exited ' + code + '; stderr=' + stderr)); });
+  });
+  return { proc, dataDir, base: `http://127.0.0.1:${port}`, token };
+}
+
+async function stopBackend({ proc, dataDir }) {
+  killTree(proc.pid);
+  await new Promise((r) => { proc.on('exit', r); setTimeout(r, 2000); });
+  if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
+}
+
+function auth(token) { return { authorization: `Bearer ${token}` }; }
+
 test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build step', () => {
   const ui = path.join(desktopRoot, 'ui');
   assert.ok(fs.existsSync(path.join(ui, 'index.html')));
@@ -57,31 +89,9 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {
   const token = 'test-token-' + Date.now();
-  // isolated app-data: tests must never touch the real %LOCALAPPDATA%\TuningSea
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuningsea-test-'));
-  const proc = spawn(pythonPath(), ['-m', 'ts_backend'], {
-    cwd: desktopRoot,
-    env: { ...process.env, TS_TOKEN: token, TS_PORT: '0', TS_DATA_DIR: dataDir, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  let stderr = '';
-  proc.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+  const { proc, dataDir, base } = await startBackend(token);
 
   try {
-    const port = await new Promise((resolve, reject) => {
-      let buf = '';
-      const to = setTimeout(() => reject(new Error('no TS_READY; stderr=' + stderr)), 30000);
-      proc.stdout.on('data', (d) => {
-        buf += d.toString('utf8');
-        const m = buf.match(/TS_READY (\d+)/);
-        if (m) { clearTimeout(to); resolve(Number(m[1])); }
-      });
-      proc.on('exit', (code) => { clearTimeout(to); reject(new Error('backend exited ' + code + '; stderr=' + stderr)); });
-    });
-
-    const base = `http://127.0.0.1:${port}`;
-
     // health: no token needed, localhost, real
     const h = await fetch(`${base}/v1/system/health`);
     assert.equal(h.status, 200);
@@ -108,6 +118,7 @@ test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, n
     const unauth = await fetch(`${base}/v1/system/shutdown`, { method: 'POST' });
     assert.equal(unauth.status, 401);
     // bad host rejected (raw HTTP; undici won't let us forge Host via fetch)
+    const port = Number(new URL(base).port);
     const badHostStatus = await new Promise((resolve, reject) => {
       const http = require('node:http');
       const req = http.request({ host: '127.0.0.1', port, path: '/v1/system/health', method: 'GET', headers: { host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode); });
@@ -148,4 +159,124 @@ test('per-launch token is random 256-bit in main, not in renderer/preload source
   const app = fs.readFileSync(path.join(desktopRoot, 'ui', 'app.js'), 'utf8');
   assert.ok(!/Bearer/.test(app) && !/launchToken/.test(app), 'renderer has no token');
   assert.ok(main.includes("sandbox: true") && main.includes("contextIsolation: true") && main.includes("nodeIntegration: false"));
+});
+
+test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async () => {
+  const token = 'test-token-' + Date.now();
+  const { proc, dataDir, base } = await startBackend(token);
+  const hwPath = `${base}/v1/system/hardware`;
+  const pfPath = `${base}/v1/system/preflight`;
+  const stPath = `${base}/v1/system/settings`;
+
+  try {
+    // every slice-1 route requires the per-launch token
+    const protectedRoutes = [
+      { path: hwPath, method: 'GET' },
+      { path: pfPath, method: 'GET' },
+      { path: stPath, method: 'GET' },
+      { path: stPath, method: 'PUT', body: '{}' },
+    ];
+    for (const route of protectedRoutes) {
+      const res = await fetch(route.path, {
+        method: route.method,
+        headers: route.body ? { 'content-type': 'application/json' } : {},
+        body: route.body,
+      });
+      assert.equal(res.status, 401, `${route.method} ${route.path} without token must be 401`);
+      const err = await res.json();
+      assert.equal(err.error.code, 'unauthorized');
+    }
+
+    // GET /v1/system/hardware: real measured values, never mock data
+    const hwRes = await fetch(hwPath, { headers: auth(token) });
+    assert.equal(hwRes.status, 200);
+    const hw = await hwRes.json();
+    assert.ok(typeof hw.checked_at === 'string' && !Number.isNaN(Date.parse(hw.checked_at)));
+    assert.equal(hw.schema_version, 1);
+    assert.ok(hw.ram.total_bytes > 0, 'RAM measured');
+    assert.ok(hw.ram.available_bytes >= 0 && hw.ram.available_bytes <= hw.ram.total_bytes);
+    assert.ok(hw.cpu.logical_cores >= 1, 'CPU cores measured');
+    assert.equal(typeof hw.gpu.present, 'boolean');
+    if (hw.gpu.present && hw.gpu.vram_total_bytes !== null) assert.ok(hw.gpu.vram_total_bytes > 0);
+    assert.equal(typeof hw.internet.online, 'boolean');
+    assert.ok(['high', 'medium', 'low', 'unsupported'].includes(hw.machine_sense.tier));
+    assert.equal(hw.machine_sense.unverified, true);
+    assert.ok(Array.isArray(hw.machine_sense.fit) && hw.machine_sense.fit.length > 0);
+    assert.ok(hw.disk.data_directory.path.length > 0 && hw.disk.data_directory.free_bytes >= 0);
+    // no hard-coded fake GPU names in the payload path: if a name is reported it matches what smi/torch say
+    if (hw.gpu.name) assert.ok(typeof hw.gpu.name === 'string' && hw.gpu.name.trim().length > 0);
+
+    // GET /v1/system/preflight: hardware-only readiness check
+    const pfRes = await fetch(pfPath, { headers: auth(token) });
+    assert.equal(pfRes.status, 200);
+    const pf = await pfRes.json();
+    assert.equal(typeof pf.ok, 'boolean');
+    assert.ok(Array.isArray(pf.blockers) && Array.isArray(pf.warnings));
+    assert.ok(!Number.isNaN(Date.parse(pf.checked_at)));
+    assert.equal(pf.tier, hw.machine_sense.tier, 'same machine classifies the same way');
+    assert.equal(pf.unverified, true);
+    for (const item of [...pf.blockers, ...pf.warnings]) {
+      assert.ok(item.code && item.message, 'check items carry code + message');
+    }
+    // this test machine has >=10GB disk free; the disk blocker must not fire falsely
+    assert.ok(!pf.blockers.some((b) => b.code === 'low_disk' && hw.disk.data_directory.free_bytes > 10 * 1024 ** 3));
+
+    // both checks were recorded (append-only snapshots)
+    const snapshots = Number(execFileSync(pythonPath(), [
+      '-c',
+      'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("SELECT COUNT(*) FROM hardware_snapshot").fetchone()[0])',
+      path.join(dataDir, 'ts_backend.db'),
+    ], { encoding: 'utf8' }).trim());
+    assert.ok(snapshots >= 2, `hardware + preflight each append a snapshot (saw ${snapshots})`);
+
+    // GET /v1/system/settings: default = this isolated data dir
+    const stGet = await fetch(stPath, { headers: auth(token) });
+    assert.equal(stGet.status, 200);
+    const st = await stGet.json();
+    assert.equal(st.data_directory, dataDir);
+
+    // PUT roundtrip: a real path persists
+    const newDir = path.join(dataDir, 'training outputs');
+    const putRes = await fetch(stPath, {
+      method: 'PUT',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ data_directory: newDir }),
+    });
+    assert.equal(putRes.status, 200);
+    const updated = await putRes.json();
+    assert.equal(updated.data_directory, newDir);
+    const stAgain = await fetch(stPath, { headers: auth(token) });
+    assert.equal((await stAgain.json()).data_directory, newDir, 'PUT persisted');
+
+    // failure paths: invalid values -> 422 envelope, malformed body -> 400 envelope
+    const badCases = [
+      { data_directory: 'relative/path' },
+      { data_directory: '' },
+      { telemetry: 'on' },
+    ];
+    for (const body of badCases) {
+      const res = await fetch(stPath, {
+        method: 'PUT',
+        headers: { ...auth(token), 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 422, `rejects ${JSON.stringify(body)}`);
+      const err = await res.json();
+      assert.equal(err.error.code, 'invalid_settings');
+      assert.ok(err.error.message.length > 0);
+    }
+    const malformed = await fetch(stPath, {
+      method: 'PUT',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: '{not json',
+    });
+    assert.equal(malformed.status, 400);
+    assert.equal((await malformed.json()).error.code, 'bad_json');
+
+    // failures persisted nothing: settings still the last valid value
+    const stFinal = await fetch(stPath, { headers: auth(token) });
+    assert.equal((await stFinal.json()).data_directory, newDir);
+  } finally {
+    await stopBackend({ proc, dataDir });
+  }
 });

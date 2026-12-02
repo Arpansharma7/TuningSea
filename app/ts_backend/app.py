@@ -17,7 +17,10 @@ from .security.auth import (
     token_ok,
 )
 from .storage.db import initialize
+from .system.hardware import collect_hardware, save_snapshot
 from .system.health import APP_VERSION, health
+from .system.machine_sense import run_preflight
+from .system.settings import get_settings, update_settings
 
 logger = get_logger("ts_backend")
 
@@ -55,6 +58,40 @@ def create_app(port: int) -> FastAPI:
     @app.get("/v1/system/health")
     async def get_health() -> dict[str, Any]:
         return health()
+
+    @app.get("/v1/system/hardware")
+    async def get_hardware() -> dict[str, Any]:
+        # Real detection + append-only snapshot of this check (DESIGN §3.1/§4).
+        payload = collect_hardware()
+        save_snapshot(payload)
+        return payload
+
+    @app.get("/v1/system/preflight")
+    async def get_preflight() -> dict[str, Any]:
+        # "Check readiness now": a fresh measurement, then hardware-only checks.
+        payload = collect_hardware()
+        save_snapshot(payload)
+        return run_preflight(payload)
+
+    @app.get("/v1/system/settings")
+    async def read_settings() -> dict[str, Any]:
+        return get_settings()
+
+    # response_model=None: returns either settings or the JSON error envelope (union
+    # of dict + JSONResponse isn't a Pydantic field; FastAPI's own hint says to do this).
+    @app.put("/v1/system/settings", response_model=None)
+    async def write_settings(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body, not a crash
+            payload = None
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        try:
+            return update_settings(payload)
+        except ValueError as exc:
+            # Validation failure with the standard error envelope (DESIGN §5).
+            return _error(422, "invalid_settings", str(exc))
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

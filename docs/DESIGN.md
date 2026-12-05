@@ -9,8 +9,9 @@
 > - **One UI source of truth: `app/ui/`** (HTML, JS, CSS). The TuningSea design shell (screens,
 >   sidebar, routing) was **merged** with the Slice-0 walking skeleton; the mock `WEB/` frontend,
 >   `slice0/` and the `sync-ui.cjs` build step were removed, and the unbuilt screens stay in the
->   markup but hidden per §1 — **frontend-merge commit `2598562`**. `WEB/index.html` no longer
->   exists; there is no browser preview.
+>   markup but hidden per §1 — **frontend-merge commit `2598562`**. The original mock UI
+>   (root web prototype, superseded by the merged shell) is **commit `eb9fd0f`**.
+>   `WEB/index.html` no longer exists; there is no browser preview.
 > - Python dependencies are pinned + locked in `app/pyproject.toml` + committed `app/uv.lock`
 >   (LlamaFactory pinned by git commit `1dd33bae0f560f05549a9fd9a9492348ee2589a6`, never a
 >   version string); venv via `uv sync --locked --python 3.13.15` → `app/.venv` — commit

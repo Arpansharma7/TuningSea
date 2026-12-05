@@ -90,6 +90,8 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   // slice 1 settings: real data_directory form through the bridge; the old
   // fake toggles (localOnly/telemetry/...) are gone
   assert.ok(preload.includes('/v1/system/settings'), 'preload exposes settings');
+  assert.ok(preload.includes('/v1/system/runtime'), 'preload exposes the runtime installer');
+  assert.ok(app.includes('runtime-install'), '4-bit install button is wired in the UI');
   assert.ok(app.includes('desktop.getSettings()'), 'settings loaded through the bridge');
   assert.ok(app.includes('desktop.updateSettings('), 'settings saved through the bridge');
   assert.ok(app.includes('function renderSettings'), 'settings screen renders backend data');
@@ -102,6 +104,15 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   assert.ok(mainSrc.includes('MAX_BACKEND_RESTARTS'), 'main auto-restarts a crashed backend (bounded)');
   assert.ok(mainSrc.includes('onBackendGone'), 'spawn failures share the backend-exit cleanup path');
   assert.ok(mainSrc.includes('willRestart'), 'renderer is told whether an auto-restart follows');
+
+  // hidden views stay layout-only: no fabricated metrics, no baked conclusions,
+  // and the only timer is the real clock (guards against fake data coming back)
+  assert.equal((app.match(/setInterval\(/g) || []).length, 1, 'only the real clock interval');
+  assert.ok(
+    !/(loss|progress|accuracy|vram\w*|size|pct|steps?|epoch)\s*:\s*['"]?\d/i.test(app),
+    'no hard-coded metrics in view templates'
+  );
+  assert.ok(!app.includes('Good:</strong>'), 'no baked evaluation conclusions');
 
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(!css.includes('compute-visual'), 'unused compute-visual rule removed');
@@ -199,6 +210,7 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
   const hwPath = `${base}/v1/system/hardware`;
   const pfPath = `${base}/v1/system/preflight`;
   const stPath = `${base}/v1/system/settings`;
+  const rtPath = `${base}/v1/system/runtime`;
 
   try {
     // every slice-1 route requires the per-launch token
@@ -207,6 +219,8 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: pfPath, method: 'GET' },
       { path: stPath, method: 'GET' },
       { path: stPath, method: 'PUT', body: '{}' },
+      { path: rtPath, method: 'GET' },
+      { path: `${rtPath}/install`, method: 'POST', body: '{}' },
     ];
     for (const route of protectedRoutes) {
       const res = await fetch(route.path, {
@@ -308,6 +322,23 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     // failures persisted nothing: settings still the last valid value
     const stFinal = await fetch(stPath, { headers: auth(token) });
     assert.equal((await stFinal.json()).data_directory, newDir);
+
+    // runtime installer (packaging spike): status shape, no download started,
+    // and an unknown package is rejected before any network work
+    const rt = await (await fetch(rtPath, { headers: auth(token) })).json();
+    assert.equal(typeof rt.state, 'string');
+    assert.ok(Array.isArray(Object.keys(rt.installed)));
+    assert.equal(rt.packages.bitsandbytes.label, '4-bit support (bitsandbytes)');
+    assert.ok(rt.packages.torch_cuda.size_bytes > rt.packages.torch_cpu.size_bytes, 'CUDA build is the heavy one');
+    assert.equal(typeof rt.online, 'boolean');
+    assert.ok(rt.disk_free_bytes >= 0);
+    const badPkg = await fetch(`${rtPath}/install`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ packages: ['not-a-package'] }),
+    });
+    assert.equal(badPkg.status, 422);
+    assert.equal((await badPkg.json()).error.code, 'invalid_packages');
   } finally {
     await stopBackend({ proc, dataDir });
   }

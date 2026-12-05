@@ -17,6 +17,13 @@ contextBridge.exposeInMainWorld('tuningSea', {
     path: '/v1/system/settings',
     body: { data_directory: dataDirectory },
   }),
+  // Packaging spike: heavy first-run runtime (torch, 4-bit support).
+  runtime: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/runtime' }),
+  installRuntime: (packages) => ipcRenderer.invoke('ts:request', {
+    method: 'POST',
+    path: '/v1/system/runtime/install',
+    body: { packages },
+  }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

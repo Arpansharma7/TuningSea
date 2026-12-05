@@ -83,7 +83,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 /* Screens for later slices stay in the markup but are hidden until that slice wires them. */
 .nav-item[hidden] { display: none; }
 .nav-bottom { margin-top: auto; }
-main { min-width: 0; }
+main { min-width: 0; min-height: 0; }
+/* Desktop: the content column scrolls inside the window, so the sidebar and
+   titlebar stay put at short heights (1366x768) instead of being pushed away. */
+@media (min-width: 769px) {
+  main { max-height: calc(100vh - 90px); overflow-y: auto; overflow-x: hidden; }
+}
 .page { animation: enter .2s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(3px); } }
 .page-head { min-height: 116px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: var(--gap); padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }
@@ -192,8 +197,12 @@ main { min-width: 0; }
 .export-option:hover { border-color: var(--hi); }
 .empty-state { min-height: 180px; display: grid; place-items: center; padding: 24px; text-align: center; }
 .empty-state p { max-width: 55ch; color: var(--secondary); }
-/* Full-width message screens (status/errors): never clip long content. */
-.message-screen { display: flex; flex-direction: column; justify-content: center; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+/* Full-width message screens (status/errors): never clip long content, and
+   start at the top (centering left a large empty gap above the heading). */
+.message-screen { display: flex; flex-direction: column; justify-content: flex-start; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.details { margin-top: 10px; }
+.details summary { cursor: pointer; color: var(--mut); font-size: 12px; }
+.details summary:hover { color: var(--fg); }
 .message-screen pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 [data-theme="light"] .logo-mark { color: var(--sea-deep); }
 [data-theme="light"] .button { background: var(--sea-deep); color: #fff; }
@@ -216,6 +225,22 @@ main { min-width: 0; }
 .toast { position: fixed; right: 20px; bottom: 20px; z-index: 10; max-width: 340px; padding: 12px 16px; border: 1px solid var(--outline); border-radius: var(--r-control); background: var(--panel); opacity: 0; pointer-events: none; transform: translateY(10px); transition: .2s ease; }
 .toast.show { opacity: 1; transform: none; }
 .empty { min-height: 220px; display: grid; place-items: center; text-align: center; }
+
+/* Short windows (1366x768 class): compact chrome and cards so nothing clips. */
+@media (max-height: 820px) {
+  .app-shell { padding: 8px; }
+  .titlebar { min-height: 46px; padding: 6px 12px; }
+  .workspace { margin-top: 8px; }
+  .sidebar { top: 8px; min-height: calc(100vh - 70px); max-height: calc(100vh - 16px); }
+  .nav-item { min-height: 54px; }
+  .card { min-height: 0; padding: 12px; }
+  .metric { margin: 8px 0; }
+  .verdict { margin: 8px 0 12px; padding: 10px; }
+  .page-head { min-height: 0; padding: 14px 16px; }
+}
+@media (min-width: 769px) and (max-height: 820px) {
+  main { max-height: calc(100vh - 70px); }
+}
 
 @media (max-width: 1100px) {
   .card, .card.span-6 { grid-column: span 6; }

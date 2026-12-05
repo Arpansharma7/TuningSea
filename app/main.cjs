@@ -165,6 +165,8 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/preflight', { method: 'GET', path: '/v1/system/preflight' }],
   ['GET /v1/system/settings', { method: 'GET', path: '/v1/system/settings' }],
   ['PUT /v1/system/settings', { method: 'PUT', path: '/v1/system/settings' }],
+  ['GET /v1/system/runtime', { method: 'GET', path: '/v1/system/runtime' }],
+  ['POST /v1/system/runtime/install', { method: 'POST', path: '/v1/system/runtime/install' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
@@ -178,11 +180,12 @@ ipcMain.handle('ts:request', async (_event, payload) => {
   const url = `http://127.0.0.1:${backendPort}${route.path}`;
   const headers = { authorization: `Bearer ${launchToken}` };
   let data;
-  if (route.method === 'PUT') {
+  if (body !== undefined) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid request body');
     headers['content-type'] = 'application/json';
     data = JSON.stringify(body);
   }
+  if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
   const resp = await fetch(url, {
     method: route.method,
     headers,

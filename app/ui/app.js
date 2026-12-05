@@ -178,14 +178,18 @@ async function renderHealth() {
         <section class="card span-8 message-screen">
           <div class="label">TuningSea Studio</div>
           <h1>Backend ready</h1>
-          <p class="muted">Local backend is running on this computer. Training is not part of this slice.</p>
+          <p class="muted">Local backend is running on this computer. This screen checks your computer; training starts in a later step.</p>
           <div class="metric"><div class="row"><span>Service</span><span>${esc(h.service)}</span></div></div>
           <div class="metric"><div class="row"><span>App version</span><span>${esc(h.app_version)}</span></div></div>
-          <div class="metric"><div class="row"><span>Schema version</span><span>${esc(h.schema_version)}</span></div></div>
-          <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
-          <div class="metric"><div class="row"><span>Uptime</span><span>${esc(h.uptime_seconds)}s</span></div></div>
-          <div class="metric"><div class="row"><span>Bind</span><span>${esc(h.bind.host)} (localhost only)</span></div></div>
-          <div class="metric"><div class="row"><span>Platform</span><span>${esc(h.platform)} ${esc(h.python)}</span></div></div>
+          <details class="details">
+            <summary>Details</summary>
+            <div class="metric"><div class="row"><span>Schema version</span><span>${esc(h.schema_version)}</span></div></div>
+            <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
+            <div class="metric"><div class="row"><span>Uptime</span><span>${esc(h.uptime_seconds)}s</span></div></div>
+            <div class="metric"><div class="row"><span>Bind address</span><span>${esc(h.bind.host)} (localhost only)</span></div></div>
+            <div class="metric"><div class="row"><span>Operating system</span><span>${esc(h.platform)}</span></div></div>
+            <div class="metric"><div class="row"><span>Python</span><span>${esc(h.python)}</span></div></div>
+          </details>
         </section>
         ${machineSense(hardwareCache, preflightResult)}
       </div>`;
@@ -252,6 +256,72 @@ async function retryBackend() {
   }
 }
 
+// --- Runtime install (packaging spike): heavy parts download on first use ---
+// Real progress from GET /v1/system/runtime; no fake percentages.
+
+let runtimeState = null;
+
+function runtimeLine() {
+  const state = runtimeState || {};
+  switch (state.state) {
+    case 'downloading': return `Downloading ${state.package || 'support'}… ${state.percent || 0}%`;
+    case 'installing': return 'Installing…';
+    case 'ready': return 'Installed. Run the check again.';
+    case 'offline': return state.message || 'No internet connection.';
+    case 'no_disk': return state.message || 'Not enough disk space.';
+    case 'error': return state.message || 'Download failed.';
+    default: return state.message || '';
+  }
+}
+
+function updateRuntimeStatus() {
+  const el = $('#runtime-status');
+  if (el) el.textContent = runtimeLine();
+  const btn = $('[data-action="runtime-install"]');
+  if (btn && runtimeState) {
+    const busy = ['downloading', 'installing'].includes(runtimeState.state);
+    btn.disabled = busy;
+    btn.textContent = busy ? 'Installing…' : (['error', 'offline', 'no_disk'].includes(runtimeState.state) ? 'Retry install' : 'Install 4-bit support');
+  }
+}
+
+function pollRuntime() {
+  clearTimeout(pollRuntime.timer);
+  const tick = async () => {
+    try {
+      const res = await window.tuningSea.runtime();
+      runtimeState = res.data;
+      updateRuntimeStatus();
+      if (runtimeState && ['downloading', 'installing'].includes(runtimeState.state)) {
+        pollRuntime.timer = setTimeout(tick, 1000);
+        return;
+      }
+      if (runtimeState && runtimeState.state === 'ready') {
+        hardwareCache = null;
+        toast('4-bit support installed.');
+        renderHealth();
+      }
+    } catch { /* backend restarting: stop polling */ }
+  };
+  pollRuntime.timer = setTimeout(tick, 1000);
+}
+
+async function installRuntime() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  const btn = $('[data-action="runtime-install"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
+  try {
+    const res = await desktop.installRuntime(['bitsandbytes']);
+    runtimeState = res.data;
+    updateRuntimeStatus();
+    pollRuntime();
+  } catch (err) {
+    toast(`Couldn't start the install: ${err && err.message ? err.message : 'unknown error'}`);
+    if (btn) { btn.disabled = false; btn.textContent = 'Install 4-bit support'; }
+  }
+}
+
 // --- Machine Sense card (slice 1): measured payload from GET /v1/system/hardware ---
 
 function machineSense(hw, preflight) {
@@ -270,9 +340,13 @@ function machineSense(hw, preflight) {
   const gpuName = gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected';
   const checkedAt = new Date(hw.checked_at);
   const tierReasons = (ms.reasons || []).map((r) => `<div class="meta">${esc(r)}</div>`).join('');
-  const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${esc(f.label)} ${info('memory estimate', f.reason)}</span><span>${f.fits ? 'Fits' : 'Too big'}</span></div>`).join('');
+  const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support (not installed)' : f.fits ? 'Fits' : 'Too big');
+  const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${esc(f.label)} ${info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
   const warnings = (ms.warnings || []).map((w) => `<div class="meta">${esc(w)}</div>`).join('');
-  const qloraRow = `<div class="metric"><div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div></div>`;
+  const qloraRow = `<div class="metric">
+      <div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div>
+      ${ms.qlora.available ? '' : `<div class="row"><span class="meta" id="runtime-status">${runtimeLine()}</span>${button('Install 4-bit support', 'runtime-install', 'small')}</div>`}
+    </div>`;
   const preflightHtml = !preflight ? '' : `
     <div class="metric"><div class="row"><span>Readiness check</span><span>${esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
     ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
@@ -286,6 +360,7 @@ function machineSense(hw, preflight) {
     <div class="metric"><div class="row"><span>Memory (RAM) ${info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${gb(ram.used_bytes)} / ${gb(ram.total_bytes)} GB</span></div>${meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
     <div class="metric"><div class="row"><span>Free storage</span><span>${gb(disk.free_bytes)} GB</span></div>${meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
     <div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
+    <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>
     ${qloraRow}
     ${tierReasons}
     ${warnings}
@@ -530,8 +605,8 @@ const views = {
         ${ev ? `
         <section class="card span-12"><div class="field"><label for="test-prompt">Test prompt</label><textarea id="test-prompt">${esc(ev.prompt)}</textarea></div></section>
         <section class="card span-12"><div class="compare"><div><div class="label">Original model</div><div class="response" id="base-response">${esc(ev.baseResponse)}</div></div><div><div class="label">Trained model</div><div class="response" id="tuned-response">${esc(ev.tunedResponse)}</div></div></div></section>
-        <section class="card"><div class="label">Intent match</div><div class="big">${esc(ev.intentPct)}%</div>${meter(ev.intentPct, true, `Intent match: ${esc(ev.intentPct)}%`)}<p class="takeaway"><strong>Good:</strong> answers what was asked.</p></section>
-        <section class="card"><div class="label">Format consistency</div><div class="big">${esc(ev.formatPct)}%</div>${meter(ev.formatPct, true, `Format consistency: ${esc(ev.formatPct)}%`)}<p class="takeaway"><strong>Good:</strong> reliably follows the requested structure.</p></section>
+        <section class="card"><div class="label">Intent match</div><div class="big">${esc(ev.intentPct)}%</div>${meter(ev.intentPct, true, `Intent match: ${esc(ev.intentPct)}%`)}</section>
+        <section class="card"><div class="label">Format consistency</div><div class="big">${esc(ev.formatPct)}%</div>${meter(ev.formatPct, true, `Format consistency: ${esc(ev.formatPct)}%`)}</section>
         <section class="card"><div class="label">Memorization risk</div><div class="big">${esc(ev.memorizationLabel)}</div>${meter(ev.memorizationPct, false, `Memorization risk: ${esc(ev.memorizationLabel)}`)}<p class="takeaway">${esc(ev.memorizationCopy)}</p></section>`
       : `<section class="card span-12">${emptyState('No evaluations yet', 'Train a model version, then run a test to compare it with the original.')}</section>`}
       </div>
@@ -605,6 +680,10 @@ document.addEventListener('click', (e) => {
   }
   if (e.target.closest('[data-action="settings-save"]')) {
     saveSettings();
+    return;
+  }
+  if (e.target.closest('[data-action="runtime-install"]')) {
+    installRuntime();
     return;
   }
   if (e.target.closest('[data-action="backend-retry"]')) {

@@ -5,19 +5,34 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 
 const isWin = process.platform === 'win32';
 const desktopRoot = __dirname;
 
+// In dev the backend package sits next to main.cjs. Packaged, __dirname is
+// inside app.asar (not a real directory), so the backend is shipped as an
+// extraResource under resources/ instead (see forge.config.cjs).
+function backendRoot() {
+  return app.isPackaged ? process.resourcesPath : desktopRoot;
+}
+
 let backendProc = null;
 let backendPort = null;
 let quitting = false;
+let restartAttempts = 0;
+let restartTimer = null;
+const MAX_BACKEND_RESTARTS = 3;
 // Per-launch random token. Held ONLY in Electron main. Never sent to renderer.
 const launchToken = crypto.randomBytes(32).toString('hex');
 
 function pythonPath() {
   if (process.env.TS_PYTHON) return process.env.TS_PYTHON;
+  const root = backendRoot();
   const candidates = [
+    path.join(root, '.venv', 'Scripts', 'python.exe'),
+    path.join(root, '.venv', 'bin', 'python'),
+    // dev fallback (packaged runs resolve the venv the same way when present)
     path.join(desktopRoot, '.venv', 'Scripts', 'python.exe'),
     path.join(desktopRoot, '.venv', 'bin', 'python'),
   ];
@@ -28,11 +43,10 @@ function pythonPath() {
 }
 
 function startBackend() {
-  if (backendProc) return;
+  if (backendProc || quitting) return;
   const env = {
     ...process.env,
     TS_TOKEN: launchToken,
-    TS_HOST: '127.0.0.1',
     TS_PORT: process.env.TS_PORT || '0',
     PYTHONUTF8: '1',
     PYTHONIOENCODING: 'utf-8',
@@ -42,7 +56,7 @@ function startBackend() {
   };
   // NOTE: no shell. spawn python -m ts_backend directly (not a .exe shim).
   backendProc = spawn(pythonPath(), ['-m', 'ts_backend'], {
-    cwd: desktopRoot,
+    cwd: backendRoot(),
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -58,12 +72,35 @@ function startBackend() {
   backendProc.stderr.on('data', (chunk) => {
     process.stderr.write(`[ts_backend:err] ${chunk.toString('utf8')}`);
   });
-  backendProc.on('exit', (code, signal) => {
+  // Cleanup + restart scheduling runs once, on whichever terminal event
+  // comes first. `error` (spawn failure, e.g. no Python found) emits NO
+  // `exit`, so keying off `exit` alone would strand a stale backendProc
+  // and make recovery (auto-restart and the renderer retry button) a no-op.
+  const startedAt = Date.now();
+  let goneHandled = false;
+  const onBackendGone = (code, signal) => {
+    if (goneHandled) return;
+    goneHandled = true;
     process.stderr.write(`[ts_backend] exited code=${code} signal=${signal}\n`);
     backendProc = null;
     backendPort = null;
-    emitToRenderer('ts:event', { type: 'backend_exit', code, signal });
+    // A backend that ran healthily for a while earns a fresh restart budget;
+    // a ready-then-instantly-crashing loop does not (ready alone never resets).
+    if (Date.now() - startedAt > 60000) restartAttempts = 0;
+    const willRestart = !quitting && restartAttempts < MAX_BACKEND_RESTARTS;
+    emitToRenderer('ts:event', { type: 'backend_exit', code, signal, willRestart });
+    // Unexpected exit (not app quit): restart a bounded number of times so a
+    // transient crash recovers, a broken install does not loop forever.
+    if (willRestart) {
+      restartAttempts += 1;
+      restartTimer = setTimeout(() => { restartTimer = null; startBackend(); }, 1500);
+    }
+  };
+  backendProc.on('error', (err) => {
+    process.stderr.write(`[ts_backend] spawn error: ${err.message}\n`);
+    onBackendGone(null, null);
   });
+  backendProc.on('close', (code, signal) => onBackendGone(code, signal));
 }
 
 function killTree(pid) {
@@ -81,21 +118,30 @@ function killTree(pid) {
 }
 
 async function shutdownBackend() {
+  if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
   if (!backendProc) return;
-  const pid = backendProc.pid;
-  // politely ask, then kill the whole tree. Never leave orphan python.
+  const proc = backendProc;
+  const pid = proc.pid;
+  // Politely ask the backend to exit itself, give it a moment to do so
+  // gracefully, and only then force-kill the tree. Never leave orphan python.
   if (backendPort) {
     try {
       await fetch(`http://127.0.0.1:${backendPort}/v1/system/shutdown`, {
         method: 'POST',
         headers: { authorization: `Bearer ${launchToken}` },
+        signal: AbortSignal.timeout(3000),
       });
     } catch { /* ignore */ }
   }
-  try { backendProc.kill(); } catch { /* ignore */ }
-  await killTree(pid);
-  backendProc = null;
-  backendPort = null;
+  const exitedGracefully = await Promise.race([
+    new Promise((r) => { proc.once('close', () => r(true)); }),
+    new Promise((r) => setTimeout(() => r(false), 2000)),
+  ]);
+  if (!exitedGracefully) {
+    try { proc.kill(); } catch { /* ignore */ }
+    await killTree(pid);
+  }
+  if (backendProc === proc) { backendProc = null; backendPort = null; }
 }
 
 // --- IPC proxy: renderer NEVER sees the token; main proxies + adds auth. ---
@@ -103,27 +149,62 @@ async function waitForBackend(timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (backendPort) {
-      try { const r = await fetch(`http://127.0.0.1:${backendPort}/v1/system/health`); if (r.ok) return; } catch { /* retry */ }
+      try { const r = await fetch(`http://127.0.0.1:${backendPort}/v1/system/health`, { signal: AbortSignal.timeout(1000) }); if (r.ok) return; } catch { /* retry */ }
     }
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error('backend not ready');
 }
 
+// Explicit route allowlist: the renderer can only ever reach these exact
+// method+path pairs. Shutdown is deliberately absent - only main calls it.
+// This is the enforcement point; preload exposes matching named helpers only.
+const IPC_ROUTES = new Map([
+  ['GET /v1/system/health', { method: 'GET', path: '/v1/system/health' }],
+  ['GET /v1/system/hardware', { method: 'GET', path: '/v1/system/hardware' }],
+  ['GET /v1/system/preflight', { method: 'GET', path: '/v1/system/preflight' }],
+  ['GET /v1/system/settings', { method: 'GET', path: '/v1/system/settings' }],
+  ['PUT /v1/system/settings', { method: 'PUT', path: '/v1/system/settings' }],
+]);
+
 ipcMain.handle('ts:request', async (_event, payload) => {
   const { method, path: apiPath, body } = payload || {};
-  if (typeof apiPath !== 'string' || !apiPath.startsWith('/v1/')) throw new Error('invalid api path');
+  const route = typeof apiPath === 'string'
+    ? IPC_ROUTES.get(`${String(method || 'GET').toUpperCase()} ${apiPath}`)
+    : undefined;
+  if (!route) throw new Error('api route not allowed');
   await waitForBackend();
   if (!backendPort) throw new Error('backend not ready');
-  const url = `http://127.0.0.1:${backendPort}${apiPath}`;
+  const url = `http://127.0.0.1:${backendPort}${route.path}`;
   const headers = { authorization: `Bearer ${launchToken}` };
   let data;
-  if (body !== undefined) { headers['content-type'] = 'application/json'; data = JSON.stringify(body); }
-  const resp = await fetch(url, { method: (method || 'GET').toUpperCase(), headers, body: data });
+  if (route.method === 'PUT') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid request body');
+    headers['content-type'] = 'application/json';
+    data = JSON.stringify(body);
+  }
+  const resp = await fetch(url, {
+    method: route.method,
+    headers,
+    body: data,
+    signal: AbortSignal.timeout(30000),
+  });
+  const declaredLength = Number(resp.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > 5_000_000) throw new Error('backend response too large');
   const text = await resp.text();
+  if (text.length > 5_000_000) throw new Error('backend response too large');
   let parsed;
   try { parsed = JSON.parse(text); } catch { parsed = text; }
   return { status: resp.status, data: parsed };
+});
+
+// Renderer "Restart local backend" action (after auto-restarts are exhausted):
+// reset the restart budget and bring the backend back if it is down.
+ipcMain.handle('ts:restartBackend', async () => {
+  restartAttempts = 0;
+  if (!backendProc) startBackend();
+  await waitForBackend();
+  return { status: 200, data: { restarted: true } };
 });
 
 let mainWindow = null;
@@ -167,6 +248,7 @@ function createWindow() {
       webviewTag: false,
       navigateOnDragDrop: false,
       safeDialogs: true,
+      devTools: !app.isPackaged,
       // Never throttle rendering/timers: the UI shows live training progress.
       backgroundThrottling: false,
     },
@@ -179,8 +261,9 @@ function createWindow() {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
   });
+  const indexUrl = pathToFileURL(path.join(desktopRoot, 'ui', 'index.html')).href;
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith('file://')) event.preventDefault();
+    if (url !== indexUrl) event.preventDefault();
   });
   mainWindow.loadFile(path.join(__dirname, 'ui', 'index.html'));
 }
@@ -205,5 +288,5 @@ app.on('before-quit', async (event) => {
 // Belt and braces: ensure no orphan backend if main exits.
 process.on('exit', () => { if (backendProc && backendProc.pid && isWin) { try { require('node:child_process').execFileSync('taskkill', ['/pid', String(backendProc.pid), '/T', '/F']); } catch { /* ignore */ } } });
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(sig, async () => { await shutdownBackend(); app.exit(0); });
+  process.on(sig, async () => { quitting = true; await shutdownBackend(); app.exit(0); });
 }

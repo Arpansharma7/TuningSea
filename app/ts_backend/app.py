@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import os
+import asyncio
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -29,11 +31,28 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
-def create_app(port: int) -> FastAPI:
+async def _exit_after_response(on_shutdown: Callable[[], None]) -> None:
+    # Let the shutdown response flush before asking the server to exit.
+    await asyncio.sleep(0.05)
+    on_shutdown()
+
+
+def create_app(
+    port: int,
+    on_shutdown: Callable[[], None] | None = None,
+    lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+) -> FastAPI:
     # Storage comes up with the API (DESIGN §4: schema added per slice; slice 1 =
     # App/settings + HardwareSnapshot). Failure to init aborts boot (no silent skip).
     initialize(app_version=APP_VERSION)
-    app = FastAPI(title="TuningSea backend", version=APP_VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="TuningSea backend",
+        version=APP_VERSION,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -59,22 +78,26 @@ def create_app(port: int) -> FastAPI:
     async def get_health() -> dict[str, Any]:
         return health()
 
+    # Sync handlers: FastAPI runs them in a threadpool, so the blocking
+    # measurement work (nvidia-smi subprocess, socket probe, SQLite) never
+    # stalls the event loop (health checks stay responsive during a scan).
+
     @app.get("/v1/system/hardware")
-    async def get_hardware() -> dict[str, Any]:
+    def get_hardware() -> dict[str, Any]:
         # Real detection + append-only snapshot of this check (DESIGN §3.1/§4).
         payload = collect_hardware()
         save_snapshot(payload)
         return payload
 
     @app.get("/v1/system/preflight")
-    async def get_preflight() -> dict[str, Any]:
+    def get_preflight() -> dict[str, Any]:
         # "Check readiness now": a fresh measurement, then hardware-only checks.
         payload = collect_hardware()
         save_snapshot(payload)
         return run_preflight(payload)
 
     @app.get("/v1/system/settings")
-    async def read_settings() -> dict[str, Any]:
+    def read_settings() -> dict[str, Any]:
         return get_settings()
 
     # response_model=None: returns either settings or the JSON error envelope (union
@@ -95,11 +118,11 @@ def create_app(port: int) -> FastAPI:
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:
-        # Electron main owns process lifecycle; this signals readiness to stop.
-        # Actual process exit is performed by the caller killing the tree; we also
-        # request uvicorn to exit via env flag handled in __main__.
-        os.environ["TS_SHUTDOWN_REQUESTED"] = "1"
+        # Electron main owns process lifecycle and tree-kills as a fallback;
+        # this asks the server itself to exit gracefully (see __main__).
         logger.info("shutdown requested", extra={"extra": {}})
+        if on_shutdown is not None:
+            asyncio.get_running_loop().create_task(_exit_after_response(on_shutdown))
         return {"status": "shutting_down"}
 
     return app

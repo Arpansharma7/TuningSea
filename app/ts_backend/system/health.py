@@ -6,8 +6,10 @@ import os
 import platform
 import time
 
+from ..storage.db import SCHEMA_VERSION  # noqa: F401 - single source of truth (storage.db)
+
+# Keep in sync with pyproject.toml [project] version and package.json version.
 APP_VERSION = "0.1.0"
-SCHEMA_VERSION = 1
 
 START_MONOTONIC = time.monotonic()
 START_WALL = time.time()

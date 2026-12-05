@@ -11,6 +11,7 @@ slice 3; this module only classifies and explains what was measured.
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -39,19 +40,61 @@ TIER_LIMITS = {
 _GB = 1024**3
 
 
+def _config_number(config: dict[str, Any], section: str, key: str) -> float:
+    """Read a required numeric config value, failing with a clear ValueError."""
+    try:
+        value = config[section][key]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"machine_sense config is missing {section}.{key}") from exc
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError(f"machine_sense config {section}.{key} must be a finite number, got {value!r}")
+    return float(value)
+
+
 @lru_cache(maxsize=1)
 def load_config() -> dict[str, Any]:
     with CONFIG_PATH.open(encoding="utf-8") as handle:
         config = json.load(handle)
-    required = ("config_version", "unverified", "tiers", "model_fit_classes", "preflight", "free_memory")
+    if not isinstance(config, dict):
+        raise ValueError("machine_sense config must be a JSON object")
+    required = (
+        "config_version",
+        "unverified",
+        "tiers",
+        "unsupported",
+        "model_fit_classes",
+        "preflight",
+        "free_memory",
+    )
     missing = [key for key in required if key not in config]
     if missing:
         raise ValueError(f"machine_sense config is missing: {', '.join(missing)}")
     if not isinstance(config["tiers"], dict) or not set(TIER_ORDER[:-1]) <= set(config["tiers"]):
         raise ValueError("machine_sense config tiers must define high/medium/low")
-    thresholds = [config["tiers"][tier]["min_vram_gb"] for tier in TIER_ORDER[:-1]]
-    if thresholds != sorted(thresholds, reverse=True):
-        raise ValueError("machine_sense tier thresholds must descend high -> low")
+    thresholds = [_config_number(config["tiers"], tier, "min_vram_gb") for tier in TIER_ORDER[:-1]]
+    if any(a <= b for a, b in zip(thresholds, thresholds[1:])):
+        raise ValueError("machine_sense tier thresholds must strictly descend high -> low")
+    # The unsupported verdict copy quotes this number, while the tier boundary
+    # itself comes from `low` - keep them equal or the copy would lie.
+    if _config_number(config, "unsupported", "min_vram_gb") != thresholds[-1]:
+        raise ValueError("machine_sense config unsupported.min_vram_gb must equal the low tier threshold")
+    _config_number(config, "free_memory", "min_free_vram_gb")
+    _config_number(config, "free_memory", "min_free_ram_gb")
+    _config_number(config, "preflight", "block_below_disk_free_gb")
+    fit_classes = config["model_fit_classes"]
+    if not isinstance(fit_classes, list) or not fit_classes:
+        raise ValueError("machine_sense config model_fit_classes must be a non-empty list")
+    for item in fit_classes:
+        if not isinstance(item, dict) or not item.get("id") or not item.get("label"):
+            raise ValueError("machine_sense config model_fit_classes entries need id and label")
+        estimate = item.get("estimated_vram_gb")
+        if (
+            not isinstance(estimate, (int, float))
+            or isinstance(estimate, bool)
+            or not math.isfinite(estimate)
+            or estimate <= 0
+        ):
+            raise ValueError("machine_sense config model_fit_classes estimated_vram_gb must be a positive number")
     if config["unverified"] is not True:
         raise ValueError("machine_sense config must stay unverified until measured runs exist (DESIGN 10)")
     return config

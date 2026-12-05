@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import os
+from urllib.parse import urlparse
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 UNAUTHENTICATED_PATHS = {"/v1/system/health"}
@@ -31,27 +32,42 @@ def host_ok(host_header: str | None, port: int) -> bool:
     host = _split_host(host_header).lower()
     if host not in ALLOWED_HOSTS:
         return False
-    # If a port is present it must match our bound port.
+    # If a port is present it must be numeric and match our bound port.
+    # (A non-numeric suffix such as "127.0.0.1:abc" is rejected, not skipped.)
     h = host_header.strip()
     if ":" in h and not h.startswith("["):
         port_str = h.rsplit(":", 1)[1]
-        if port_str.isdigit() and int(port_str) != port:
+        if not port_str.isdigit() or int(port_str) != port:
             return False
     return True
 
 
-def origin_ok(origin: str | None, referer: str | None) -> bool:
-    # No cross-origin. Our renderer is file:// and sends no Origin to a local
-    # server, and main (Node) sends none; reject any explicit cross-origin.
-    if origin is None or origin == "":
-        return True
-    if origin.lower() in {"null", "file://"}:
+def _is_local_http_url(value: str) -> bool:
+    """True only for http(s) URLs whose hostname is exactly a local host.
+
+    Exact hostname matching (via urlparse) rejects look-alikes such as
+    ``http://localhost.evil.com`` that a prefix check would let through.
+    """
+    try:
+        parsed = urlparse(value)
+    except ValueError:
         return False
-    # Only allow our own localhost origins.
-    o = origin.lower()
-    if o.startswith("http://127.0.0.1") or o.startswith("http://localhost"):
-        return True
-    return False
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+    return (parsed.hostname or "").lower() in ALLOWED_HOSTS
+
+
+def origin_ok(origin: str | None, referer: str | None = None) -> bool:
+    # No cross-origin. Our renderer is file:// and reaches the backend only
+    # through Electron main's IPC proxy (which sends no Origin/Referer); any
+    # explicit Origin or Referer must point at this machine's own http(s)
+    # origin. Non-http(s) values ("null", "file://", ...) are rejected.
+    for value in (origin, referer):
+        if value is None or value == "":
+            continue
+        if not _is_local_http_url(value):
+            return False
+    return True
 
 
 def token_ok(header_value: str | None, expected: str) -> bool:

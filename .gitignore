@@ -1,20 +1,42 @@
 # Dependencies / build output
 node_modules/
 out/
+dist/
+build/
 *.log
 
 # Python
 .venv/
 .venv-*/
+venv/
 __pycache__/
 *.pyc
+*.pyo
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.coverage
+coverage/
+htmlcov/
+
+# Legacy generations live OUTSIDE this repo (D:\07_development\TuningSea-archive);
+# never commit a stray local archive/ copy (stale DESIGN/lockfiles, duplicates).
+/archive/
 
 # Pinned dependency checkouts / vendored engine: never commit or package.
 another/
 third_party/
 vendor/
 **/LlamaFactory/
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
 
 # diagnostics / temp
 *.tmp

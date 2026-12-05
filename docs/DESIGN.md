@@ -19,6 +19,28 @@
 >   outside this repo at `D:\07_development\third_party\LlamaFactory` (clean at the pinned commit).
 > - The `TS_CAPTURE_PATH` screenshot instrumentation was removed from `app/main.cjs`; captures
 >   come from test tooling, not app source.
+> - **Slice status (§8): Slice 0 ✅ done; Slice 1 (computer check / Machine Sense) ✅ done**
+>   on `feat/slice-1-computer-check` (`ce003f8` storage → `fa04e08` detection/tiers →
+>   `80e7db1` `/v1/system/{hardware,preflight,settings}` API → `8a4fa77` Status screen).
+>   **Slices 2–8 ⬜ not started** (data, goal+model, training, compare, export, history,
+>   installer/first-run). Tier thresholds stay **unverified** (`unverified: true` in
+>   `app/ts_backend/config/machine_sense.json`, shown as "Estimates unverified" in the UI)
+>   until real training runs confirm them (§10).
+> - **Next slice order (blocker first):** the **packaging/bundling spike comes FIRST**
+>   (§7): a packaged app that needs a separately installed Python is a **blocker for
+>   non-technical users**, so bundling the pinned Python + dependencies (or the first-run
+>   download path) must be proven on a clean machine before Slice 2 starts. Slice 2 (import
+>   data) and later slices follow only after that spike is reported.
+> - **Screens: the original design screens (Projects, Data, Models, Runs, Evaluation,
+>   Library) and their CSS are still in git** in `app/ui/app.js` + `app/ui/styles.css`
+>   (**frontend-merge commit `2598562`**). **Visible now:** Status, Settings. **Hidden in
+>   the nav until their slice lands:** Projects, Data, Models, Runs, Evaluation, Library.
+> - Repo organization pass: legacy pre-cleanup generations live **outside** the repo at
+>   `D:\07_development\TuningSea-archive\` (every file also recoverable from git history);
+>   `.gitignore` covers caches/`archive/`; Settings is wired end-to-end (preload → IPC
+>   allowlist in main → `PUT /v1/system/settings`); Forge packaging ships `ts_backend/`
+>   as an `extraResource` next to the asar (the clean-machine Python bundling is the
+>   spike above, §7/§8).
 
 Status: **proposal for review**. Phase 0 is investigation + plan only; no product code has been
 written. Everything labelled **[verified]** was run on this machine with the command shown;
@@ -833,7 +855,10 @@ injection, atomic);** `npm start` works on clean checkout; **exclude LlamaFactor
 from git + packaging (§0.1);** UTF-8; **paths with spaces + non-ASCII;** structured logs; e2e
 app-launch + shutdown test. **No DB schema in slice 0; slice 0 needs no storage.** **From
 first persistence in each slice, that slice adds its own schema + migration (§4); not all
-deferred to slice 7.** **Immediately after slice 0: packaging spike (§7).**
+deferred to slice 7.** **Packaging spike (§7) is FIRST in the next slice order:** a
+packaged app that requires a separate Python install is a blocker for non-technical
+users, so bundling (or the first-run download) must be proven on a clean machine
+before Slice 2 begins.
 **Slice 1 Computer check.** `GET /v1/system/hardware` real GPU model/VRAM total+free/RAM
 total+free/disk/OS (torch.cuda + psutil + shutil; not hard-coded); plain-language verdict +
 per-model fit; CPU-only detection + **`torch+cpu` vs CUDA torch vs bitsandbytes** state;

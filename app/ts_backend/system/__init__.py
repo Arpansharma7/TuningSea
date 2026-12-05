@@ -1,1 +1,1 @@
-"""system/ feature: health, shutdown."""
+"""system/ feature: health, settings, hardware detection, and Machine Sense."""

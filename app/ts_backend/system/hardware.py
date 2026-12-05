@@ -31,7 +31,6 @@ from .machine_sense import classify
 from .settings import get_settings
 
 _MIB = 1024**2
-_GB = 1024**3
 _INTERNET_CACHE_SECONDS = 60.0
 _INTERNET_HOST = "huggingface.co"
 _INTERNET_PORT = 443

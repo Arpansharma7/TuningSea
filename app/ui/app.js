@@ -1,11 +1,12 @@
 /* TuningSea desktop UI.
  *
  * Shell, routing and screen layout come from the original TuningSea design
- * system (its standalone web mock was merged in here and removed). Only the
- * Status screen is wired to real data through the desktop bridge
- * (window.tuningSea): backend health (slice 0) and the Machine Sense hardware
- * check (slice 1). Every other screen is layout without data and hidden in the
- * nav until the slice that builds it lands (DESIGN.md §1/§8).
+ * system (its standalone web mock was merged in here and removed). The Status
+ * screen (backend health, slice 0; Machine Sense check, slice 1) and the
+ * Settings screen (data_directory, slice 1) are wired to real data through
+ * the desktop bridge (window.tuningSea). Every other screen is layout without
+ * data and hidden in the nav until the slice that builds it lands
+ * (DESIGN.md §1/§8).
  * No mock data: all screen content arrives as arguments from real backend data.
  */
 'use strict';
@@ -70,7 +71,7 @@ function pageHead(section, title, copy, action = '') {
 }
 
 function button(text, action, type = '') {
-  return `<button class="button ${type}" data-action="${action}" type="button">${esc(text)}</button>`;
+  return `<button class="button ${type}" data-action="${esc(action)}" type="button">${esc(text)}</button>`;
 }
 
 function meter(value, gradient = false, label = 'Progress') {
@@ -101,10 +102,6 @@ function statusClass(status) {
 
 function emptyState(title, copy, actionHtml = '') {
   return `<div class="empty-state"><div><h3>${esc(title)}</h3><p>${esc(copy)}</p>${actionHtml}</div></div>`;
-}
-
-function setting(key, title, copy, on) {
-  return `<div class="setting-row"><div><div class="item-title">${esc(title)}</div><div class="muted">${esc(copy)}</div></div><button class="toggle ${on ? 'on' : ''}" data-action="toggle-setting:${esc(key)}" aria-label="Toggle ${esc(title)}" aria-pressed="${Boolean(on)}" type="button"><i></i></button></div>`;
 }
 
 function chart(values, options = {}) {
@@ -142,12 +139,18 @@ async function renderHealth() {
       '<p class="muted">This build must run inside the TuningSea desktop app.</p>');
     return;
   }
+  // If the user navigated away while our IPC calls were in flight, this
+  // render is stale: bail out instead of clobbering the current screen.
+  const generation = renderGeneration;
+  const stale = () => generation !== renderGeneration;
   try {
     const res = await desktop.health();
+    if (stale()) return;
     if (res.status === 200 && res.data && res.data.status === 'ok') {
       const h = res.data;
       if (!hardwareCache) {
         const hwRes = await desktop.hardware();
+        if (stale()) return;
         if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) {
           hardwareCache = hwRes.data;
         } else {
@@ -191,9 +194,11 @@ async function renderHealth() {
         '<p class="muted">The local backend responded unexpectedly. Check local logs.</p>');
     }
   } catch (err) {
+    if (stale()) return;
     const msg = err && err.message ? String(err.message) : 'unknown error';
     view.innerHTML = messageScreen("Can't reach local backend",
-      `<p class="muted">TuningSea couldn't reach its local backend. Close and reopen the app. If this keeps happening, save diagnostics.</p>
+      `<p class="muted">TuningSea couldn't reach its local backend. The app tries to restart it automatically; if it stays down, restart it here or reopen the app.</p>
+       ${button('Restart local backend', 'backend-retry')}
        <details><summary>Details</summary><pre>${esc(msg)}</pre></details>`);
   }
   if (hasRendered) view.focus({ preventScroll: true });
@@ -207,19 +212,43 @@ async function runPreflight() {
   if (!desktop) return;
   const btn = $('[data-action="preflight-check"]');
   if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = 'Check readiness now'; } };
   try {
     const pfRes = await desktop.preflight();
     if (pfRes.status !== 200 || !pfRes.data) {
       toast(`Readiness check failed (status ${pfRes.status}).`);
+      restoreBtn();
       return;
     }
     preflightResult = pfRes.data;
     const hwRes = await desktop.hardware();
     if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) hardwareCache = hwRes.data;
-    renderHealth();
+    // Re-render whichever screen launched the check (Status or Settings both
+    // show the Machine Sense card); never yank the user to Status.
+    render(currentRoute);
     toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
   } catch (err) {
     toast(`Readiness check failed: ${err && err.message ? err.message : 'unknown error'}`);
+    restoreBtn();
+  }
+}
+
+// "Restart local backend" (after main's bounded auto-restarts are exhausted):
+// ask main to bring the backend back, then re-render the current screen.
+async function retryBackend() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  const btn = $('[data-action="backend-retry"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Restarting…'; }
+  try {
+    await desktop.restartBackend();
+    hardwareCache = null;
+    preflightResult = null;
+    settingsCache = null;
+    render(currentRoute);
+  } catch (err) {
+    toast(`Couldn't restart the local backend: ${err && err.message ? err.message : 'unknown error'}`);
+    if (btn) { btn.disabled = false; btn.textContent = 'Restart local backend'; }
   }
 }
 
@@ -265,6 +294,116 @@ function machineSense(hw, preflight) {
     ${button('Check readiness now', 'preflight-check')}
     <div class="meta">Last checked ${esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
   </section>`;
+}
+
+// --- Settings screen (slice 1): the one real setting, data_directory ---
+// GET/PUT /v1/system/settings; the backend validates (absolute path, existing
+// drive/root) and returns the standard error envelope on bad input.
+
+let settingsCache = null;
+
+function settingsScreen(s) {
+  const updated = s.updated_at
+    ? `<div class="meta">Last saved ${esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
+    : '<div class="meta">Using the default location.</div>';
+  return `<div class="page">
+    ${pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
+    <div class="grid">
+      <section class="card span-8">
+        <div class="label">Storage location</div>
+        <div class="field" style="margin-top:10px">
+          <label for="data-directory">Folder for datasets, training outputs and recovery points</label>
+          <input id="data-directory" type="text" value="${esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="meta">The computer check measures free space on this folder. Enter an absolute path, for example C:\\Users\\you\\TuningSea.</div>
+        <div class="meta form-error" id="settings-error" role="alert" hidden></div>
+        ${updated}
+        <div style="margin-top:12px">${button('Save storage location', 'settings-save')}</div>
+      </section>
+      ${hardwareCache ? machineSense(hardwareCache, preflightResult) : ''}
+    </div>
+  </div>`;
+}
+
+function showSettingsError(message) {
+  const el = $('#settings-error');
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = false;
+}
+
+async function renderSettings() {
+  const view = $('#view');
+  const desktop = window.tuningSea;
+  if (!view) return;
+  if (!desktop) {
+    view.innerHTML = messageScreen('Desktop bridge unavailable',
+      '<p class="muted">This build must run inside the TuningSea desktop app.</p>');
+    return;
+  }
+  const generation = renderGeneration;
+  const stale = () => generation !== renderGeneration;
+  try {
+    if (!settingsCache) {
+      const res = await desktop.getSettings();
+      if (stale()) return;
+      if (res.status === 200 && res.data && typeof res.data.data_directory === 'string') {
+        settingsCache = { data_directory: res.data.data_directory, updated_at: res.data.updated_at || null };
+      } else {
+        view.innerHTML = messageScreen('Settings unavailable',
+          `<p class="muted">The backend answered with status ${esc(res.status)} instead of your settings.</p>
+           ${button('Try again', 'settings-retry')}`);
+        if (hasRendered) view.focus({ preventScroll: true });
+        hasRendered = true;
+        return;
+      }
+    }
+    if (stale()) return;
+    view.innerHTML = settingsScreen(settingsCache);
+  } catch (err) {
+    if (stale()) return;
+    const msg = err && err.message ? String(err.message) : 'unknown error';
+    view.innerHTML = messageScreen("Can't reach local backend",
+      `<p class="muted">TuningSea couldn't reach its local backend, so your settings can't be loaded.</p>
+       ${button('Restart local backend', 'backend-retry')}
+       <details><summary>Details</summary><pre>${esc(msg)}</pre></details>`);
+  }
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+async function saveSettings() {
+  const desktop = window.tuningSea;
+  const input = $('#data-directory');
+  if (!desktop || !input) return;
+  const btn = $('[data-action="settings-save"]');
+  const value = input.value.trim();
+  if (!value) {
+    showSettingsError('Enter an absolute path, for example C:\\Users\\you\\TuningSea.');
+    input.focus();
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    const res = await desktop.updateSettings(value);
+    if (res.status === 200 && res.data) {
+      settingsCache = { data_directory: res.data.data_directory, updated_at: res.data.updated_at || null };
+      // Free space is measured against this folder, so cached hardware is stale.
+      hardwareCache = null;
+      preflightResult = null;
+      if (currentRoute === 'settings') renderSettings();
+      toast('Storage location saved.');
+      return;
+    }
+    const detail = res.data && res.data.error && res.data.error.message
+      ? res.data.error.message
+      : `The backend answered with status ${res.status}.`;
+    showSettingsError(detail);
+    if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
+  } catch (err) {
+    showSettingsError(`Couldn't save: ${err && err.message ? err.message : 'unknown error'}`);
+    if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
+  }
 }
 
 // --- Screens for later slices: layout only, data arrives from the real backend ---
@@ -417,26 +556,7 @@ const views = {
     </div>`;
   },
 
-  settings(data = {}) {
-    const s = data.settings || {};
-    return `<div class="page">
-      ${pageHead('App preferences', 'Settings', 'Manage this computer, privacy, storage, and training recovery.')}
-      <div class="grid">
-        ${data.hardware ? machineSense(data.hardware) : ''}
-        <section class="card span-8"><div class="label">Privacy and reliability</div>
-          ${setting('localOnly', 'Keep processing local', 'Never upload datasets without explicit permission.', s.localOnly)}
-          ${setting('telemetry', 'Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.', s.telemetry)}
-          ${setting('checkpoints', 'Save recovery points automatically', 'Save training progress so interrupted runs can resume.', s.checkpoints)}
-          ${setting('temperature', 'Protect against high temperatures', 'Pause training if the graphics card becomes too hot.', s.temperature)}
-        </section>
-        ${data.storage ? `<section class="card span-12">
-          <div class="card-head"><div><div class="label">Storage location</div><h2>${esc(data.storage.location)}</h2></div>${button('Change location', 'change-location')}</div>
-          <div class="project-row"><div><div class="item-title">Datasets</div><div class="meta">${esc(data.storage.datasets.path)}</div></div><div>${esc(data.storage.datasets.size)}</div><div>${meter(data.storage.datasets.pct, false, `Dataset storage use: ${esc(data.storage.datasets.pct)}%`)}</div><span></span></div>
-          <div class="project-row"><div><div class="item-title">Models and recovery points</div><div class="meta">${esc(data.storage.models.path)}</div></div><div>${esc(data.storage.models.size)}</div><div>${meter(data.storage.models.pct, false, `Model storage use: ${esc(data.storage.models.pct)}%`)}</div><span></span></div>
-        </section>` : ''}
-      </div>
-    </div>`;
-  },
+  // settings is rendered by renderSettings() (real backend data, above).
 };
 
 // --- routing (DESIGN §1 keep-list) ---
@@ -444,6 +564,8 @@ const views = {
 const routes = ['status', 'projects', 'data', 'models', 'runs', 'evaluation', 'library', 'settings'];
 let currentRoute = 'status';
 let hasRendered = false;
+// Bumped on every navigation so async renders can tell they are stale.
+let renderGeneration = 0;
 
 function markNav() {
   $$('.nav-item').forEach((n) => {
@@ -455,8 +577,10 @@ function markNav() {
 
 function render(route = currentRoute) {
   currentRoute = routes.includes(route) ? route : 'status';
+  renderGeneration += 1;
   markNav();
   if (currentRoute === 'status') { renderHealth(); return; }
+  if (currentRoute === 'settings') { renderSettings(); return; }
   const view = $('#view');
   if (!view) return;
   view.innerHTML = views[currentRoute]();
@@ -479,6 +603,19 @@ document.addEventListener('click', (e) => {
     runPreflight();
     return;
   }
+  if (e.target.closest('[data-action="settings-save"]')) {
+    saveSettings();
+    return;
+  }
+  if (e.target.closest('[data-action="backend-retry"]')) {
+    retryBackend();
+    return;
+  }
+  if (e.target.closest('[data-action="settings-retry"]')) {
+    settingsCache = null;
+    renderSettings();
+    return;
+  }
   const route = e.target.closest('[data-route]')?.dataset.route;
   if (route) navigate(route);
 });
@@ -489,5 +626,20 @@ document.addEventListener('DOMContentLoaded', () => {
   applyTheme(saved);
   tickClock();
   setInterval(tickClock, 1000);
+  // Backend exited (main auto-restarts it a bounded number of times): drop
+  // cached payloads and re-render; the IPC calls wait for the new backend.
+  if (window.tuningSea && typeof window.tuningSea.onEvent === 'function') {
+    window.tuningSea.onEvent((payload) => {
+      if (payload && payload.type === 'backend_exit') {
+        hardwareCache = null;
+        preflightResult = null;
+        settingsCache = null;
+        toast(payload.willRestart
+          ? 'Local backend stopped — restarting…'
+          : 'Local backend stopped. Use “Restart local backend” if the screen does not recover.');
+        render(currentRoute);
+      }
+    });
+  }
   render('status');
 });

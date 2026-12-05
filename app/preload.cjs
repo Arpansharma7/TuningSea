@@ -2,16 +2,25 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-// Sandboxed preload. Minimal allowlist. NO token. Renderer cannot reach backend directly.
+// Sandboxed preload. Named helpers only, matching main's route allowlist.
+// NO token, NO generic request(): the renderer cannot reach arbitrary
+// backend routes. Main adds auth when it proxies each call.
 contextBridge.exposeInMainWorld('tuningSea', {
-  // Proxied by main; main adds auth; renderer supplies no token.
-  request: (method, apiPath, body) => ipcRenderer.invoke('ts:request', { method, path: apiPath, body }),
   health: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/health' }),
   // slice 1: real Machine Sense (measured hardware) + readiness check
   hardware: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/hardware' }),
   preflight: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/preflight' }),
+  // slice 1 settings: the one real setting, data_directory (validated server-side)
+  getSettings: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/settings' }),
+  updateSettings: (dataDirectory) => ipcRenderer.invoke('ts:request', {
+    method: 'PUT',
+    path: '/v1/system/settings',
+    body: { data_directory: dataDirectory },
+  }),
+  // Bring the local backend back after it stopped (main resets its restart budget).
+  restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 
-  // main -> renderer event channel (progress/events in later slices); no EventSource/auth needed.
+  // main -> renderer event channel (backend exit/restart); no EventSource/auth needed.
   onEvent: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('ts:event', listener);

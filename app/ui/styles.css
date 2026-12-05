@@ -166,6 +166,7 @@ main { min-width: 0; }
 .field label { color: var(--mut); font-size: 12px; }
 .field input, .field select, .field textarea { width: 100%; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); color: var(--fg); }
 .field input::placeholder, .field textarea::placeholder { color: var(--mut); opacity: 1; }
+.form-error { color: var(--hi); font-weight: 700; }
 .field textarea { min-height: 100px; resize: vertical; }
 .dropzone { display: grid; place-items: center; min-height: 180px; padding: 30px; border: 1px dashed var(--outline); border-radius: var(--r-control); text-align: center; cursor: pointer; }
 .dropzone:hover { border-color: var(--hi); }

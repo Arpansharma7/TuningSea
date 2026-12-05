@@ -67,9 +67,10 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   assert.ok(html.includes('Content-Security-Policy'), 'strict CSP meta present');
   assert.ok(!html.includes('fonts.googleapis'), 'no external fonts (CSP would block them)');
   assert.ok(!html.includes('desktop-renderer'), 'no legacy bridge script');
-  // only the built screen is visible; the seven unbuilt screens stay hidden in the nav
+  // only the built screens are visible (status + settings); the six unbuilt
+  // screens stay hidden in the nav until their slice lands
   assert.ok(/data-route="status"/.test(html), 'status route present');
-  assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 7, 'seven unbuilt nav items hidden');
+  assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 6, 'six unbuilt nav items hidden');
 
   const app = fs.readFileSync(path.join(ui, 'app.js'), 'utf8');
   assert.ok(!/Math\.random\(\)/.test(app), 'no fake random training');
@@ -86,6 +87,21 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
   assert.ok(preload.includes('/v1/system/hardware'), 'preload exposes hardware');
   assert.ok(preload.includes('/v1/system/preflight'), 'preload exposes preflight');
+  // slice 1 settings: real data_directory form through the bridge; the old
+  // fake toggles (localOnly/telemetry/...) are gone
+  assert.ok(preload.includes('/v1/system/settings'), 'preload exposes settings');
+  assert.ok(app.includes('desktop.getSettings()'), 'settings loaded through the bridge');
+  assert.ok(app.includes('desktop.updateSettings('), 'settings saved through the bridge');
+  assert.ok(app.includes('function renderSettings'), 'settings screen renders backend data');
+  assert.ok(!app.includes('toggle-setting'), 'no fake settings toggles remain');
+  // main enforces a route allowlist; preload has no generic request() escape hatch
+  const mainSrc = fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8');
+  assert.ok(mainSrc.includes('IPC_ROUTES'), 'main has an IPC route allowlist');
+  assert.ok(mainSrc.includes('api route not allowed'), 'non-allowlisted routes are rejected');
+  assert.ok(!/request:\s*\(method/.test(preload), 'no generic request() in preload');
+  assert.ok(mainSrc.includes('MAX_BACKEND_RESTARTS'), 'main auto-restarts a crashed backend (bounded)');
+  assert.ok(mainSrc.includes('onBackendGone'), 'spawn failures share the backend-exit cleanup path');
+  assert.ok(mainSrc.includes('willRestart'), 'renderer is told whether an auto-restart follows');
 
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(!css.includes('compute-visual'), 'unused compute-visual rule removed');
@@ -139,9 +155,15 @@ test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, n
     const badOrigin = await fetch(`${base}/v1/system/health`, { headers: { origin: 'http://evil.example' } });
     assert.equal(badOrigin.status, 403);
 
-    // authorized shutdown path exists
+    // authorized shutdown: 200, and the backend exits itself (no kill needed)
+    const exitedPromise = new Promise((r) => proc.on('exit', () => r(true)));
     const auth = await fetch(`${base}/v1/system/shutdown`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
     assert.equal(auth.status, 200);
+    const exited = await Promise.race([
+      exitedPromise,
+      new Promise((r) => setTimeout(() => r(false), 8000)),
+    ]);
+    assert.ok(exited, 'backend exits itself after an authorized shutdown');
   } finally {
     killTree(proc.pid);
     await new Promise((r) => { proc.on('exit', r); setTimeout(r, 2000); });

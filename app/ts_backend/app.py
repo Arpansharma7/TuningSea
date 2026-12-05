@@ -22,6 +22,8 @@ from .storage.db import initialize
 from .system.hardware import collect_hardware, save_snapshot
 from .system.health import APP_VERSION, health
 from .system.machine_sense import run_preflight
+from .system.runtime_setup import install as install_runtime
+from .system.runtime_setup import status as runtime_status
 from .system.settings import get_settings, update_settings
 
 logger = get_logger("ts_backend")
@@ -115,6 +117,29 @@ def create_app(
         except ValueError as exc:
             # Validation failure with the standard error envelope (DESIGN §5).
             return _error(422, "invalid_settings", str(exc))
+
+    @app.get("/v1/system/runtime")
+    def read_runtime() -> dict[str, Any]:
+        # Packaging spike: heavy first-run downloads (torch, bitsandbytes).
+        return runtime_status()
+
+    @app.post("/v1/system/runtime/install", response_model=None)
+    async def start_runtime_install(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - optional body
+            payload = {}
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        names = payload.get("packages")
+        if names is not None and (not isinstance(names, list) or not all(isinstance(n, str) for n in names)):
+            return _error(422, "invalid_packages", "packages must be a list of package names.")
+        try:
+            return install_runtime(names)
+        except ValueError as exc:
+            return _error(422, "invalid_packages", str(exc))
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

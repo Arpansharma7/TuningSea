@@ -29,6 +29,14 @@ VERDICTS = {
     "unsupported": "Not supported on this computer",
 }
 
+# While thresholds are estimates (config `unverified`), never claim readiness:
+# "Ready to train" is reserved for after a measured run confirms the tier.
+VERDICTS_ESTIMATED = {
+    **VERDICTS,
+    "high": "Estimated to fit",
+    "medium": "Estimated to fit",
+}
+
 # What each tier constrains, in plain words (§3.1 UI: "what it limits").
 TIER_LIMITS = {
     "high": "Nothing in particular: larger models, longer text and bigger batches are within reach.",
@@ -183,10 +191,17 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
     if ram_free is not None and ram_free < free_now_cfg["min_free_ram_gb"] * _GB:
         warnings.append(f"Only {_gb(ram_free)} GB of memory is free right now - close other apps before training.")
 
+    bnb_available = bool(bnb.get("available"))
     fit: list[dict[str, Any]] = []
     for model_class in config["model_fit_classes"]:
         estimate = float(model_class["estimated_vram_gb"])
-        if tier == "unsupported" or total is None:
+        requires_4bit = bool(model_class.get("requires_4bit"))
+        needs_4bit = requires_4bit and not bnb_available
+        if needs_4bit:
+            # Without bitsandbytes a 4-bit row cannot run at all - never say "Fits".
+            fits = False
+            reason = "Needs 4-bit support (bitsandbytes is not installed)."
+        elif tier == "unsupported" or total is None:
             fits = False
             reason = "No usable graphics processor for GPU training."
         else:
@@ -203,17 +218,19 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
                 "label": model_class["label"],
                 "estimated_vram_gb": estimate,
                 "unverified": True,
+                "requires_4bit": requires_4bit,
+                "needs_4bit_support": needs_4bit,
                 "fits": fits,
                 "reason": reason,
             }
         )
 
-    bnb_available = bool(bnb.get("available"))
+    unverified = bool(config["unverified"])
     result: dict[str, Any] = {
         "tier": tier,
-        "unverified": bool(config["unverified"]),
+        "unverified": unverified,
         "config_version": config["config_version"],
-        "verdict": VERDICTS[tier],
+        "verdict": (VERDICTS_ESTIMATED if unverified else VERDICTS)[tier],
         "verdict_copy": verdict_copy,
         "reasons": reasons,
         "limits": TIER_LIMITS[tier],

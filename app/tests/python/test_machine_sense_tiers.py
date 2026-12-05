@@ -46,6 +46,8 @@ def test_simulated_profile_tier(profile_vram_gb: float | None, present: bool, ex
     assert result["tier"] == expected_tier
     # thresholds are ESTIMATES until measured runs exist: never claim verified
     assert result["unverified"] is True
-    assert result["verdict"]
+    assert result["verdict"] != "Ready to train"
+    if expected_tier in {"high", "medium"}:
+        assert result["verdict"] == "Estimated to fit"
     assert result["verdict_copy"]
     assert result["reasons"]

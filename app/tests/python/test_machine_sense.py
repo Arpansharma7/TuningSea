@@ -110,6 +110,26 @@ def test_missing_bitsandbytes_disables_qlora_with_reason():
     assert "bitsandbytes is not installed" in result["qlora"]["reason"]
 
 
+def test_4bit_fit_rows_need_bitsandbytes():
+    # A 4-bit row must never say "fits" when 4-bit training cannot run at all.
+    result = ms.classify(profile(24, bnb=False))
+    rows = {item["id"]: item for item in result["fit"]}
+    four_bit = [item for item in ms.load_config()["model_fit_classes"] if item.get("requires_4bit")]
+    assert four_bit, "config marks the 4-bit model classes"
+    for entry in four_bit:
+        row = rows[entry["id"]]
+        assert row["fits"] is False
+        assert row["needs_4bit_support"] is True
+        assert "4-bit" in row["reason"]
+    assert rows["seven_b_full"]["needs_4bit_support"] is False
+
+    # With bitsandbytes available the same 24 GB machine fits them again.
+    ok_rows = {item["id"]: item for item in ms.classify(profile(24, bnb=True))["fit"]}
+    for entry in four_bit:
+        assert ok_rows[entry["id"]]["needs_4bit_support"] is False
+        assert ok_rows[entry["id"]]["fits"] is True
+
+
 def test_low_free_vram_warns_to_close_apps():
     # design list: {vram:4GB, free:1GB} -> Low + ask
     result = ms.classify(profile(4, 1))
@@ -133,14 +153,28 @@ def test_gpu_name_is_never_used_for_tiering():
 
 def test_verdicts_and_unverified_flag():
     config = ms.load_config()
-    known = {"Ready to train", "Will be slow", "Not supported on this computer"}
+    known = {"Estimated to fit", "Will be slow", "Not supported on this computer"}
     for vram in (0, 4, 8, 16, 24):
         result = ms.classify(profile(vram))
         assert result["verdict"] in known
+        # unverified thresholds never claim readiness
+        assert result["verdict"] != "Ready to train"
         assert result["unverified"] is True
         assert result["config_version"] == config["config_version"]
         assert result["reasons"], "every verdict carries measured reasons"
         assert result["limits"]
+
+
+def test_ready_wording_only_after_a_measured_run(monkeypatch):
+    # While estimates are unverified, fitting tiers say "Estimated to fit".
+    assert ms.classify(profile(8))["verdict"] == "Estimated to fit"
+    assert ms.classify(profile(24))["verdict"] == "Estimated to fit"
+    # A measured run flips the config to verified: only then claim readiness.
+    real_config = ms.load_config()
+    monkeypatch.setattr(ms, "load_config", lambda: {**real_config, "unverified": False})
+    assert ms.classify(profile(8))["verdict"] == "Ready to train"
+    assert ms.classify(profile(24))["verdict"] == "Ready to train"
+    assert ms.classify(profile(4))["verdict"] == "Will be slow"
 
 
 def test_fit_classes_use_estimates_and_report_freely():

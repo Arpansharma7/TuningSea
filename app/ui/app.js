@@ -260,6 +260,11 @@ async function retryBackend() {
 // Real progress from GET /v1/system/runtime; no fake percentages.
 
 let runtimeState = null;
+let runtimeConsent = null; // { total } while asking the user before downloading
+
+function runtimeSize(bytes) {
+  return bytes ? `${(bytes / GB).toFixed(2)} GB` : 'an unknown amount';
+}
 
 function runtimeLine() {
   const state = runtimeState || {};
@@ -267,21 +272,44 @@ function runtimeLine() {
     case 'downloading': return `Downloading ${state.package || 'support'}… ${state.percent || 0}%`;
     case 'installing': return 'Installing…';
     case 'ready': return 'Installed. Run the check again.';
-    case 'offline': return state.message || 'No internet connection.';
-    case 'no_disk': return state.message || 'Not enough disk space.';
-    case 'error': return state.message || 'Download failed.';
     default: return state.message || '';
   }
 }
 
+function runtimePanel() {
+  const state = runtimeState || {};
+  const busy = ['downloading', 'installing'].includes(state.state);
+  if (runtimeConsent && !busy) {
+    // Consent before any network use: size and internet requirement, or cancel.
+    return `<div class="meta">This downloads about ${runtimeSize(runtimeConsent.total)} and needs internet.</div>
+      <div class="row"><span></span><span>${button('Download', 'runtime-confirm', 'small')} ${button('Cancel', 'runtime-cancel', 'ghost small')}</span></div>`;
+  }
+  if (busy) {
+    return `<div class="meta">${runtimeLine()}</div>${meter(state.percent || 0, true, `Download progress: ${state.percent || 0}%`)}
+      <div class="row"><span></span>${button('Cancel download', 'runtime-stop', 'ghost small')}</div>`;
+  }
+  const retry = ['error', 'offline', 'no_disk', 'cancelled'].includes(state.state);
+  const hideButton = state.state === 'driver_too_old' || state.state === 'ready';
+  return `<div class="row"><span class="meta">${runtimeLine()}</span>${hideButton ? '' : button(retry ? 'Retry install' : 'Install 4-bit support', 'runtime-install', 'small')}</div>`;
+}
+
 function updateRuntimeStatus() {
-  const el = $('#runtime-status');
-  if (el) el.textContent = runtimeLine();
-  const btn = $('[data-action="runtime-install"]');
-  if (btn && runtimeState) {
-    const busy = ['downloading', 'installing'].includes(runtimeState.state);
-    btn.disabled = busy;
-    btn.textContent = busy ? 'Installing…' : (['error', 'offline', 'no_disk'].includes(runtimeState.state) ? 'Retry install' : 'Install 4-bit support');
+  const panel = $('#runtime-panel');
+  if (panel) panel.innerHTML = runtimePanel();
+}
+
+async function promptRuntimeInstall() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  try {
+    const res = await desktop.runtime();
+    runtimeState = res.data;
+    const plan = runtimeState && runtimeState.plan ? runtimeState.plan : {};
+    if (plan.blocked) { toast(plan.variant.message); return; }
+    runtimeConsent = { total: plan.total_bytes };
+    updateRuntimeStatus();
+  } catch (err) {
+    toast(`Couldn't check what to download: ${err && err.message ? err.message : 'unknown error'}`);
   }
 }
 
@@ -309,8 +337,7 @@ function pollRuntime() {
 async function installRuntime() {
   const desktop = window.tuningSea;
   if (!desktop) return;
-  const btn = $('[data-action="runtime-install"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
+  runtimeConsent = null;
   try {
     const res = await desktop.installRuntime(['bitsandbytes']);
     runtimeState = res.data;
@@ -318,8 +345,17 @@ async function installRuntime() {
     pollRuntime();
   } catch (err) {
     toast(`Couldn't start the install: ${err && err.message ? err.message : 'unknown error'}`);
-    if (btn) { btn.disabled = false; btn.textContent = 'Install 4-bit support'; }
   }
+}
+
+async function cancelRuntimeDownload() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  try {
+    const res = await desktop.cancelRuntime();
+    runtimeState = res.data;
+    updateRuntimeStatus();
+  } catch { /* backend restarting: nothing to cancel */ }
 }
 
 // --- Machine Sense card (slice 1): measured payload from GET /v1/system/hardware ---
@@ -345,7 +381,7 @@ function machineSense(hw, preflight) {
   const warnings = (ms.warnings || []).map((w) => `<div class="meta">${esc(w)}</div>`).join('');
   const qloraRow = `<div class="metric">
       <div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div>
-      ${ms.qlora.available ? '' : `<div class="row"><span class="meta" id="runtime-status">${runtimeLine()}</span>${button('Install 4-bit support', 'runtime-install', 'small')}</div>`}
+      ${ms.qlora.available ? '' : `<div id="runtime-panel">${runtimePanel()}</div>`}
     </div>`;
   const preflightHtml = !preflight ? '' : `
     <div class="metric"><div class="row"><span>Readiness check</span><span>${esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
@@ -683,7 +719,20 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (e.target.closest('[data-action="runtime-install"]')) {
+    promptRuntimeInstall();
+    return;
+  }
+  if (e.target.closest('[data-action="runtime-confirm"]')) {
     installRuntime();
+    return;
+  }
+  if (e.target.closest('[data-action="runtime-cancel"]')) {
+    runtimeConsent = null;
+    updateRuntimeStatus();
+    return;
+  }
+  if (e.target.closest('[data-action="runtime-stop"]')) {
+    cancelRuntimeDownload();
     return;
   }
   if (e.target.closest('[data-action="backend-retry"]')) {

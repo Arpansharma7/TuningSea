@@ -18,10 +18,20 @@ if (-not (Test-Path $pythonExe)) {
     Expand-Archive -Path $zip -DestinationPath $pythonDir -Force
 }
 
-# Search paths are relative to python.exe: bundled deps, then the app root
-# (so `import ts_backend` works next to the asar). import site enables .pth files.
-@('python313.zip', '.', '..\site-packages', '..\..', 'import site') |
+# Search paths are relative to python.exe: bundled deps, the runtime dir
+# itself (the bundled llamafactory package), then the app root (so
+# `import ts_backend` works next to the asar). import site enables .pth files.
+@('python313.zip', '.', '..', '..\site-packages', '..\..', 'import site') |
     Set-Content -Encoding ascii (Join-Path $pythonDir 'python313._pth')
+
+# LlamaFactory is pure Python (~2 MB) at a pinned git commit: bundle the
+# package itself; its heavier dependencies arrive with the first-run runtime.
+$lfSource = Join-Path $root '.venv\Lib\site-packages\llamafactory'
+if (Test-Path $lfSource) {
+    Copy-Item -Recurse -Force $lfSource (Join-Path $runtime 'llamafactory')
+} else {
+    Write-Warning "llamafactory not found in .venv - run uv sync first"
+}
 
 uv pip install --python (Join-Path $root '.venv\Scripts\python.exe') `
     --target (Join-Path $runtime 'site-packages') `

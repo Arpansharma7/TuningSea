@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('tuningSea', {
     body: { packages },
   }),
   cancelRuntime: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/cancel' }),
+  spikeTraining: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/spike-training' }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

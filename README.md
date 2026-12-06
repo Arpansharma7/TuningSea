@@ -61,12 +61,16 @@ npm run make
 
 Installers are written to `app\out\make` (`out\` is generated and git-ignored).
 
-One packaging limitation is known and tracked as the Slice-8 spike in
-`docs/DESIGN.md`: Forge ships `ts_backend\` next to the app (`extraResource`),
-but the package does not bundle a Python interpreter or its dependencies yet.
-On a clean machine the packaged app needs `TS_PYTHON` (or a system Python with
-the locked deps installed — `pyproject.toml`/`uv.lock` ship alongside for
-`uv sync`). `npm start` from a `uv sync`-ed `app\` always works.
+The installer bundles an embeddable CPython 3.13.15, the light backend
+dependencies, and LlamaFactory itself (~141 MB setup). The heavy training
+runtime (torch/torchvision/torchaudio, bitsandbytes, transformers/peft/trl/
+datasets/accelerate and their closure) downloads on first use into the app
+data folder — about 2.9 GB for the CUDA build, 266 MB for CPU-only — after
+showing its size and asking. An offline installer variant (the same wheels
+inside the setup, roughly 3.0 GB CUDA / 0.4 GB CPU) is described in
+`docs/DESIGN.md` but not built yet. Before packaging run
+`scripts\build_runtime.ps1` once to assemble `app\runtime\`. `npm start` from
+a `uv sync`-ed `app\` always works.
 
 ## Python environment notes
 

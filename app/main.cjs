@@ -173,6 +173,7 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/runtime', { method: 'GET', path: '/v1/system/runtime' }],
   ['POST /v1/system/runtime/install', { method: 'POST', path: '/v1/system/runtime/install' }],
   ['POST /v1/system/runtime/cancel', { method: 'POST', path: '/v1/system/runtime/cancel' }],
+  ['POST /v1/system/runtime/spike-training', { method: 'POST', path: '/v1/system/runtime/spike-training' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
@@ -192,11 +193,13 @@ ipcMain.handle('ts:request', async (_event, payload) => {
     data = JSON.stringify(body);
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
+  // The spike-training route runs a real (tiny) training job synchronously.
+  const timeoutMs = route.path.endsWith('/spike-training') ? 1800_000 : 30000;
   const resp = await fetch(url, {
     method: route.method,
     headers,
     body: data,
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const declaredLength = Number(resp.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > 5_000_000) throw new Error('backend response too large');

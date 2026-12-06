@@ -1,6 +1,8 @@
 # Dependencies / build output
 node_modules/
 out/
+# embeddable CPython + light deps assembled by app/scripts/build_runtime.ps1
+/app/runtime/
 dist/
 build/
 *.log

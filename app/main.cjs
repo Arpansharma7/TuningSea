@@ -30,6 +30,8 @@ function pythonPath() {
   if (process.env.TS_PYTHON) return process.env.TS_PYTHON;
   const root = backendRoot();
   const candidates = [
+    // Bundled embeddable CPython (the installer ships it; never system Python).
+    path.join(root, 'runtime', 'python', 'python.exe'),
     path.join(root, '.venv', 'Scripts', 'python.exe'),
     path.join(root, '.venv', 'bin', 'python'),
     // dev fallback (packaged runs resolve the venv the same way when present)
@@ -44,18 +46,21 @@ function pythonPath() {
 
 function startBackend() {
   if (backendProc || quitting) return;
-  const env = {
-    ...process.env,
+  const env = { ...process.env };
+  // The backend runs isolated (-I): never let PYTHON* variables (PATH-like
+  // injection such as PYTHONPATH/PYTHONHOME) leak into the bundled interpreter.
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase().startsWith('PYTHON')) delete env[key];
+  }
+  Object.assign(env, {
     TS_TOKEN: launchToken,
     TS_PORT: process.env.TS_PORT || '0',
-    PYTHONUTF8: '1',
-    PYTHONIOENCODING: 'utf-8',
-    PYTHONDONTWRITEBYTECODE: '1',
     // Do not inherit anything that could weaken isolation.
     NODE_OPTIONS: '',
-  };
+  });
   // NOTE: no shell. spawn python -m ts_backend directly (not a .exe shim).
-  backendProc = spawn(pythonPath(), ['-m', 'ts_backend'], {
+  // -I: isolated mode (ignores PYTHON* env vars and user site-packages).
+  backendProc = spawn(pythonPath(), ['-I', '-X', 'utf8', '-m', 'ts_backend'], {
     cwd: backendRoot(),
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -167,6 +172,7 @@ const IPC_ROUTES = new Map([
   ['PUT /v1/system/settings', { method: 'PUT', path: '/v1/system/settings' }],
   ['GET /v1/system/runtime', { method: 'GET', path: '/v1/system/runtime' }],
   ['POST /v1/system/runtime/install', { method: 'POST', path: '/v1/system/runtime/install' }],
+  ['POST /v1/system/runtime/cancel', { method: 'POST', path: '/v1/system/runtime/cancel' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {

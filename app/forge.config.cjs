@@ -1,3 +1,14 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
+// runtime/ holds the embeddable CPython + the light locked deps (built by
+// scripts/build_runtime.ps1). Ship it beside the asar when present, so a
+// fresh checkout can still package without it.
+const extraResource = ['ts_backend', 'pyproject.toml', 'uv.lock'];
+if (fs.existsSync(path.join(__dirname, 'runtime', 'python', 'python.exe'))) {
+  extraResource.push('runtime');
+}
+
 module.exports = {
   packagerConfig: {
     asar: true,
@@ -11,7 +22,7 @@ module.exports = {
     // build on a clean machine needs TS_PYTHON/a system Python with the
     // locked deps installed (pyproject.toml + uv.lock ship alongside for
     // `uv sync`), or the planned first-run download of the pinned stack.
-    extraResource: ['ts_backend', 'pyproject.toml', 'uv.lock'],
+    extraResource,
     // Never package pinned-dependency checkouts, venvs, scratch, tests, lockfile
     // duplicates, or sources not needed at runtime. (pyproject/uv.lock still
     // ship via extraResource above; ignoring them here only keeps them out of
@@ -31,6 +42,7 @@ module.exports = {
       /(^|[\\/])tests([\\/]|$)/,
       /(^|[\\/])docs([\\/]|$)/,
       /(^|[\\/])out([\\/]|$)/,
+      /(^|[\\/])runtime([\\/]|$)/,
       /(^|[\\/])uv\.lock$/,
       /(^|[\\/])pyproject\.toml$/,
       /(^|[\\/])package-lock\.json$/,

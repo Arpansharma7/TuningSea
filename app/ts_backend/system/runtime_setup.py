@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -32,35 +33,33 @@ from .hardware import check_internet
 
 logger = get_logger("runtime")
 
-# Resolved wheel URLs, sizes and sha256 (torch from the pinned cu128 index in
-# uv.lock; CPU torch + bitsandbytes from PyPI).
-PACKAGES: dict[str, dict[str, Any]] = {
-    "torch_cuda": {
-        "label": "PyTorch (CUDA 12.8)",
-        "version": "2.11.0+cu128",
-        "url": "https://download-r2.pytorch.org/whl/cu128/torch-2.11.0%2Bcu128-cp313-cp313-win_amd64.whl",
-        "sha256": "6f367e62fd81b75cdf23ca4b75ced834d2db2cf98d1588ac935bde345de9de23",
-        "size_bytes": 2_753_196_039,
-    },
-    "torch_cpu": {
-        "label": "PyTorch (CPU only)",
-        "version": "2.11.0",
-        "url": "https://files.pythonhosted.org/packages/66/82/3e3fcdd388fbe54e29fd3f991f36846ff4ac90b0d0181e9c8f7236565f82/torch-2.11.0-cp313-cp313-win_amd64.whl",
-        "sha256": "4dda3b3f52d121063a731ddb835f010dc137b920d7fec2778e52f60d8e4bf0cd",
-        "size_bytes": 114_555_842,
-    },
-    "bitsandbytes": {
-        "label": "4-bit support (bitsandbytes)",
-        "version": "0.50.2",
-        "url": "https://files.pythonhosted.org/packages/72/82/742dc27a1feab90c8f87f2ed14e6d72d05f9e1cf764b4d2ba30aa9b4a2cb/bitsandbytes-0.50.2-py3-none-win_amd64.whl",
-        "sha256": "c697963c8fda3dcd0d7ebd9b5211ae4067feef7cd06e0350d4e816a434fe683d",
-        "size_bytes": 39_096_375,
-    },
-}
+# Wheel URLs, sizes and sha256 are NEVER hand-written here: they come from
+# config/runtime_manifest.json, regenerated from the package indexes by
+# scripts/update_runtime_manifest.py (a test fails when the values drift).
+MANIFEST_PATH = Path(__file__).resolve().parents[1] / "config" / "runtime_manifest.json"
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
-# Minimum NVIDIA driver major for the CUDA 12.8 build - an estimate until a
-# real GPU run verifies it (never used for tiering, only for wheel choice).
-MIN_CUDA_DRIVER_MAJOR = 570
+
+def load_manifest() -> dict[str, dict[str, Any]]:
+    document = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    packages = document.get("packages")
+    if not isinstance(packages, dict) or not packages:
+        raise ValueError("runtime manifest has no packages")
+    for name, package in packages.items():
+        for key in ("label", "version", "url", "sha256", "size_bytes"):
+            if key not in package:
+                raise ValueError(f"runtime manifest {name} is missing {key}")
+        if not str(package["url"]).startswith("https://"):
+            raise ValueError(f"runtime manifest {name}.url must be https")
+        if not _SHA256.match(str(package["sha256"])):
+            raise ValueError(f"runtime manifest {name}.sha256 is not a sha256 hex digest")
+        if not isinstance(package["size_bytes"], int) or package["size_bytes"] <= 0:
+            raise ValueError(f"runtime manifest {name}.size_bytes must be a positive integer")
+    return packages
+
+
+PACKAGES: dict[str, dict[str, Any]] = load_manifest()
+
 MIN_FREE_MARGIN_BYTES = 2 * 1024**3
 MAX_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 1.0
@@ -68,6 +67,8 @@ CHUNK_BYTES = 1024 * 1024
 
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
+_cancel = threading.Event()
+_driver_cache: dict[str, Any] = {"value": None, "at": 0.0}
 _state: dict[str, Any] = {
     "state": "idle",
     "message": "",
@@ -124,11 +125,27 @@ def driver_version() -> str | None:
     return first or None
 
 
+def _cuda_variants() -> list[tuple[str, int]]:
+    """(package, min driver major) for every CUDA build, newest first."""
+    variants = [
+        (name, int(package.get("min_driver_major") or 0))
+        for name, package in PACKAGES.items()
+        if name.startswith("torch_") and name != "torch_cpu"
+    ]
+    return sorted(variants, key=lambda item: item[1], reverse=True)
+
+
 def select_torch_variant(gpu_present: bool, driver: str | None) -> dict[str, Any]:
-    """Pick the torch wheel from the detected GPU + driver (estimate to verify)."""
+    """Pick the torch wheel from the detected GPU + driver (estimate to verify).
+
+    Never falls back to the CPU build silently when a GPU is present: either a
+    CUDA build matching the driver is offered, or the user is told exactly
+    which driver version to update to.
+    """
     if not gpu_present:
         return {
             "package": "torch_cpu",
+            "blocked": False,
             "message": (
                 "No NVIDIA graphics card was detected, so the CPU-only build will be used. "
                 "Training will be slow."
@@ -140,20 +157,24 @@ def select_torch_variant(gpu_present: bool, driver: str | None) -> dict[str, Any
             major = int(driver.split(".")[0])
         except ValueError:
             major = None
+    variants = _cuda_variants()
+    if major is not None:
+        for name, minimum in variants:
+            if major >= minimum:
+                return {
+                    "package": name,
+                    "blocked": False,
+                    "message": f"NVIDIA driver {driver} supports the {PACKAGES[name]['version']} build.",
+                }
+    minimum = variants[0][1] if variants else 0
     if major is None:
-        return {
-            "package": "torch_cpu",
-            "message": "Could not read the NVIDIA driver version, so the CPU-only build will be used.",
-        }
-    if major >= MIN_CUDA_DRIVER_MAJOR:
-        return {"package": "torch_cuda", "message": f"NVIDIA driver {driver} supports the CUDA 12.8 build."}
-    return {
-        "package": "torch_cpu",
-        "message": (
-            f"NVIDIA driver {driver} is too old for the CUDA build - update it. "
-            "The CPU-only build will be used until then."
-        ),
-    }
+        message = f"Could not read your NVIDIA driver version. Update the driver to {minimum} or newer, then try again."
+    else:
+        message = (
+            f"Your NVIDIA driver ({driver}) is too old for GPU training. "
+            f"Update it to {minimum} or newer, then try again."
+        )
+    return {"package": None, "blocked": True, "message": message}
 
 
 def _gpu_present() -> bool:
@@ -184,6 +205,30 @@ def _add_progress(count: int, package: str) -> None:
         _state["package"] = package
 
 
+def _driver_cached() -> str | None:
+    """Driver version, cached for a minute (status is polled once a second)."""
+    now = time.monotonic()
+    if now - float(_driver_cache["at"]) > 60.0:
+        _driver_cache["value"] = driver_version()
+        _driver_cache["at"] = now
+    return _driver_cache["value"]
+
+
+def _plan() -> dict[str, Any]:
+    """What the next install would do - shown to the user before consenting."""
+    variant = select_torch_variant(_gpu_present(), _driver_cached())
+    names = ([variant["package"]] if variant["package"] else []) + ["bitsandbytes"]
+    names = [name for name in names if name in PACKAGES]
+    missing = [name for name in names if not _is_installed(name)]
+    return {
+        "variant": variant,
+        "blocked": bool(variant.get("blocked")),
+        "packages": names,
+        "missing": missing,
+        "total_bytes": sum(int(PACKAGES[name]["size_bytes"]) for name in missing),
+    }
+
+
 def status() -> dict[str, Any]:
     """Current download state plus what is installed and what fits on disk."""
     with _lock:
@@ -194,6 +239,7 @@ def status() -> dict[str, Any]:
             "site_packages": str(site_packages_dir()),
             "online": bool(check_internet().get("online")),
             "disk_free_bytes": _disk_free(),
+            "plan": _plan(),
             "packages": {
                 name: {"label": pkg["label"], "version": pkg["version"], "size_bytes": pkg["size_bytes"]}
                 for name, pkg in PACKAGES.items()
@@ -210,10 +256,22 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         if _worker is not None and _worker.is_alive():
             return dict(_state)
 
-    variant = select_torch_variant(_gpu_present(), driver_version())
-    names = list(packages) if packages else [variant["package"], "bitsandbytes"]
+    _cancel.clear()
+    variant = select_torch_variant(_gpu_present(), _driver_cached())
+    names = list(packages) if packages else ([variant["package"]] if variant["package"] else []) + ["bitsandbytes"]
     # bitsandbytes is useless without torch: always bring the matching torch.
-    if any(name == "bitsandbytes" for name in names) and not any(name.startswith("torch") for name in names):
+    needs_torch = any(name.startswith("torch") for name in names) or "bitsandbytes" in names
+    if variant["blocked"] and needs_torch:
+        _set_state(
+            state="driver_too_old",
+            message=variant["message"],
+            package=None,
+            total=0,
+            percent=0,
+            variant=variant,
+        )
+        return status()
+    if "bitsandbytes" in names and not any(name.startswith("torch") for name in names):
         names.insert(0, variant["package"])
     unknown = [name for name in names if name not in PACKAGES]
     if unknown:
@@ -267,8 +325,21 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
     return status()
 
 
+def cancel() -> dict[str, Any]:
+    """Stop an in-flight download; the partial file is kept so retry resumes."""
+    _cancel.set()
+    return status()
+
+
+class _Cancelled(Exception):
+    pass
+
+
 def _run(names: list[str]) -> None:
     for name in names:
+        if _cancel.is_set():
+            _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
+            return
         pkg = PACKAGES[name]
         _set_state(package=name, message=f"Downloading {pkg['label']}…")
         try:
@@ -276,6 +347,9 @@ def _run(names: list[str]) -> None:
             _set_state(state="installing", message=f"Installing {pkg['label']}…")
             _extract(wheel)
             _mark_installed(name, pkg)
+        except _Cancelled:
+            _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
+            return
         except Exception as exc:  # noqa: BLE001 - surfaced in the UI with a retry
             logger.exception("runtime download failed", extra={"extra": {"package": name}})
             _set_state(
@@ -327,6 +401,8 @@ def _fetch_resumable(url: str, part: Path, pkg: dict[str, Any], name: str) -> No
             offset = 0  # server ignored Range: restart this file cleanly
         with part.open("ab" if offset else "wb") as handle:
             while True:
+                if _cancel.is_set():
+                    raise _Cancelled()
                 chunk = response.read(CHUNK_BYTES)
                 if not chunk:
                     break
@@ -366,6 +442,8 @@ def _mark_installed(name: str, pkg: dict[str, Any]) -> None:
 
 def _reset_for_tests() -> None:
     global _worker
+    _cancel.clear()
+    _driver_cache["at"] = 0.0
     with _lock:
         _worker = None
         _state.clear()

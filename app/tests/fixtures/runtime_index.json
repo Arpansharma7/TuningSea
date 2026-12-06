@@ -1,0 +1,30 @@
+{
+  "uv_lock_torch": {
+    "url": "https://download-r2.pytorch.org/whl/cu128/torch-2.11.0%2Bcu128-cp313-cp313-win_amd64.whl",
+    "sha256": "6f367e62fd81b75cdf23ca4b75ced834d2db2cf98d1588ac935bde345de9de23"
+  },
+  "pytorch_index": {
+    "cu128": {
+      "url": "https://download-r2.pytorch.org/whl/cu128/torch-2.11.0%2Bcu128-cp313-cp313-win_amd64.whl",
+      "sha256": "6f367e62fd81b75cdf23ca4b75ced834d2db2cf98d1588ac935bde345de9de23",
+      "size_bytes": 2753196039
+    },
+    "cu126": {
+      "url": "https://download-r2.pytorch.org/whl/cu126/torch-2.11.0%2Bcu126-cp313-cp313-win_amd64.whl",
+      "sha256": "12f7f1b73ba522576ea2050fbe2dc720a30cf681c73b8ea2d4f5480d66fad8f3",
+      "size_bytes": 2596453916
+    }
+  },
+  "pypi": {
+    "torch": {
+      "url": "https://files.pythonhosted.org/packages/66/82/3e3fcdd388fbe54e29fd3f991f36846ff4ac90b0d0181e9c8f7236565f82/torch-2.11.0-cp313-cp313-win_amd64.whl",
+      "sha256": "4dda3b3f52d121063a731ddb835f010dc137b920d7fec2778e52f60d8e4bf0cd",
+      "size_bytes": 114555842
+    },
+    "bitsandbytes": {
+      "url": "https://files.pythonhosted.org/packages/72/82/742dc27a1feab90c8f87f2ed14e6d72d05f9e1cf764b4d2ba30aa9b4a2cb/bitsandbytes-0.50.2-py3-none-win_amd64.whl",
+      "sha256": "c697963c8fda3dcd0d7ebd9b5211ae4067feef7cd06e0350d4e816a434fe683d",
+      "size_bytes": 39096375
+    }
+  }
+}

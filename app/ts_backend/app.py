@@ -22,6 +22,7 @@ from .storage.db import initialize
 from .system.hardware import collect_hardware, save_snapshot
 from .system.health import APP_VERSION, health
 from .system.machine_sense import run_preflight
+from .system.runtime_setup import cancel as cancel_runtime
 from .system.runtime_setup import install as install_runtime
 from .system.runtime_setup import status as runtime_status
 from .system.settings import get_settings, update_settings
@@ -140,6 +141,11 @@ def create_app(
             return install_runtime(names)
         except ValueError as exc:
             return _error(422, "invalid_packages", str(exc))
+
+    @app.post("/v1/system/runtime/cancel")
+    def stop_runtime_install() -> dict[str, Any]:
+        # Stops an in-flight download; the partial file is kept for resume.
+        return cancel_runtime()
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

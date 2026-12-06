@@ -153,22 +153,42 @@ def test_unknown_package_is_rejected() -> None:
         rs.install(["does-not-exist"])
 
 
-@pytest.mark.parametrize(
-    ("gpu", "driver", "expected"),
-    [
-        (False, None, "torch_cpu"),  # no NVIDIA GPU: say so, CPU build
-        (True, "572.83", "torch_cuda"),  # new enough driver: CUDA build
-        (True, "550.54", "torch_cpu"),  # too old: CPU build + update message
-        (True, None, "torch_cpu"),  # driver unreadable: CPU build
-    ],
-)
-def test_torch_variant_follows_detected_driver(gpu: bool, driver: str | None, expected: str) -> None:
-    choice = rs.select_torch_variant(gpu, driver)
-    assert choice["package"] == expected
-    assert choice["message"]
+def test_torch_variant_follows_detected_driver() -> None:
+    # Uses the real manifest: newest CUDA build the driver can run.
+    assert rs.select_torch_variant(False, None)["package"] == "torch_cpu"
+    assert rs.select_torch_variant(True, "572.83")["package"] == "torch_cuda"  # cu128
+    assert rs.select_torch_variant(True, "565.10")["package"] == "torch_cu126"  # older CUDA build
+
+
+def test_old_driver_is_reported_not_silently_downgraded_to_cpu() -> None:
+    choice = rs.select_torch_variant(True, "550.54")
+    assert choice["blocked"] is True
+    assert choice["package"] is None  # never a silent CPU fallback
+    assert "570 or newer" in choice["message"]
+    assert "550.54" in choice["message"]
 
 
 def test_no_gpu_message_is_plain() -> None:
     message = rs.select_torch_variant(False, None)["message"]
     assert "No NVIDIA graphics card" in message
     assert "CPU-only" in message
+
+
+def test_install_refuses_when_driver_is_too_old(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(rs, "_gpu_present", lambda: True)
+    monkeypatch.setattr(rs, "_driver_cached", lambda: "550.54")
+    rs._reset_for_tests()
+    state = rs.install(["bitsandbytes"])
+    assert state["state"] == "driver_too_old"
+    assert "570 or newer" in state["message"]
+
+
+def test_cancel_stops_before_download_and_retry_resumes(server: bytes) -> None:
+    rs._cancel.set()
+    rs._run(["fake"])  # worker sees the flag at package start
+    assert rs.status()["state"] == "cancelled"
+    assert WheelHandler.seen_ranges == []
+    # install() clears the flag: retry continues normally
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"

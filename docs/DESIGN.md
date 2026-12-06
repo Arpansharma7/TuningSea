@@ -42,6 +42,17 @@
 >   allowlist in main → `PUT /v1/system/settings`); Forge packaging ships `ts_backend/`
 >   as an `extraResource` next to the asar (the clean-machine Python bundling is the
 >   spike above, §7/§8).
+> - **Packaging spike decision (implemented):** the installer bundles embeddable
+>   CPython 3.13.15 + light locked deps (fastapi/uvicorn/psutil) + the LlamaFactory
+>   package itself (~2 MB pure Python, pinned commit in `uv.lock`); everything heavy
+>   (torch trio per detected driver, bitsandbytes, transformers/peft/trl/datasets/
+>   accelerate and their closure — manifest generated from `uv.lock`/indexes by
+>   `app/scripts/update_runtime_manifest.py`, sha256-pinned) downloads on first use
+>   into `%LOCALAPPDATA%\TuningSea\runtime`, resumable, with size consent before any
+>   network use. The runtime survives app updates (marker keyed by sha256: only a
+>   changed wheel re-downloads). **Offline variant (described, NOT built):** the same
+>   wheels inside the setup — estimated ~3.0 GB (CUDA) / ~0.4 GB (CPU) setup size.
+>   Clean-machine/VM verification is still open (no Sandbox/VM on the dev machine).
 
 Status: **proposal for review**. Phase 0 is investigation + plan only; no product code has been
 written. Everything labelled **[verified]** was run on this machine with the command shown;
@@ -483,6 +494,90 @@ the guided-path shell lands in slice 0–1, each slice wires its real screen.
   failure-path tests (§7). **No mock data/placeholder/TODO/dead code in finished slices; no
   invented API/flag; no fabricated benchmarks; claim only what was run (show command+output);
   never weaken tests; no slop.**
+
+### 1.2 Two modes, same backend, same code (design — awaiting approval before build)
+
+One product, two presentations. **Simple** is the default guided path for
+non-technical users; **Advanced** is the current full workspace. Both modes
+call the **same API with the same logic** — no duplicated flow code, no
+separate state. Switching modes loses nothing: it only changes what is shown.
+
+- **Mode storage:** per-user preference, default **Simple**. Stored as a
+  validated backend setting (`mode: simple|advanced`, default `simple`) next
+  to `data_directory`, so it survives reinstalls with the app data; the
+  renderer reads it at startup like other settings. Switchable any time from
+  the titlebar toggle and from Settings; takes effect immediately.
+- **Wording in one file:** all UI copy lives in `app/ui/strings.js`
+  (`STRINGS` keys by screen/step, English first) so it can be edited and
+  translated without touching logic. Backend plain-language fields
+  (verdicts, reasons) stay backend-owned as today.
+- **Screen rules (both modes):** one primary action per screen, at most 3
+  choices at once, large readable text, high contrast in both themes,
+  keyboard-first focus order, and the existing look (cards, pills, meters).
+
+**Words we use in Simple mode:**
+
+| Never in Simple | Say instead |
+|---|---|
+| VRAM | graphics memory |
+| LoRA / QLoRA | memory-saving training |
+| epoch / loss | learning progress |
+| dataset | examples |
+| checkpoint | saved progress |
+| quantization / bitsandbytes | (not named; "Install 4-bit support" → "Add memory-saving training") |
+| inference / base model | your new model / the starting model |
+
+**Computer check (the first Simple screen, from today's Status screen):**
+one sentence + one light, details hidden behind "Show technical details":
+
+| Light | Sentence (today's machine: RTX 2050, 4 GB) |
+|---|---|
+| 🟢 Green | "Your computer can train small models." (high/medium tier, estimated to fit) |
+| 🟡 Yellow | "Your computer can train, but it will be slow." (low tier) |
+| 🔴 Red | "This computer can't train models yet. You can still look around." (unsupported) |
+
+**The guided path (one main button per step, progress bar across the top):**
+
+| # | Step | Screen text (headline · body) | Main button (choices) | The app decides |
+|---|---|---|---|---|
+| 1 | **Add data** | "Add your examples" · "Drop a file here — questions and answers, a table, or text. Your original file is never changed." After analysis: "We found 1,200 examples. 14 had problems; we fixed 12." | **Continue** (1) | Format detection, column mapping, cleaning/dedupe, the train/validation/held-out split (slice 2) |
+| 2 | **Pick goal** | "What should your model do?" · 3–5 plain options, no settings shown | **Continue** (3–5 options, one picked) | Goal→task mapping, model choice (fits this computer), amount of training (slice 3) |
+| 3 | **Train** | "Training your model" · "About 35 minutes left." + one line: "Your model is learning from your examples." No charts, no logs | **Pause** (secondary: Stop) | Batch size, speed, when to save progress (~every few minutes) (slice 4) |
+| 4 | **Try it** | "Try your model" · "Ask it a question. Compare the starting model and yours side by side." | **Save my model** (1) | Test prompts, before/after pairing (slice 5) |
+| 5 | **Save** | "Saved on this computer" · "Your model is ready to use. You can train again any time." | **Done** (1) | Where it is stored, export defaults (slice 6) |
+
+Downloads (first-run runtime, §7) appear inside this path as one friendly
+step — "Preparing your computer · about 15 minutes · you can look around
+meanwhile" — running in the background exactly as today; the user can
+navigate away and come back.
+
+**Errors in Simple mode** — always three parts, never raw text:
+
+> **What happened:** "We couldn't use 14 of your examples." → **What to do:**
+> "You can fix them now or skip them." → **One button:** "Fix them" / "Skip
+> 14 examples".
+
+**Current screens → Advanced mode** (all kept, reachable from the toggle;
+Simple's steps are shortcuts over the same screens, not copies):
+
+| Current screen | In Advanced | In Simple |
+|---|---|---|
+| Status (health + Machine Sense) | Status, with Details expanded | Step 0: one sentence + light |
+| Projects | Projects (full list) | implicit (one project at a time) |
+| Data | Data (quality scores, histograms) | Step 1 |
+| Models | Models (all compatible models, specs) | Step 2 (app chooses) |
+| Runs | Runs (loss chart, VRAM/temp, logs) | Step 3 (progress + Pause only) |
+| Evaluation | Evaluation (scores, prompts) | Step 4 (before/after only) |
+| Library | Library (export formats) | Step 5 |
+| Settings | Settings (+ overrides, with warnings) | reachable via "Show technical details" |
+
+Changing anything in Advanced (model, settings overrides, storage folder)
+flows into the same backend state Simple reads, so the guided path never
+breaks; Simple just chooses sensible defaults when the user hasn't.
+
+**Build order after approval:** Status screen first (computer check as the
+first Simple screen), then one guided step per existing slice (§8), each
+landing its Advanced screen and Simple shortcut together.
 
 ---
 

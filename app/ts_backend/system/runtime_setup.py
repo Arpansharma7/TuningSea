@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -125,26 +126,38 @@ def driver_version() -> str | None:
     return first or None
 
 
-def _cuda_variants() -> list[tuple[str, int]]:
-    """(package, min driver major) for every CUDA build, newest first."""
-    variants = [
-        (name, int(package.get("min_driver_major") or 0))
-        for name, package in PACKAGES.items()
-        if name.startswith("torch_") and name != "torch_cpu"
-    ]
-    return sorted(variants, key=lambda item: item[1], reverse=True)
+def _torch_builds() -> list[tuple[str, list[str], int]]:
+    """(build, [torch, torchvision, torchaudio], min driver major), newest first."""
+    builds: list[tuple[str, list[str], int]] = []
+    for suffix in ("cuda", "cu126"):
+        names = [f"torch_{suffix}", f"torchvision_{suffix}", f"torchaudio_{suffix}"]
+        if all(name in PACKAGES for name in names):
+            key = "torch_cuda" if suffix == "cuda" else "torch_cu126"
+            builds.append((suffix, names, int(PACKAGES[key].get("min_driver_major") or 0)))
+    builds.sort(key=lambda item: item[2], reverse=True)
+    return builds
+
+
+def _training_package_names() -> list[str]:
+    """Every non-torch manifest package (bitsandbytes + the training closure)."""
+    rest = [name for name in PACKAGES if not name.startswith("torch")]
+    ordered = (["bitsandbytes"] if "bitsandbytes" in rest else []) + sorted(n for n in rest if n != "bitsandbytes")
+    return ordered
 
 
 def select_torch_variant(gpu_present: bool, driver: str | None) -> dict[str, Any]:
-    """Pick the torch wheel from the detected GPU + driver (estimate to verify).
+    """Pick the torch wheel trio from the detected GPU + driver (estimate to verify).
 
     Never falls back to the CPU build silently when a GPU is present: either a
     CUDA build matching the driver is offered, or the user is told exactly
     which driver version to update to.
     """
+    cpu_names = [name for name in ("torch_cpu", "torchvision_cpu", "torchaudio_cpu") if name in PACKAGES]
     if not gpu_present:
         return {
-            "package": "torch_cpu",
+            "packages": cpu_names,
+            "package": cpu_names[0] if cpu_names else None,
+            "build": "cpu",
             "blocked": False,
             "message": (
                 "No NVIDIA graphics card was detected, so the CPU-only build will be used. "
@@ -157,16 +170,18 @@ def select_torch_variant(gpu_present: bool, driver: str | None) -> dict[str, Any
             major = int(driver.split(".")[0])
         except ValueError:
             major = None
-    variants = _cuda_variants()
+    builds = _torch_builds()
     if major is not None:
-        for name, minimum in variants:
+        for build, names, minimum in builds:
             if major >= minimum:
                 return {
-                    "package": name,
+                    "packages": names,
+                    "package": names[0],
+                    "build": build,
                     "blocked": False,
-                    "message": f"NVIDIA driver {driver} supports the {PACKAGES[name]['version']} build.",
+                    "message": f"NVIDIA driver {driver} supports the {PACKAGES[names[0]]['version']} build.",
                 }
-    minimum = variants[0][1] if variants else 0
+    minimum = builds[0][2] if builds else 0
     if major is None:
         message = f"Could not read your NVIDIA driver version. Update the driver to {minimum} or newer, then try again."
     else:
@@ -174,7 +189,7 @@ def select_torch_variant(gpu_present: bool, driver: str | None) -> dict[str, Any
             f"Your NVIDIA driver ({driver}) is too old for GPU training. "
             f"Update it to {minimum} or newer, then try again."
         )
-    return {"package": None, "blocked": True, "message": message}
+    return {"packages": [], "package": None, "build": None, "blocked": True, "message": message}
 
 
 def _gpu_present() -> bool:
@@ -189,7 +204,44 @@ def _installed() -> dict[str, Any]:
 
 
 def _is_installed(name: str) -> bool:
-    return name in _installed()
+    """Installed means: marker present AND its sha256 matches the manifest.
+
+    A lock/manifest update that changes one wheel therefore re-downloads only
+    that piece; everything else stays (the runtime lives in app data, outside
+    the installer, so app updates never touch it).
+
+    Markers written before sha256 was recorded are migrated in place when the
+    version still matches, instead of forcing a full re-download after an app
+    update.
+    """
+    entry = _installed().get(name)
+    if not isinstance(entry, dict):
+        return False
+    package = PACKAGES.get(name) or {}
+    expected = package.get("sha256")
+    if not expected:
+        return False
+    if entry.get("sha256") == expected:
+        return True
+    if not entry.get("sha256") and entry.get("version") == package.get("version"):
+        with _lock:
+            installed = _installed()
+            current = installed.get(name)
+            if isinstance(current, dict) and current.get("version") == package.get("version"):
+                current["sha256"] = expected
+                _marker_path().parent.mkdir(parents=True, exist_ok=True)
+                _marker_path().write_text(json.dumps(installed, indent=2), encoding="utf-8")
+        return True
+    return False
+
+
+def ensure_runtime_path() -> bool:
+    """Put the downloaded runtime on sys.path when it exists (survives restarts)."""
+    site = str(site_packages_dir())
+    if site_packages_dir().is_dir() and site not in sys.path:
+        sys.path.insert(0, site)
+        return True
+    return False
 
 
 def _set_state(**changes: Any) -> None:
@@ -214,10 +266,23 @@ def _driver_cached() -> str | None:
     return _driver_cache["value"]
 
 
+def _part_path(name: str, pkg: dict[str, Any]) -> Path:
+    dest = downloads_dir() / f"{name}-{pkg['version'].replace('+', '_')}.whl"
+    return dest.with_suffix(dest.suffix + ".part")
+
+
+def _remaining_bytes(name: str) -> int:
+    """Bytes still to transfer for one package, credit for any partial file."""
+    pkg = PACKAGES[name]
+    part = _part_path(name, pkg)
+    have = part.stat().st_size if part.exists() else 0
+    return max(0, int(pkg["size_bytes"]) - have)
+
+
 def _plan() -> dict[str, Any]:
     """What the next install would do - shown to the user before consenting."""
     variant = select_torch_variant(_gpu_present(), _driver_cached())
-    names = ([variant["package"]] if variant["package"] else []) + ["bitsandbytes"]
+    names = list(variant.get("packages") or []) + _training_package_names()
     names = [name for name in names if name in PACKAGES]
     missing = [name for name in names if not _is_installed(name)]
     return {
@@ -225,7 +290,8 @@ def _plan() -> dict[str, Any]:
         "blocked": bool(variant.get("blocked")),
         "packages": names,
         "missing": missing,
-        "total_bytes": sum(int(PACKAGES[name]["size_bytes"]) for name in missing),
+        "total_bytes": sum(_remaining_bytes(name) for name in missing),
+        "full_bytes": sum(int(PACKAGES[name]["size_bytes"]) for name in missing),
     }
 
 
@@ -258,8 +324,12 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
 
     _cancel.clear()
     variant = select_torch_variant(_gpu_present(), _driver_cached())
-    names = list(packages) if packages else ([variant["package"]] if variant["package"] else []) + ["bitsandbytes"]
-    # bitsandbytes is useless without torch: always bring the matching torch.
+    if packages is None or "bitsandbytes" in packages:
+        # The button asks for 4-bit support; that means the whole training
+        # runtime: matching torch trio + bitsandbytes + the training closure.
+        names = list(variant.get("packages") or []) + _training_package_names()
+    else:
+        names = list(packages)
     needs_torch = any(name.startswith("torch") for name in names) or "bitsandbytes" in names
     if variant["blocked"] and needs_torch:
         _set_state(
@@ -272,7 +342,7 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         )
         return status()
     if "bitsandbytes" in names and not any(name.startswith("torch") for name in names):
-        names.insert(0, variant["package"])
+        names = list(variant.get("packages") or []) + names
     unknown = [name for name in names if name not in PACKAGES]
     if unknown:
         raise ValueError(f"Unknown package(s): {', '.join(unknown)}")
@@ -367,7 +437,10 @@ def _run(names: list[str]) -> None:
 def _download(name: str, pkg: dict[str, Any]) -> Path:
     downloads_dir().mkdir(parents=True, exist_ok=True)
     dest = downloads_dir() / f"{name}-{pkg['version'].replace('+', '_')}.whl"
-    part = dest.with_suffix(dest.suffix + ".part")
+    part = _part_path(name, pkg)
+    # Credit already-downloaded bytes so progress/percent stay truthful on resume.
+    if part.exists():
+        _add_progress(min(part.stat().st_size, int(pkg["size_bytes"])), name)
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
@@ -434,10 +507,145 @@ def _mark_installed(name: str, pkg: dict[str, Any]) -> None:
         installed = _installed()
         installed[name] = {
             "version": pkg["version"],
+            "sha256": pkg["sha256"],
             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         _marker_path().parent.mkdir(parents=True, exist_ok=True)
         _marker_path().write_text(json.dumps(installed, indent=2), encoding="utf-8")
+
+
+def _spike_yaml(stage: Path, cuda: bool) -> Path:
+    quant = "quantization_bit: 4\n" if cuda else ""
+    precision = "fp16: true\n" if cuda else "fp16: false\nbf16: false\n"
+    yaml_path = stage / "train.yaml"
+    yaml_path.write_text(
+        f"""do_train: true
+model_name_or_path: {(stage / 'tiny-model').as_posix()}
+dataset: tiny_spike
+dataset_dir: {(stage / 'data').as_posix()}
+template: default
+cutoff_len: 64
+max_samples: 16
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 1
+learning_rate: 0.001
+num_train_epochs: 1.0
+logging_steps: 1
+save_strategy: epoch
+output_dir: {(stage / 'out').as_posix()}
+overwrite_output_dir: true
+{precision}{quant}optim: adamw_torch
+report_to: []
+logging_first_step: true
+""",
+        encoding="utf-8",
+    )
+    return yaml_path
+
+
+def run_spike_training() -> dict[str, Any]:
+    """Tiny LlamaFactory run_exp through a subprocess (packaging-spike proof).
+
+    Builds a random tiny Llama + tokenizer + 16-row dataset under app data,
+    then runs llamafactory-cli train (4-bit when CUDA is available, plain
+    full-precision on CPU). Returns loss lines, artifacts and log tails.
+    """
+    ensure_runtime_path()
+    stage = resolve_data_dir() / "spike-training"
+    if stage.exists():
+        shutil.rmtree(stage)
+    (stage / "data").mkdir(parents=True)
+    (stage / "tiny-model").mkdir(parents=True)
+
+    try:
+        import torch
+        from tokenizers import Tokenizer, models, pre_tokenizers
+        from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
+    except ImportError as exc:
+        return {"ok": False, "error": f"training runtime is not installed yet ({exc})", "stage_dir": str(stage)}
+
+    cuda = bool(torch.cuda.is_available())
+    rows = [
+        {"instruction": "Say hello", "output": "hello there"},
+        {"instruction": "Add one and one", "output": "two"},
+        {"instruction": "Name a color", "output": "the sky is blue"},
+        {"instruction": "Say goodbye", "output": "goodbye now"},
+    ] * 4
+    (stage / "data" / "tiny.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    (stage / "data" / "dataset_info.json").write_text(
+        json.dumps(
+            {
+                "tiny_spike": {
+                    "file_name": "tiny.jsonl",
+                    "formatting": "alpaca",
+                    "columns": {"prompt": "instruction", "response": "output"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    words = sorted({w for r in rows for w in (r["instruction"] + " " + r["output"]).split()})
+    vocab = {"[PAD]": 0, "[UNK]": 1, "[BOS]": 2, "[EOS]": 3}
+    vocab.update({w: i + 4 for i, w in enumerate(words)} | {"<s>": 2, "</s>": 3})
+    tokenizer = Tokenizer(models.WordLevel(vocab=vocab, unk_token="[UNK]"))
+    tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
+    fast = PreTrainedTokenizerFast(
+        tokenizer_object=tokenizer, pad_token="[PAD]", unk_token="[UNK]", bos_token="[BOS]", eos_token="[EOS]"
+    )
+    fast.save_pretrained(stage / "tiny-model")
+    config = LlamaConfig(
+        vocab_size=len(vocab),
+        hidden_size=64,
+        intermediate_size=128,
+        num_hidden_layers=2,
+        num_attention_heads=4,
+        num_key_value_heads=4,
+        max_position_embeddings=128,
+    )
+    LlamaForCausalLM(config).save_pretrained(stage / "tiny-model")
+
+    yaml_path = _spike_yaml(stage, cuda)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+    env["PYTHONUTF8"] = "1"
+    paths = [str(site_packages_dir())]
+    bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
+    if (bundle_runtime / "llamafactory").is_dir():
+        paths.append(str(bundle_runtime))
+    if os.environ.get("PYTHONPATH"):
+        paths.append(os.environ["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(paths)
+
+    # The embeddable interpreter ignores PYTHONPATH when a _pth file is present,
+    # so the child bootstraps its own sys.path (runtime site-packages first).
+    bootstrap = (
+        "import sys; "
+        f"sys.path[:0] = {paths!r}; "
+        "from llamafactory.cli import main; main()"
+    )
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", bootstrap, "train", str(yaml_path)],
+        capture_output=True,
+        text=True,
+        timeout=1800,
+        cwd=str(stage),
+        env=env,
+    )
+    combined = (result.stdout or "") + (result.stderr or "")
+    loss_lines = [ln.strip() for ln in combined.splitlines() if "'loss'" in ln][-8:]
+    artifacts = sorted(
+        str(p.relative_to(stage)) for p in (stage / "out").rglob("*") if p.is_file()
+    ) if (stage / "out").exists() else []
+    return {
+        "ok": result.returncode == 0 and bool(loss_lines),
+        "exit_code": result.returncode,
+        "cuda": cuda,
+        "torch_version": torch.__version__,
+        "loss_lines": loss_lines,
+        "artifacts": artifacts,
+        "stage_dir": str(stage),
+        "stdout_tail": (result.stdout or "")[-2000:],
+        "stderr_tail": (result.stderr or "")[-2000:],
+    }
 
 
 def _reset_for_tests() -> None:

@@ -23,6 +23,7 @@ from .system.hardware import collect_hardware, save_snapshot
 from .system.health import APP_VERSION, health
 from .system.machine_sense import run_preflight
 from .system.runtime_setup import cancel as cancel_runtime
+from .system.runtime_setup import ensure_runtime_path, run_spike_training
 from .system.runtime_setup import install as install_runtime
 from .system.runtime_setup import status as runtime_status
 from .system.settings import get_settings, update_settings
@@ -48,6 +49,7 @@ def create_app(
     # Storage comes up with the API (DESIGN §4: schema added per slice; slice 1 =
     # App/settings + HardwareSnapshot). Failure to init aborts boot (no silent skip).
     initialize(app_version=APP_VERSION)
+    ensure_runtime_path()  # downloaded runtime from a previous launch, if any
     app = FastAPI(
         title="TuningSea backend",
         version=APP_VERSION,
@@ -146,6 +148,12 @@ def create_app(
     def stop_runtime_install() -> dict[str, Any]:
         # Stops an in-flight download; the partial file is kept for resume.
         return cancel_runtime()
+
+    @app.post("/v1/system/runtime/spike-training")
+    def spike_training() -> dict[str, Any]:
+        # Packaging-spike proof: a tiny LlamaFactory run_exp via the backend.
+        # Sync handler: runs in the threadpool, subprocess does the training.
+        return run_spike_training()
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

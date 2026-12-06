@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import http.server
 import io
+import json
 import threading
 import time
 import zipfile
@@ -21,10 +22,10 @@ import pytest
 from ts_backend.system import runtime_setup as rs
 
 
-def make_wheel() -> bytes:
+def make_wheel(value: str = "42") -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("fake_pkg/__init__.py", "VALUE = 42\n")
+        archive.writestr("fake_pkg/__init__.py", f"VALUE = {value}\n")
         archive.writestr("fake_pkg-1.0.dist-info/METADATA", "Name: fake-pkg\nVersion: 1.0\n")
     return buffer.getvalue()
 
@@ -32,11 +33,14 @@ def make_wheel() -> bytes:
 class WheelHandler(http.server.BaseHTTPRequestHandler):
     data = b""
     fail_requests = 0
+    delay_seconds = 0.0
     seen_ranges: list[str | None] = []
 
     def do_GET(self) -> None:  # noqa: N802 - http.server API
         cls = type(self)
         cls.seen_ranges.append(self.headers.get("Range"))
+        if cls.delay_seconds:
+            time.sleep(cls.delay_seconds)
         if cls.fail_requests > 0:
             cls.fail_requests -= 1
             self.send_response(500)
@@ -61,6 +65,7 @@ def server(monkeypatch, tmp_path: Path):
     data = make_wheel()
     WheelHandler.data = data
     WheelHandler.fail_requests = 0
+    WheelHandler.delay_seconds = 0.0
     WheelHandler.seen_ranges = []
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), WheelHandler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -120,6 +125,7 @@ def test_install_resumes_from_partial_file(server: bytes) -> None:
     rs.install(["fake"])
     state = wait_for_terminal()
     assert state["state"] == "ready", state
+    assert state["downloaded"] == len(server), "resumed bytes count toward progress"
     assert WheelHandler.seen_ranges[0] == "bytes=100-", "resume asks only for the missing bytes"
     assert (rs.site_packages_dir() / "fake_pkg" / "__init__.py").exists()
 
@@ -155,15 +161,19 @@ def test_unknown_package_is_rejected() -> None:
 
 def test_torch_variant_follows_detected_driver() -> None:
     # Uses the real manifest: newest CUDA build the driver can run.
-    assert rs.select_torch_variant(False, None)["package"] == "torch_cpu"
-    assert rs.select_torch_variant(True, "572.83")["package"] == "torch_cuda"  # cu128
-    assert rs.select_torch_variant(True, "565.10")["package"] == "torch_cu126"  # older CUDA build
+    assert rs.select_torch_variant(False, None)["packages"][0] == "torch_cpu"
+    assert rs.select_torch_variant(True, "572.83")["packages"] == [
+        "torch_cuda", "torchvision_cuda", "torchaudio_cuda",
+    ]
+    assert rs.select_torch_variant(True, "565.10")["packages"] == [
+        "torch_cu126", "torchvision_cu126", "torchaudio_cu126",
+    ]
 
 
 def test_old_driver_is_reported_not_silently_downgraded_to_cpu() -> None:
     choice = rs.select_torch_variant(True, "550.54")
     assert choice["blocked"] is True
-    assert choice["package"] is None  # never a silent CPU fallback
+    assert choice["packages"] == []  # never a silent CPU fallback
     assert "570 or newer" in choice["message"]
     assert "550.54" in choice["message"]
 
@@ -182,6 +192,57 @@ def test_install_refuses_when_driver_is_too_old(monkeypatch, tmp_path: Path) -> 
     state = rs.install(["bitsandbytes"])
     assert state["state"] == "driver_too_old"
     assert "570 or newer" in state["message"]
+
+
+def test_changed_manifest_redownloads_only_the_changed_piece(server: bytes, monkeypatch) -> None:
+    # Both fake packages installed and current: an app update re-downloads nothing.
+    fake2 = {"label": "Fake 2", "version": "1.0", "url": rs.PACKAGES["fake"]["url"],
+             "sha256": rs.PACKAGES["fake"]["sha256"], "size_bytes": len(server)}
+    monkeypatch.setitem(rs.PACKAGES, "fake2", fake2)
+    rs.install(["fake", "fake2"])
+    assert wait_for_terminal()["state"] == "ready"
+    WheelHandler.seen_ranges.clear()
+
+    rs.install(["fake", "fake2"])
+    time.sleep(0.3)
+    assert WheelHandler.seen_ranges == [], "unchanged runtime must not re-download"
+
+    # The lock/manifest changes ONE wheel: only that piece downloads again.
+    other = make_wheel("43")
+    WheelHandler.data = other
+    monkeypatch.setitem(rs.PACKAGES["fake"], "sha256", hashlib.sha256(other).hexdigest())
+    rs.install(["fake", "fake2"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert len(WheelHandler.seen_ranges) == 1, "only the changed piece re-downloads"
+    assert (rs.site_packages_dir() / "fake_pkg" / "__init__.py").read_text(encoding="utf-8") == "VALUE = 43\n"
+
+
+def test_legacy_marker_without_sha_is_migrated_not_redownloaded(server: bytes) -> None:
+    # Install once, then strip sha256 from the marker (the pre-sha format).
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    marker = rs._marker_path()
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    data["fake"].pop("sha256")
+    marker.write_text(json.dumps(data), encoding="utf-8")
+    WheelHandler.seen_ranges.clear()
+
+    rs.install(["fake"])
+    time.sleep(0.3)
+    assert WheelHandler.seen_ranges == [], "a legacy marker must not trigger a re-download"
+    migrated = json.loads(marker.read_text(encoding="utf-8"))
+    assert migrated["fake"]["sha256"] == rs.PACKAGES["fake"]["sha256"]
+
+
+def test_download_runs_in_background_and_status_stays_responsive(server: bytes) -> None:
+    WheelHandler.delay_seconds = 3.0
+    rs.install(["fake"])
+    started = time.monotonic()
+    state = rs.status()
+    assert time.monotonic() - started < 1.0, "status must answer while the download runs"
+    assert state["state"] == "downloading"
+    WheelHandler.delay_seconds = 0.0
+    assert wait_for_terminal()["state"] == "ready"
 
 
 def test_cancel_stops_before_download_and_retry_resumes(server: bytes) -> None:

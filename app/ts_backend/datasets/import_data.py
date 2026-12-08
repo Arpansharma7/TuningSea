@@ -71,7 +71,34 @@ SPLIT_FILE_PATTERNS = {
 }
 
 
+def validate_dataset_stem(stem: Any) -> str | None:
+    """One stem rule for import, training, evaluation, and history.
+
+    Stems originate from user filenames, so spaces and non-ASCII letters are
+    valid. Reject only values that cannot be one safe filename component:
+    empty/whitespace-only, path separators, traversal tokens, control
+    characters, surrounding whitespace (stem is never trimmed silently), or
+    Windows reserved device names.
+    """
+    if not isinstance(stem, str) or not stem or stem != stem.strip():
+        return None
+    if stem in {".", ".."} or ".." in stem or "/" in stem or "\\" in stem:
+        return None
+    if any(ord(char) < 32 or ord(char) == 127 for char in stem):
+        return None
+    reserved = stem.rsplit(".", 1)[0].upper()
+    if reserved in {
+        "CON", "PRN", "AUX", "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }:
+        return None
+    return stem
+
+
 def split_path(stem: str, split: str, data_directory: str | Path | None = None) -> Path:
+    if validate_dataset_stem(stem) is None:
+        raise ValueError("invalid dataset stem")
     pattern = SPLIT_FILE_PATTERNS[split]
     base = Path(data_directory) if data_directory is not None else Path(get_settings()["data_directory"])
     return base / "datasets" / pattern.format(stem=stem)
@@ -79,6 +106,8 @@ def split_path(stem: str, split: str, data_directory: str | Path | None = None) 
 
 def dataset_fingerprints(stem: str, data_directory: str | Path | None = None) -> dict[str, str]:
     """sha256 per split file (empty string when that split file is absent)."""
+    if validate_dataset_stem(stem) is None:
+        return {split: "" for split in SPLIT_FILE_PATTERNS}
     fingerprints: dict[str, str] = {}
     for split in SPLIT_FILE_PATTERNS:
         path = split_path(stem, split, data_directory)
@@ -304,17 +333,6 @@ def _iter_excel_pairs(path: Path) -> tuple[tuple[str, str], str, Iterator[tuple[
     return columns, "utf-8", generate()
 
 
-def read_rows(path: Path) -> tuple[list[dict[str, Any]], tuple[str, str], str]:
-    """Materialize pairs as row dicts (kept for small callers/tests)."""
-    if path.stat().st_size == 0:
-        raise DatasetImportError(
-            "empty_file", "This file is empty. Add at least one question and answer, then try again."
-        )
-    columns, encoding, pairs = iter_pairs(path)
-    rows = [{columns[0]: q, columns[1]: a} for q, a in pairs]
-    return rows, columns, encoding
-
-
 def clean_pairs(
     pairs: Iterable[tuple[str, str]],
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
@@ -434,6 +452,10 @@ def import_file(raw_path: str) -> dict[str, Any]:
     out_dir = Path(settings["data_directory"]) / "datasets"
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = path.stem or "dataset"
+    if validate_dataset_stem(stem) is None:
+        raise DatasetImportError(
+            "invalid_file_name", "That file name can't be used safely. Rename the file, then try again."
+        )
 
     _write_jsonl(out_dir / f"{stem}.jsonl", cleaned)
     splits, split_rule = split_rows(cleaned)

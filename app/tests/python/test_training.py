@@ -166,6 +166,37 @@ def test_reconcile_marks_running_jobs_interrupted(data_dir: Path) -> None:
     assert "continue" in jobs[0]["error_plain"]
 
 
+def test_terminate_orphan_requires_exact_runner_path(monkeypatch) -> None:
+    calls: list[str] = []
+
+    class FakeProc:
+        def __init__(self, pid: int) -> None:
+            self.pid = pid
+
+        def status(self) -> str:
+            return "running"
+
+        def cmdline(self) -> list[str]:
+            return ["python", r"C:\runs\123\runner.py", r"C:\runs\123\job.json"]
+
+        def children(self, recursive: bool = False) -> list:
+            return []
+
+        def terminate(self) -> None:
+            calls.append("terminate")
+
+        def kill(self) -> None:
+            calls.append("kill")
+
+    monkeypatch.setattr(jobs_mod.psutil, "Process", FakeProc)
+    monkeypatch.setattr(jobs_mod.psutil, "wait_procs", lambda procs, timeout=None: (list(procs), []))
+
+    jobs_mod._terminate_orphan(1, 4242)
+    assert calls == [], "job 1 must not terminate job 123's runner on a recycled pid"
+    jobs_mod._terminate_orphan(123, 4242)
+    assert calls == ["terminate"]
+
+
 def test_build_train_args_includes_resume_and_quantization(tmp_path: Path) -> None:
     job = {"dataset_stem": "tiny", "output_dir": str(tmp_path / "out")}
     args = jobs_mod.build_train_args(

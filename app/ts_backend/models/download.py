@@ -53,6 +53,7 @@ _state: dict[str, Any] = {
     "percent": 0,
     "quantization": "4bit",
 }
+_token_override: str | None = None
 
 
 class _Cancelled(Exception):
@@ -123,6 +124,29 @@ def _set_state(**changes: Any) -> None:
         _state.update(changes)
 
 
+def set_hf_token(token: str) -> bool:
+    """Store a live HF token delivered by Electron main after a Settings save.
+
+    The backend's spawn-time environment cannot change, so main pushes new
+    tokens here over its authenticated localhost endpoint. This value lives
+    only in backend memory, is never logged or returned, and subprocess
+    runners strip ``TS_*`` variables so it cannot leak into training/eval.
+    """
+    global _token_override
+    cleaned = token.strip() if isinstance(token, str) else ""
+    with _lock:
+        _token_override = cleaned or None
+    return bool(cleaned)
+
+
+def _hf_token() -> str:
+    with _lock:
+        override = _token_override
+    if override:
+        return override
+    return os.environ.get("TS_HF_TOKEN", "").strip()
+
+
 def _add_progress(count: int) -> None:
     with _lock:
         _state["downloaded"] += count
@@ -162,7 +186,7 @@ def start_download(repo_id: str, quantization: str = "4bit") -> dict[str, Any]:
         raise ValueError(f"Unknown model: {repo_id}")
     _cancel.clear()
     total = int(model["size_bytes"])
-    token = os.environ.get("TS_HF_TOKEN", "").strip()
+    token = _hf_token()
     if model.get("gated") and not token:
         _set_state(
             state="needs_token",
@@ -303,20 +327,29 @@ def _download_file(
     part.replace(dest)
     if expected_sha256 is not None and _sha256_of(dest) != expected_sha256:
         # Same-size corruption (bit flip, wrong bytes, padded-truncated
-        # body): do not leave the bad file masquerading as installed.
-        dest.unlink(missing_ok=True)
+        # body): do not leave the bad file masquerading as installed. Status
+        # polls may briefly hold the file open to hash it on Windows, so
+        # retry the unlink instead of surfacing a raw locking error.
+        message = f"sha256 mismatch for {dest.name}: downloaded file does not match the catalog hash; retry"
+        for attempt in range(5):
+            try:
+                dest.unlink(missing_ok=True)
+                break
+            except PermissionError as exc:
+                if attempt == 4:
+                    raise RuntimeError(message) from exc
+                time.sleep(0.05 * (attempt + 1))
         _hash_cache.pop(str(dest), None)
-        raise RuntimeError(
-            f"sha256 mismatch for {dest.name}: downloaded file does not match the catalog hash; retry"
-        )
+        raise RuntimeError(message)
 
 
 def _reset_for_tests() -> None:
-    global _worker
+    global _worker, _token_override
     _cancel.clear()
     _hash_cache.clear()
     with _lock:
         _worker = None
+        _token_override = None
         _state.clear()
         _state.update(
             {

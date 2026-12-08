@@ -10,7 +10,6 @@ from typing import Any
 
 import uvicorn
 
-from .app import create_app
 from .observability.logging import configure_logging, get_logger
 
 HOST = "127.0.0.1"
@@ -57,6 +56,11 @@ def main() -> None:
         yield
 
     try:
+        # Imported here (not at module top) so a corrupt runtime manifest or
+        # other import-time failure surfaces as TS_FATAL, which Electron's
+        # launcher understands, instead of a raw traceback restart loop.
+        from .app import create_app
+
         app = create_app(port=port, on_shutdown=_request_exit, lifespan=lifespan)
     except Exception as exc:  # noqa: BLE001 - one-line fatal to the launcher; details in local logs
         logger.exception("backend init failed")

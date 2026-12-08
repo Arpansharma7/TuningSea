@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Any
+
+from .storage.db import resolve_data_dir
+from .system.settings import get_settings
 
 ADAPTER_REQUIRED_FILES = ("adapter_config.json", "adapter_model.safetensors")
 ADAPTER_OPTIONAL_FILES = (
@@ -21,6 +25,37 @@ ADAPTER_OPTIONAL_FILES = (
     "README.md",
 )
 MERGED_REQUIRED_ANY = ("model.safetensors",)
+
+
+def runs_roots() -> tuple[Path, ...]:
+    """Runs directories that may legitimately hold run outputs/logs.
+
+    New runs live under the settings ``data_directory``; older runs may live
+    under the managed app-data root. Both are accepted, everything else is
+    treated as a tampered/out-of-tree DB path and never read.
+    """
+    bases = [resolve_data_dir()]
+    try:
+        bases.append(Path(str(get_settings()["data_directory"])))
+    except Exception:  # noqa: BLE001 - fall back to the managed root only
+        pass
+    roots: list[Path] = []
+    for base in bases:
+        root = (base / "runs").resolve()
+        if root not in roots:
+            roots.append(root)
+    return tuple(roots)
+
+
+def contained_run_path(raw: Any) -> Path | None:
+    """Resolve a DB-stored run path only when it stays under a runs root."""
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        resolved = Path(raw).resolve()
+    except (OSError, RuntimeError):
+        return None
+    return resolved if any(resolved.is_relative_to(root) for root in runs_roots()) else None
 
 
 def file_sha256(path: Path) -> str:
@@ -43,7 +78,7 @@ def adapter_is_complete(root: Path) -> bool:
 def merged_is_complete(root: Path) -> bool:
     if not (root / "config.json").is_file():
         return False
-    if (root / "model.safetensors").is_file():
+    if any((root / name).is_file() for name in MERGED_REQUIRED_ANY):
         return True
     index = root / "model.safetensors.index.json"
     return index.is_file() and any(root.glob("model-*.safetensors"))

@@ -27,7 +27,7 @@ from typing import Any
 import psutil
 
 from ..artifacts import adapter_files, directory_digest
-from ..datasets.import_data import dataset_fingerprints
+from ..datasets.import_data import dataset_fingerprints, validate_dataset_stem
 from ..models import download as model_download
 from ..models.catalog import get_model
 from ..observability.logging import get_logger
@@ -87,13 +87,6 @@ RUN_TRANSITIONS: dict[RunStatus, set[RunStatus]] = {
 }
 RUN_ACTIVE = (RunStatus.STARTING, RunStatus.RUNNING, RunStatus.STOPPING)
 RUN_RESUMABLE = (RunStatus.PAUSED, RunStatus.STOPPED, RunStatus.INTERRUPTED, RunStatus.FAILED)
-RUN_TERMINAL = (
-    RunStatus.COMPLETED,
-    RunStatus.FAILED,
-    RunStatus.STOPPED,
-    RunStatus.INTERRUPTED,
-    RunStatus.PAUSED,
-)
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
 _current_proc: subprocess.Popen | None = None
@@ -220,25 +213,6 @@ def _transition_run(job_id: int, target: str, expected: tuple[str | RunStatus, .
     return moved
 
 
-def _update_if_status(job_id: int, expected: tuple[str | RunStatus, ...], **fields: Any) -> bool:
-    """Conditional field update guarded by the current status (no transition)."""
-    if not fields:
-        return False
-    expected_statuses = tuple(RunStatus(s) for s in expected)
-    assignments = ", ".join(f"{k} = ?" for k in fields)
-    placeholders = ", ".join("?" for _ in expected_statuses)
-    conn = connect()
-    try:
-        cursor = conn.execute(
-            f"UPDATE runs SET {assignments} WHERE id = ? AND status IN ({placeholders})",
-            [*fields.values(), job_id, *[s.value for s in expected_statuses]],
-        )
-        conn.commit()
-        return int(cursor.rowcount or 0) == 1
-    finally:
-        conn.close()
-
-
 def _insert_starting_run(
     *,
     repo_id: str,
@@ -342,7 +316,7 @@ def _terminate_orphan(job_id: int, pid: Any) -> None:
         command = " ".join(proc.cmdline()).replace("\\", "/")
     except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
         return
-    if "runner.py" not in command or f"runs/{job_id}" not in command:
+    if f"/runs/{job_id}/runner.py" not in command:
         logger.warning(
             "orphan pid identity mismatch; not terminating",
             extra={"extra": {"job_id": job_id, "pid": pid}},
@@ -498,6 +472,8 @@ def _free_disk_bytes() -> int:
 
 
 def _dataset_rows(stem: str) -> int:
+    if validate_dataset_stem(stem) is None:
+        return 0
     path = Path(get_settings()["data_directory"]) / "datasets" / f"{stem}-train.jsonl"
     if not path.exists():
         path = Path(get_settings()["data_directory"]) / "datasets" / f"{stem}.jsonl"
@@ -954,13 +930,13 @@ def _measured_tier() -> str:
 def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate, preflight and launch one training job in a subprocess."""
     repo_id = payload.get("repo_id")
-    stem = payload.get("dataset_stem")
+    stem = validate_dataset_stem(payload.get("dataset_stem"))
     tier = payload.get("tier") or "low"
     if not isinstance(tier, str) or tier not in TIERS:
         raise JobError("invalid_settings", "Choose a preset for your computer level, then train.")
     if not isinstance(repo_id, str) or get_model(repo_id) is None:
         raise JobError("unknown_model", "That model is not in the approved list.")
-    if not isinstance(stem, str) or not stem or "/" in stem or "\\" in stem or ".." in stem:
+    if stem is None:
         raise JobError("invalid_dataset", "Choose your examples first, then train.")
     overrides = payload.get("overrides") or {}
     if not isinstance(overrides, dict):
@@ -1084,12 +1060,34 @@ def resume_job(job_id: int) -> dict[str, Any]:
     model = get_model(job["repo_id"])
     if model is None:
         raise JobError("unknown_model", "That model is not in the approved list.")
-    checkpoint = _latest_checkpoint(Path(job["output_dir"])) if job.get("output_dir") else None
+    # Containment: resume writes job files and appends the log at the stored
+    # paths, so they must live under a known runs root (legacy managed root
+    # or current data_directory root) — never follow a tampered row outside.
+    if not job.get("output_dir"):
+        raise JobError("corrupt_run", "That training run is incomplete. Start a new run instead.")
+    output_root = Path(job["output_dir"]).resolve()
+    allowed_roots = [
+        (resolve_data_dir() / "runs").resolve(),
+        (runs_dir()).resolve(),
+    ]
+    if not any(output_root.is_relative_to(root) for root in allowed_roots):
+        raise JobError("corrupt_run", "That training run's saved location is invalid. Start a new run instead.")
+    log_path_raw = Path(job["log_path"]) if job.get("log_path") else None
+    if log_path_raw is not None and not log_path_raw.resolve().is_relative_to(output_root.parent):
+        raise JobError("corrupt_run", "That training run's saved location is invalid. Start a new run instead.")
+    checkpoint = _latest_checkpoint(output_root)
     if checkpoint is None:
         raise JobError(
             "no_checkpoint",
             "No saved progress was found for this run yet. Start training again from the beginning.",
         )
+    try:
+        checkpoint.resolve().relative_to(output_root)
+    except (OSError, ValueError) as exc:
+        raise JobError(
+            "corrupt_run",
+            "That training run's saved progress is invalid. Start a new run instead.",
+        ) from exc
     current_fingerprints = dataset_fingerprints(job["dataset_stem"])
     stored_fingerprints: dict[str, Any] = {}
     if job.get("dataset_fingerprint"):

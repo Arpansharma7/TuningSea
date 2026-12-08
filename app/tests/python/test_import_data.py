@@ -27,6 +27,29 @@ def write(path: Path, text: str, encoding: str = "utf-8") -> Path:
     return path
 
 
+def test_dataset_stem_rule_allows_user_names_but_rejects_traversal() -> None:
+    assert imp.validate_dataset_stem("my dataset café") == "my dataset café"
+    assert imp.validate_dataset_stem("café-2026") == "café-2026"
+    invalid_stems = (
+        "",
+        " drill",
+        "drill ",
+        "../escape",
+        "a/b",
+        "a\\b",
+        "a..b",
+        "CON",
+        "con.txt",
+        "COM1",
+        "bad\x01name",
+        42,
+        None,
+    )
+    for invalid in invalid_stems:
+        assert imp.validate_dataset_stem(invalid) is None, invalid
+    assert imp.dataset_fingerprints("../escape") == {"train": "", "validation": "", "held_out": ""}
+
+
 def test_csv_import_cleans_splits_and_leaves_original(data_dir: Path, tmp_path: Path) -> None:
     source = write(
         tmp_path / "qa.csv",

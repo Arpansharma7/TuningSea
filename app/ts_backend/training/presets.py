@@ -7,6 +7,7 @@ training arguments are never accepted from clients.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 TIERS = ("high", "medium", "low", "unsupported")
@@ -125,17 +126,31 @@ def lower_preset(tier: str) -> dict[str, Any]:
     return dict(PRESETS[LOWER_TIER.get(tier, "unsupported")])
 
 
-_PRESET_KEYS = {
-    "quantization_bit",
-    "cutoff_len",
-    "epochs",
-    "learning_rate",
-    "per_device_train_batch_size",
-    "gradient_accumulation_steps",
-    "save_steps",
-    "gradient_checkpointing",
-    "precision",
-}
+PRESET_KEYS = frozenset(
+    {
+        "quantization_bit",
+        "cutoff_len",
+        "epochs",
+        "learning_rate",
+        "per_device_train_batch_size",
+        "gradient_accumulation_steps",
+        "save_steps",
+        "gradient_checkpointing",
+        "precision",
+    }
+)
+def parse_stored_preset(raw: Any, tier: Any) -> dict[str, Any] | None:
+    """Parse stored preset JSON and revalidate it (None when invalid)."""
+    try:
+        preset = json.loads(str(raw or "{}"))
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(preset, dict) or not isinstance(tier, str):
+        return None
+    try:
+        return validate_stored_preset(preset, tier)
+    except (PresetError, KeyError, TypeError):
+        return None
 
 
 def validate_stored_preset(preset: Any, tier: str) -> dict[str, Any]:
@@ -151,7 +166,7 @@ def validate_stored_preset(preset: Any, tier: str) -> dict[str, Any]:
     """
     if tier not in PRESETS:
         raise PresetError(f"Unknown computer level: {tier}")
-    if not isinstance(preset, dict) or set(preset) != _PRESET_KEYS:
+    if not isinstance(preset, dict) or set(preset) != PRESET_KEYS:
         raise PresetError("Saved training settings are invalid. Start a new run instead.")
     quant = preset["quantization_bit"]
     if quant not in (4, 8, None) or isinstance(quant, bool):

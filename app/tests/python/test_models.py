@@ -284,3 +284,17 @@ def test_unknown_model_and_disk_and_offline_and_gated(monkeypatch, tmp_path: Pat
     state = dl.start_download(FAKE_MODEL["id"])
     assert state["state"] == "needs_token"
     assert "huggingface.co/settings/tokens" in state["message"]
+
+
+def test_live_hf_token_override_wins_over_spawn_env(monkeypatch) -> None:
+    dl._reset_for_tests()
+    monkeypatch.delenv("TS_HF_TOKEN", raising=False)
+    assert dl._hf_token() == ""
+    assert dl.set_hf_token("  hf_live_override  ") is True
+    assert dl._hf_token() == "hf_live_override"
+    monkeypatch.setenv("TS_HF_TOKEN", "hf_spawn_env")
+    assert dl._hf_token() == "hf_live_override", "a Settings save must reach the running backend"
+    dl._reset_for_tests()
+    assert dl._hf_token() == "hf_spawn_env"
+    assert dl.set_hf_token("   ") is False
+    assert dl._hf_token() == "hf_spawn_env"

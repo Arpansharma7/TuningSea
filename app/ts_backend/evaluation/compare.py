@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ..artifacts import adapter_is_complete, directory_digest, file_sha256
-from ..datasets.import_data import dataset_fingerprints, split_path
+from ..datasets.import_data import dataset_fingerprints, split_path, validate_dataset_stem
 from ..models.catalog import get_model
 from ..models.download import models_dir
 from ..observability.logging import get_logger
@@ -41,9 +41,7 @@ MAX_PROMPT_CHARS = 4000
 MAX_ROW_CHARS = 10000
 RUNNER_TIMEOUT_SECONDS = 1700
 SPLITS = ("validation", "held_out")
-_STEM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _inference_lock = threading.Lock()
-_score_lock = threading.Lock()
 
 
 class EvaluationError(ValueError):
@@ -307,9 +305,10 @@ def _quantization_bit(run: dict[str, Any]) -> int | None:
 
 
 def _validate_stem(stem: Any) -> str:
-    if not isinstance(stem, str) or not _STEM_RE.fullmatch(stem) or ".." in stem:
+    validated = validate_dataset_stem(stem)
+    if validated is None:
         raise EvaluationError("dataset_invalid", "That training run refers to examples we cannot find safely.")
-    return stem
+    return validated
 
 
 def _adapter_fingerprint(run: dict[str, Any], adapter_dir: Path) -> str:

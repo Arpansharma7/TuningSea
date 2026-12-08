@@ -37,7 +37,7 @@ window.TS = window.TS || {};
       case 'models': window.TS.models.renderScreen(); return;
       case 'runs': window.TS.training.renderScreen(); return;
       case 'evaluation': window.TS.evaluation.renderScreen(); return;
-      case 'library': window.TS.screens.renderLibrary(); return;
+      case 'library': window.TS.library.renderScreen(); return;
       case 'settings': window.TS.settings.renderSettings(); return;
       default: window.TS.screens.renderProjects();
     }
@@ -118,6 +118,29 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
+    if (action === 'guided-goto-projects') { navigate('projects'); return; }
+    if (action.startsWith('library-select:')) {
+      window.TS.library.state.selectedRunId = Number(action.slice('library-select:'.length));
+      window.TS.library.state.chatResult = null;
+      window.TS.library.state.error = '';
+      render(currentRoute);
+      return;
+    }
+    if (action.startsWith('library-ask:')) {
+      const runId = Number(action.slice('library-ask:'.length));
+      const prompt = (h.$('#library-prompt') || {}).value || window.TS.library.state.chatPrompt || '';
+      window.TS.library.ask(runId, prompt);
+      return;
+    }
+    if (action.startsWith('library-export:')) {
+      const [, kind, runId] = action.split(':');
+      window.TS.library.startExport(Number(runId), kind);
+      return;
+    }
+    if (action.startsWith('library-export-cancel:')) {
+      window.TS.library.cancelExport(Number(action.slice('library-export-cancel:'.length)));
+      return;
+    }
     if (action === 'train-start') { window.TS.training.startFlow(); return; }
     if (action === 'train-start-advanced') {
       const repoId = (h.$('#train-repo') || {}).value || '';
@@ -217,6 +240,15 @@ window.TS = window.TS || {};
       if (payload && payload.type === 'backend_exit') {
         window.TS.machine.invalidateAll();
         window.TS.settings.invalidate();
+        if (window.TS.training) { window.TS.training.state.job = null; window.TS.training.state.jobs = []; }
+        if (window.TS.models) { window.TS.models.state.download = null; window.TS.models.state.recommendation = null; }
+        if (window.TS.data) { window.TS.data.state.result = null; window.TS.data.state.error = null; }
+        if (window.TS.library) { window.TS.library.state.loaded = false; window.TS.library.state.items = []; window.TS.library.state.exports = []; }
+        if (window.TS.evaluation) {
+          window.TS.evaluation.state.result = null;
+          window.TS.evaluation.state.scores = {};
+          window.TS.evaluation.state.selectedRunId = null;
+        }
         h.toast(payload.willRestart
           ? 'Local backend stopped — restarting…'
           : 'Local backend stopped. Use “Restart local backend” if the screen does not recover.');

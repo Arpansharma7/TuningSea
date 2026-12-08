@@ -77,8 +77,8 @@ window.TS = window.TS || {};
     return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div>${action}</header>`;
   }
 
-  function button(text, action, type = '') {
-    return `<button class="button ${type}" data-action="${esc(action)}" type="button">${esc(text)}</button>`;
+  function button(text, action, type = '', disabled = false) {
+    return `<button class="button ${type}" data-action="${esc(action)}" type="button"${disabled ? ' disabled' : ''}>${esc(text)}</button>`;
   }
 
   function meter(value, gradient = false, label = 'Progress') {

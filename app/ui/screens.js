@@ -1,10 +1,9 @@
 'use strict';
-/* screens.js — Projects home and Library.
+/* screens.js — Projects home.
  * Projects uses the original markup (page-head, hero wordmark card, Next
  * step card, machine card, project rows) with real step state; the project
  * list itself is sample data (no projects backend yet) and is badged.
- * Evaluation lives in evaluation.js (real compare + scoring).
- * Library is still unbuilt sample layout, visibly badged.
+ * Evaluation lives in evaluation.js; Library lives in library.js.
  */
 window.TS = window.TS || {};
 
@@ -106,30 +105,7 @@ window.TS = window.TS || {};
 
   // Evaluation is rendered by evaluation.js (real compare + scoring).
 
-  function renderLibrary() {
-    const view = h.$('#view');
-    if (!view) return;
-    const lib = h.sample().library || {};
-    const items = lib.items || [];
-    view.innerHTML = `<div class="page">
-      ${h.pageHead('Saved models', 'Library', 'Use completed model versions locally, evaluate them, or export them to another tool.')}
-      <div class="grid">
-        <section class="card span-12">
-          <div class="card-head"><div><div class="label">Saved versions</div></div>${h.sampleBadge()}</div>
-          ${items.map((it) => `<div class="library-row">
-            <div><div class="item-title">${h.esc(it.title)}</div><div class="meta">${h.esc(it.meta)}</div></div>
-            <div>${h.esc(it.size)}</div>
-            <div><span class="status ${it.status === 'COMPLETE' ? 'complete' : ''}">${h.esc(h.statusText(it.status))}</span>${it.statusCopy ? `<div class="meta">${h.esc(it.statusCopy)}</div>` : ''}</div>
-            ${h.comingSoonButton(it.action || 'Open', 'small')}
-          </div>`).join('')}
-        </section>
-        ${lib.chat ? `<section class="card span-8"><div class="card-head"><div><div class="label">${h.esc(lib.chat.title)}</div></div>${h.sampleBadge()}</div><div class="response">${h.esc(lib.chat.greeting)}</div><div class="field" style="margin-top:10px"><label for="library-message">Test message</label><input id="library-message" placeholder="Ask the model a question" disabled></div></section>` : ''}
-        <section class="card"><div class="card-head"><div><div class="label">Export formats</div></div>${h.sampleBadge()}</div><p class="muted">Choose where or how you want to use this model.</p><div class="export-options">${(lib.exportFormats || []).map((f) => `<button class="export-option" type="button" disabled title="Coming soon"><strong>${h.esc(f.name)}</strong><span>${h.esc(f.copy)} · Coming soon</span></button>`).join('')}</div></section>
-      </div>
-      <p class="meta">Sample data — the library is not built yet. Items above show the intended layout only.</p>
-    </div>`;
-    h.finishRender(view);
-  }
+  // Library is rendered by library.js (real saved runs + exports).
 
-  window.TS.screens = { renderProjects, renderLibrary, nextStepState };
+  window.TS.screens = { renderProjects, nextStepState };
 })();

@@ -146,9 +146,13 @@ window.TS = window.TS || {};
     const S = h.simple();
     await window.TS.training.ensureJob();
     if (h.isStale(generation)) return;
-    const job = window.TS.training.state.job;
-    const completed = Boolean(job && job.status === 'completed');
-    if (completed) window.TS.evaluation.state.selectedRunId = job.id;
+    // Guided and Advanced must agree on the run: use the newest completed
+    // run even if a newer failed/running job exists.
+    const completedRun = await window.TS.evaluation.completedRun();
+    if (h.isStale(generation)) return;
+    const job = completedRun || window.TS.training.state.job;
+    const completed = Boolean(completedRun);
+    if (completed) window.TS.evaluation.selectRun(completedRun.id);
     view.innerHTML = pageWrap('try', 'Guided setup', S.tryTitle || 'Try it', '',
       completed
         ? window.TS.evaluation.guidedTryHtml(job)
@@ -164,24 +168,36 @@ window.TS = window.TS || {};
   async function renderSave(generation) {
     const view = h.$('#view');
     const S = h.simple();
-    let where = 'your storage folder';
-    try {
-      if (!window.TS.settings.state.cache) {
-        const res = await api.getSettings();
-        if (h.isStale(generation)) return;
-        if (api.ok(res) && res.data) window.TS.settings.state.cache = { data_directory: res.data.data_directory, updated_at: res.data.updated_at || null };
-      }
-      if (window.TS.settings.state.cache) where = window.TS.settings.state.cache.data_directory;
-    } catch { /* keep the generic wording */ }
+    try { await window.TS.library.ensureItems(true); } catch { /* panels below explain */ }
+    if (h.isStale(generation)) return;
+    window.TS.library.pollExports();
     const job = window.TS.training.state.job;
+    const usableItems = window.TS.library.state.items.filter((i) => i.adapter && i.adapter.usable);
+    const item = usableItems.find((i) => job && i.run_id === job.id) || usableItems[0] || null;
+    const usable = Boolean(item && item.adapter && item.adapter.usable);
+    const copyRecord = item ? window.TS.library.latestExport(item.run_id, 'adapter') : null;
+    const copyDone = Boolean(copyRecord && copyRecord.status === 'completed');
+    const copyActive = Boolean(copyRecord && ['queued', 'validating', 'running', 'verifying'].includes(String(copyRecord.status)));
     view.innerHTML = pageWrap('save', 'Guided setup', S.saveTitle || 'Saved on this computer', '',
       `<section class="card span-12">
         <div class="label">${h.esc(stepLabels()[5] || 'Save')}</div>
         <h1>${h.esc(S.saveTitle || 'Saved on this computer')}</h1>
-        <p class="muted">${h.esc(S.saveBody || '')}</p>
-        <p class="meta">${h.esc(where)}</p>
-        ${job && job.output_dir ? `<div class="metric"><div class="row"><span>Latest run output</span><span>${h.esc(job.output_dir)}</span></div></div>` : ''}
-        ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}
+        ${usable ? `
+          <p>${h.esc(S.saveReady || 'Your trained model is saved on this computer.')}</p>
+          <div class="metric"><div class="row"><span>${h.esc(S.saveHere || 'Saved here')}</span><span>${h.esc(item.output_dir)}</span></div></div>
+          <div class="metric"><div class="row"><span>${h.esc(item.display_name)}</span><span>${h.esc(item.adapter.size_bytes ? (item.adapter.size_bytes / h.GB).toFixed(2) + ' GB' : '')}</span></div></div>
+          <div data-export-panel="${h.esc(item.run_id)}:adapter" data-plain="1">${window.TS.library.exportStatusHtml(copyRecord, true)}</div>
+          ${copyDone ? `
+            ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'big-action')}
+            ${h.button(S.saveDone || 'Done', 'guided-goto-projects', 'ghost')}`
+          : copyActive ? `
+            ${h.button(S.saveCopyWorking || 'Preparing your copy…', `library-export:adapter:${item.run_id}`, 'big-action', true)}`
+          : `
+            ${h.button(S.saveCopyButton || 'Save a copy of my model', `library-export:adapter:${item.run_id}`, 'big-action')}
+            ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'ghost')}`}
+        ` : `
+          <p class="muted">${h.esc(S.tryNoRun || 'Train a model first, then come back here to try it.')}</p>
+          ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}`}
       </section>`);
     h.finishRender(view);
   }

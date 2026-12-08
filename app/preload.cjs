@@ -61,6 +61,17 @@ contextBridge.exposeInMainWorld('tuningSea', {
   askModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/ask', body: { run_id: runId, prompt } }),
   scoreRun: (runId, split) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/score', body: { run_id: runId, split } }),
   evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${runId}` }),
+  chatModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/chat', body: { run_id: runId, prompt } }),
+  // slice 6: real library + adapter/merged exports
+  library: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/library' }),
+  startExport: (runId, kind, idempotencyKey) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/exports/start', body: { run_id: runId, kind, idempotency_key: idempotencyKey },
+  }),
+  exports: (runId) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: runId == null ? '/v1/system/exports' : `/v1/system/exports?run_id=${runId}`,
+  }),
+  exportItem: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/exports/item?id=${id}` }),
+  cancelExport: (exportId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/exports/cancel', body: { export_id: exportId } }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

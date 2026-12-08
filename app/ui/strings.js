@@ -75,6 +75,12 @@ window.STRINGS = {
     tryBody: 'Once your model is trained, you can ask it a question here and compare it with the starting model.',
     saveTitle: 'Saved on this computer',
     saveBody: 'Your model will be saved in your storage folder, and you can use it from the Try it step or from Library in Advanced mode.',
+    saveReady: 'Your trained model is saved on this computer.',
+    saveHere: 'Saved here',
+    saveCopyButton: 'Save a copy of my model',
+    saveCopyWorking: 'Preparing your copy…',
+    saveCopyReady: 'Your copy is saved here: {path}',
+    saveDone: 'Done',
     backToData: 'Back to your examples',
     errorsTitle: 'Something went wrong',
     errors: {

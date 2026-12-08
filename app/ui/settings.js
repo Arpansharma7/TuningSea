@@ -33,10 +33,10 @@ window.TS = window.TS || {};
           <div class="meta" id="token-status"></div>` : ''}
           <div class="label" style="margin-top:14px">Storage location</div>
           <div class="field" style="margin-top:10px">
-            <label for="data-directory">Folder for datasets, training outputs and recovery points</label>
+            <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">The computer check measures free space on this folder. Enter an absolute path, for example C:\\Users\\you\\TuningSea.</div>
+          <div class="meta">Datasets and exports live here. Downloaded models, the app database, and the first-run setup stay in TuningSea's managed app folder — changing this setting does not move them, and older training runs stay where they were saved. Enter an absolute path, for example C:\\Users\\you\\TuningSea.</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>

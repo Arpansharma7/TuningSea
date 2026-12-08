@@ -54,6 +54,12 @@ window.TS = window.TS || {};
     askModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.askModel(runId, prompt) : unavailable(); },
     scoreRun(runId, split) { const desktop = bridge(); return desktop ? desktop.scoreRun(runId, split) : unavailable(); },
     evaluationScores(runId) { const desktop = bridge(); return desktop ? desktop.evaluationScores(runId) : unavailable(); },
+    chatModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.chatModel(runId, prompt) : unavailable(); },
+    library() { const desktop = bridge(); return desktop ? desktop.library() : unavailable(); },
+    startExport(runId, kind, idempotencyKey) { const desktop = bridge(); return desktop ? desktop.startExport(runId, kind, idempotencyKey) : unavailable(); },
+    exports(runId) { const desktop = bridge(); return desktop ? desktop.exports(runId) : unavailable(); },
+    exportItem(id) { const desktop = bridge(); return desktop ? desktop.exportItem(id) : unavailable(); },
+    cancelExport(exportId) { const desktop = bridge(); return desktop ? desktop.cancelExport(exportId) : unavailable(); },
     restartBackend() { const desktop = bridge(); return desktop ? desktop.restartBackend() : unavailable(); },
     onEvent(callback) {
       const desktop = bridge();

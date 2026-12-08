@@ -217,7 +217,13 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/training/resume', { method: 'POST', path: '/v1/system/training/resume' }],
   ['POST /v1/system/evaluation/ask', { method: 'POST', path: '/v1/system/evaluation/ask' }],
   ['POST /v1/system/evaluation/score', { method: 'POST', path: '/v1/system/evaluation/score' }],
+  ['POST /v1/system/evaluation/chat', { method: 'POST', path: '/v1/system/evaluation/chat' }],
   ['GET /v1/system/evaluation/scores', { method: 'GET', path: '/v1/system/evaluation/scores' }],
+  ['GET /v1/system/library', { method: 'GET', path: '/v1/system/library' }],
+  ['POST /v1/system/exports/start', { method: 'POST', path: '/v1/system/exports/start' }],
+  ['GET /v1/system/exports', { method: 'GET', path: '/v1/system/exports' }],
+  ['GET /v1/system/exports/item', { method: 'GET', path: '/v1/system/exports/item' }],
+  ['POST /v1/system/exports/cancel', { method: 'POST', path: '/v1/system/exports/cancel' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
@@ -225,7 +231,7 @@ ipcMain.handle('ts:request', async (_event, payload) => {
   const [cleanPath, query] = typeof apiPath === 'string' ? apiPath.split('?') : [undefined, undefined];
   const route = cleanPath ? IPC_ROUTES.get(`${String(method || 'GET').toUpperCase()} ${cleanPath}`) : undefined;
   if (!route) throw new Error('api route not allowed');
-  if (query !== undefined && !/^id=\d+$/.test(query)) throw new Error('api route not allowed');
+  if (query !== undefined && !/^(id|run_id)=\d+$/.test(query)) throw new Error('api route not allowed');
   await waitForBackend();
   if (!backendPort) throw new Error('backend not ready');
   const url = `http://127.0.0.1:${backendPort}${route.path}${query ? `?${query}` : ''}`;

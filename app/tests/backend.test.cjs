@@ -59,7 +59,7 @@ function auth(token) { return { authorization: `Bearer ${token}` }; }
 
 test('UI source of truth: restored original frontend, vendored fonts, split modules, sample badges', () => {
   const ui = path.join(desktopRoot, 'ui');
-  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js'];
+  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
   for (const f of ['archivo-800-latin.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
@@ -77,13 +77,13 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   }
   assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 0, 'no nav item hidden in restored sidebar');
   assert.ok(html.includes('strings.js') && html.indexOf('strings.js') < html.indexOf('src="app.js"'), 'strings.js loads before app.js');
-  for (const f of ['sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js']) {
+  for (const f of ['sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'settings.js', 'guided.js', 'screens.js']) {
     assert.ok(html.includes(`src="${f}"`), `${f} loaded by index.html`);
   }
 
   // combined JS source across the split modules (sample-data excluded from
   // mock-data guards: it is the one sanctioned sample file, see below)
-  const jsFiles = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js'];
+  const jsFiles = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'settings.js', 'guided.js', 'screens.js'];
   const app = jsFiles.map((f) => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n');
   const apiSrc = fs.readFileSync(path.join(ui, 'api.js'), 'utf8');
   const screensSrc = fs.readFileSync(path.join(ui, 'screens.js'), 'utf8');
@@ -121,7 +121,10 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('goal-download'), 'goal consent + model download wired');
   assert.ok(app.includes('renderScreen'), 'feature screens wired');
   assert.ok(fs.existsSync(path.join(ui, 'evaluation.js')), 'evaluation module exists');
+  assert.ok(fs.existsSync(path.join(ui, 'library.js')), 'library module exists');
   assert.ok(app.includes('eval-ask-guided') && app.includes('eval-score-held_out'), 'evaluation actions wired');
+  assert.ok(app.includes('library-export:') && app.includes('library-ask:'), 'library actions wired');
+  assert.ok(app.includes('saveCopyButton') || app.includes('Save a copy of my model'), 'guided save copy action wired');
   assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),
@@ -159,7 +162,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const sampleSrc = fs.readFileSync(path.join(ui, 'sample-data.js'), 'utf8');
   assert.ok(sampleSrc.includes('projects') && sampleSrc.includes('evaluation') && sampleSrc.includes('library'), 'sample content isolated in sample-data.js');
   assert.ok(!sampleSrc.includes('Math.random'), 'no random numbers in sample data');
-  assert.ok((screensSrc.match(/sampleBadge\(\)/g) || []).length >= 3, 'sample screens carry Sample badges');
+  assert.ok((screensSrc.match(/sampleBadge\(\)/g) || []).length >= 1, 'sample screens carry Sample badges');
   assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
   assert.ok(screensSrc.includes('comingSoonButton'), 'unbuilt actions render disabled Coming soon buttons');
 
@@ -283,6 +286,19 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/training/stop`, method: 'POST', body: '{"job_id":1}' },
       { path: `${base}/v1/system/evaluation/ask`, method: 'POST', body: '{"run_id":1,"prompt":"hi"}' },
       { path: `${base}/v1/system/evaluation/score`, method: 'POST', body: '{"run_id":1,"split":"validation"}' },
+      { path: `${base}/v1/system/evaluation/chat`, method: 'POST', body: '{"run_id":1,"prompt":"hi"}' },
+      { path: `${base}/v1/system/evaluation/scores?id=1`, method: 'GET' },
+      { path: `${base}/v1/system/training/job?id=1`, method: 'GET' },
+      { path: `${base}/v1/system/training/resume`, method: 'POST', body: '{"job_id":1}' },
+      { path: `${base}/v1/system/library`, method: 'GET' },
+      { path: `${base}/v1/system/exports/start`, method: 'POST', body: '{"run_id":1,"kind":"adapter","idempotency_key":"k"}' },
+      { path: `${base}/v1/system/exports`, method: 'GET' },
+      { path: `${base}/v1/system/exports/item?id=1`, method: 'GET' },
+      { path: `${base}/v1/system/exports/cancel`, method: 'POST', body: '{"export_id":1}' },
+      { path: `${rtPath}/cancel`, method: 'POST', body: '{}' },
+      { path: `${rtPath}/spike-training`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/models/download`, method: 'GET' },
+      { path: `${base}/v1/system/models/download/cancel`, method: 'POST', body: '{}' },
     ];
     for (const route of protectedRoutes) {
       const res = await fetch(route.path, {
@@ -300,7 +316,7 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal(hwRes.status, 200);
     const hw = await hwRes.json();
     assert.ok(typeof hw.checked_at === 'string' && !Number.isNaN(Date.parse(hw.checked_at)));
-    assert.equal(hw.schema_version, 3);
+    assert.equal(hw.schema_version, 4);
     assert.ok(hw.ram.total_bytes > 0, 'RAM measured');
     assert.ok(hw.ram.available_bytes >= 0 && hw.ram.available_bytes <= hw.ram.total_bytes);
     assert.ok(hw.cpu.logical_cores >= 1, 'CPU cores measured');
@@ -513,6 +529,64 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     });
     assert.equal(badScore.status, 422);
     assert.equal((await badScore.json()).error.code, 'invalid_split');
+
+    // strict ids: JSON true must not act as run_id 1; bad query ids use the envelope
+    const boolAsk = await fetch(`${base}/v1/system/evaluation/ask`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: true, prompt: 'hi?' }),
+    });
+    assert.equal(boolAsk.status, 400);
+    assert.equal((await boolAsk.json()).error.code, 'bad_json');
+    const badScoresId = await fetch(`${base}/v1/system/evaluation/scores?id=abc`, { headers: auth(token) });
+    assert.equal(badScoresId.status, 400);
+    assert.equal((await badScoresId.json()).error.code, 'invalid_id');
+
+    // library (slice 6): empty on a fresh DB, then a real adapter export is idempotent
+    const libEmpty = await (await fetch(`${base}/v1/system/library`, { headers: auth(token) })).json();
+    assert.deepEqual(libEmpty.items, []);
+    const seededOutput = path.join(dataDir, 'runs', '4242', 'output');
+    fs.mkdirSync(seededOutput, { recursive: true });
+    fs.writeFileSync(path.join(seededOutput, 'adapter_config.json'), '{}');
+    fs.writeFileSync(path.join(seededOutput, 'adapter_model.safetensors'), 'fake-weights');
+    const seededRunId = Number(execFileSync(pythonPath(), [
+      '-c',
+      'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); cur=c.execute("INSERT INTO runs(status,repo_id,dataset_stem,tier,quantization,preset_json,output_dir,log_path) VALUES (\'completed\',\'Qwen/Qwen2.5-0.5B-Instruct\',\'drill\',\'low\',\'4bit\',\'{}\',?, \'\')", (sys.argv[2],)); c.commit(); print(cur.lastrowid)',
+      path.join(dataDir, 'ts_backend.db'),
+      seededOutput,
+    ], { encoding: 'utf8' }).trim());
+    const libOne = await (await fetch(`${base}/v1/system/library`, { headers: auth(token) })).json();
+    assert.equal(libOne.items.length, 1);
+    assert.equal(libOne.items[0].run_id, seededRunId);
+    assert.equal(libOne.items[0].adapter.usable, true);
+
+    const exportStart = await fetch(`${base}/v1/system/exports/start`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: seededRunId, kind: 'adapter', idempotency_key: 'node-export-1' }),
+    });
+    assert.equal(exportStart.status, 200);
+    const started = await exportStart.json();
+    let exported = started;
+    for (let i = 0; i < 100 && exported.status !== 'completed'; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      exported = await (await fetch(`${base}/v1/system/exports/item?id=${started.id}`, { headers: auth(token) })).json();
+    }
+    assert.equal(exported.status, 'completed');
+    assert.ok(fs.existsSync(path.join(exported.dest_path, 'adapter_model.safetensors')));
+    const exportAgain = await (await fetch(`${base}/v1/system/exports/start`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: seededRunId, kind: 'adapter', idempotency_key: 'node-export-1' }),
+    })).json();
+    assert.equal(exportAgain.id, started.id, 'same idempotency key returns the same export');
+    const badKind = await fetch(`${base}/v1/system/exports/start`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: seededRunId, kind: 'gguf', idempotency_key: 'node-export-2' }),
+    });
+    assert.equal(badKind.status, 422);
+    assert.equal((await badKind.json()).error.code, 'invalid_kind');
   } finally {
     await stopBackend({ proc, dataDir });
   }

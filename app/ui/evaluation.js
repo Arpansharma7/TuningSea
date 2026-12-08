@@ -12,11 +12,23 @@ window.TS = window.TS || {};
 
   const state = {
     result: null,      // last ask result {base_answer, tuned_answer, prompt}
-    scores: {},        // split -> score payload
+    scores: {},        // split -> score payload (for selectedRunId only)
     busy: false,
     error: '',
+    prompt: '',
     selectedRunId: null,
   };
+
+  function selectRun(runId) {
+    const next = runId == null ? null : Number(runId);
+    if (state.selectedRunId !== next) {
+      state.selectedRunId = next;
+      state.result = null;
+      state.scores = {};
+      state.error = '';
+      state.prompt = '';
+    }
+  }
 
   function esc(v) { return h.esc(v == null ? '' : v); }
 
@@ -41,13 +53,15 @@ window.TS = window.TS || {};
   function promptFormHtml(buttonAction) {
     const S = h.simple();
     return `<div class="field"><label for="eval-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
-      <textarea id="eval-prompt" rows="3" placeholder="What is the capital of France?"></textarea></div>
-      <div style="margin-top:10px">${h.button(state.busy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), buttonAction)} </div>
+      <textarea id="eval-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.prompt)}</textarea></div>
+      <div style="margin-top:10px">${h.button(state.busy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), buttonAction, 'small', state.busy)} </div>
       ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}`;
   }
 
   async function ask(runId, prompt) {
     if (!runId || !prompt || !prompt.trim()) return;
+    selectRun(runId);
+    state.prompt = prompt;
     state.busy = true;
     state.error = '';
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
@@ -78,7 +92,7 @@ window.TS = window.TS || {};
 
   function scoreCardHtml(split, label) {
     const s = state.scores[split];
-    if (!s) return `<section class="card"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p>${h.button(`Check ${label.toLowerCase()}`, `eval-score-${split}`, 'ghost small')}</section>`;
+    if (!s) return `<section class="card"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p>${h.button(`Check ${label.toLowerCase()}`, `eval-score-${split}`, 'ghost small', state.busy)}</section>`;
     const rows = (s.rows || []).slice(0, 8).map((r) => `<div class="project-row"><div><div class="item-title">${esc(r.instruction)}</div><div class="meta">Expected: ${esc(r.expected)}</div></div><div class="muted">Got: ${esc(r.got)}</div><span></span><span class="status ${r.pass ? 'complete' : ''}">${r.pass ? 'Matches' : 'Different'}</span></div>`).join('');
     return `<section class="card span-12"><div class="card-head"><div><div class="label">${esc(label)}</div><h2>${Math.round((s.pass_rate || 0) * 100)}% passed</h2></div><span class="pill">${s.n} checked${s.already_scored ? ' · saved result' : ''}</span></div>
       <div class="metric"><div class="row"><span>Average similarity</span><span>${Math.round((s.avg_f1 || 0) * 100)}%</span></div>${h.meter(Math.round((s.avg_f1 || 0) * 100), true, 'Average similarity')}</div>
@@ -99,9 +113,9 @@ window.TS = window.TS || {};
     const generation = h.bumpGeneration();
     const run = await completedRun();
     if (h.isStale(generation)) return;
+    selectRun(run ? run.id : null);
     if (run) await loadScores(run.id);
     if (h.isStale(generation)) return;
-    state.selectedRunId = run ? run.id : null;
     view.innerHTML = `<div class="page">
       ${h.pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.')}
       <div class="grid">
@@ -119,7 +133,11 @@ window.TS = window.TS || {};
   }
 
   async function score(runId, split) {
+    if (!runId || state.busy) return;
+    selectRun(runId);
     state.error = '';
+    state.busy = true;
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     try {
       const res = await api.scoreRun(runId, split);
       if (res.status === 200 && res.data) state.scores[split] = res.data;
@@ -127,8 +145,9 @@ window.TS = window.TS || {};
     } catch (err) {
       state.error = err && err.message ? err.message : 'Checking failed. Try again.';
     }
+    state.busy = false;
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
   }
 
-  window.TS.evaluation = { state, guidedTryHtml, renderScreen, ask, score, completedRun };
+  window.TS.evaluation = { state, guidedTryHtml, renderScreen, ask, score, completedRun, selectRun };
 })();

@@ -1,0 +1,242 @@
+'use strict';
+/* library.js — real saved models (completed runs) and exports (slice 6).
+ * Items come from GET /v1/system/library: a run is listed only when its
+ * adapter files are present on disk. Chat uses the tuned-only evaluation
+ * endpoint; exports go through the persisted export state machine and are
+ * polled without ever inventing progress percentages.
+ */
+window.TS = window.TS || {};
+
+(function () {
+  const h = window.TS.h;
+  const api = window.TS.api;
+
+  const state = {
+    items: [],
+    exports: [],
+    loaded: false,
+    selectedRunId: null,
+    chatResult: null,
+    chatPrompt: '',
+    chatBusy: false,
+    error: '',
+    timer: null,
+    attemptCounter: 0,
+    pendingKeys: {},
+  };
+
+  const ACTIVE = ['queued', 'validating', 'running', 'verifying'];
+
+  function esc(v) { return h.esc(v == null ? '' : v); }
+
+  function latestExport(runId, kind) {
+    return state.exports.find((e) => Number(e.run_id) === Number(runId) && e.kind === kind) || null;
+  }
+
+  function exportStatusHtml(record, plain) {
+    if (!record) return '';
+    const status = String(record.status || '');
+    if (status === 'completed') {
+      const label = plain ? (h.simple().saveCopyReady || 'Your copy is saved here: {path}') : 'Saved here: {path}';
+      return `<span class="status complete">Done</span> <span class="meta">${esc(label.replace('{path}', record.dest_path || ''))}</span>`;
+    }
+    if (status === 'failed' || status === 'cancelled') {
+      const offerAdapter = record.offer_adapter_only
+        ? ` ${h.button(plain ? (h.simple().saveCopyButton || 'Save a copy of my model') : 'Export adapter instead', `library-export:adapter:${record.run_id}`, 'small')}`
+        : '';
+      return `<span class="status blocked">${esc(status)}</span> <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}`;
+    }
+    const active = ACTIVE.includes(status);
+    const label = status === 'queued' ? 'Waiting to start'
+      : status === 'validating' ? 'Checking…'
+      : status === 'verifying' ? 'Checking the result…'
+      : plain ? (h.simple().saveCopyWorking || 'Preparing your copy…')
+      : record.kind === 'merged' ? 'Merging on CPU…' : 'Copying adapter…';
+    const cancel = active && record.id
+      ? ` ${h.button('Cancel export', `library-export-cancel:${record.id}`, 'ghost small')}`
+      : '';
+    return `<span class="status">${esc(label)}</span>${cancel}`;
+  }
+
+  function exportPanelHtml(runId, kind, plain) {
+    const record = latestExport(runId, kind);
+    return `<div data-export-panel="${esc(runId)}:${esc(kind)}">${exportStatusHtml(record, plain)}</div>`;
+  }
+
+  function refreshExportPanels() {
+    h.$$('body [data-export-panel]').forEach((el) => {
+      const [runId, kind] = String(el.dataset.exportPanel || '').split(':');
+      el.innerHTML = exportStatusHtml(latestExport(Number(runId), kind), el.dataset.plain === '1');
+    });
+  }
+
+  async function ensureItems(force) {
+    if (state.loaded && !force) return state.items;
+    try {
+      const res = await api.library();
+      if (api.ok(res) && res.data) {
+        state.items = res.data.items || [];
+        state.loaded = true;
+        if (!state.items.some((i) => i.run_id === state.selectedRunId)) {
+          const first = state.items.find((i) => i.adapter && i.adapter.usable) || state.items[0];
+          state.selectedRunId = first ? first.run_id : null;
+          state.chatResult = null;
+        }
+      }
+      const exp = await api.exports();
+      if (api.ok(exp) && exp.data) state.exports = exp.data.exports || [];
+    } catch { /* panels explain */ }
+    return state.items;
+  }
+
+  function pollExports() {
+    clearTimeout(state.timer);
+    const tick = async () => {
+      try {
+        const res = await api.exports();
+        if (api.ok(res) && res.data) state.exports = res.data.exports || [];
+        refreshExportPanels();
+        const active = state.exports.some((e) => ACTIVE.includes(String(e.status)));
+        if (active) {
+          state.timer = setTimeout(tick, 1500);
+          return;
+        }
+        // Terminal transition: refresh the whole screen once so destinations
+        // and artwork appear, preserving any typed chat prompt via state.
+        await ensureItems(true);
+        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      } catch { /* backend restarting: stop polling */ }
+    };
+    if (state.exports.some((e) => ACTIVE.includes(String(e.status)))) {
+      state.timer = setTimeout(tick, 1500);
+    }
+  }
+
+  async function startExport(runId, kind) {
+    const existing = latestExport(runId, kind);
+    if (existing && ACTIVE.includes(String(existing.status))) {
+      pollExports();
+      return existing;
+    }
+    const slot = `${runId}:${kind}`;
+    if (existing && ['completed', 'failed', 'cancelled'].includes(String(existing.status))) {
+      // A finished attempt must not replay forever: a fresh key lets the
+      // backend return the completed export (destination still verifies)
+      // or start a genuine re-export (destination deleted/invalid).
+      delete state.pendingKeys[slot];
+    }
+    if (!state.pendingKeys[slot]) {
+      state.attemptCounter += 1;
+      state.pendingKeys[slot] = `export-${runId}-${kind}-${Date.now()}-${state.attemptCounter}`;
+    }
+    try {
+      const res = await api.startExport(Number(runId), kind, state.pendingKeys[slot]);
+      if (res.status === 200 && res.data) {
+        state.exports = [res.data, ...state.exports.filter((e) => e.id !== res.data.id)];
+        pollExports();
+        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+        return res.data;
+      }
+      state.error = (res.data && res.data.error && res.data.error.message) || 'Export could not start. Try again.';
+    } catch (err) {
+      state.error = err && err.message ? err.message : 'Export could not start. Try again.';
+    }
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    return null;
+  }
+
+  async function cancelExport(exportId) {
+    try {
+      const res = await api.cancelExport(Number(exportId));
+      if (res.status === 200 && res.data) {
+        state.exports = state.exports.map((e) => (e.id === res.data.id ? res.data : e));
+        pollExports();
+        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      }
+    } catch { /* status refreshes on poll */ }
+  }
+
+  async function ask(runId, prompt) {
+    state.chatPrompt = prompt || '';
+    if (!runId || !state.chatPrompt.trim()) return;
+    state.chatBusy = true;
+    state.error = '';
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    try {
+      const res = await api.chatModel(Number(runId), state.chatPrompt.trim());
+      if (res.status === 200 && res.data) state.chatResult = res.data;
+      else state.error = (res.data && res.data.error && res.data.error.message) || 'Asking failed. Try again.';
+    } catch (err) {
+      state.error = err && err.message ? err.message : 'Asking failed. Try again.';
+    }
+    state.chatBusy = false;
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+  }
+
+  function selectedItem() {
+    return state.items.find((i) => i.run_id === state.selectedRunId) || null;
+  }
+
+  function chatPanelHtml(item) {
+    const S = h.simple();
+    return `<section class="card span-8"><div class="card-head"><div><div class="label">Use this model</div><h2>Ask your model</h2></div><span class="pill">${esc(item.display_name)}</span></div>
+      <div class="field"><label for="library-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
+      <textarea id="library-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.chatPrompt)}</textarea></div>
+      <div style="margin-top:10px">${h.button(state.chatBusy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), `library-ask:${item.run_id}`, state.chatBusy ? 'small' : 'small', state.chatBusy)}</div>
+      ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}
+      ${state.chatResult ? `<div class="label" style="margin-top:14px">Your model's answer</div><div class="response">${esc(state.chatResult.answer || '—')}</div>` : ''}
+    </section>`;
+  }
+
+  function exportCardHtml(item) {
+    const adapterRecord = latestExport(item.run_id, 'adapter');
+    const mergedRecord = latestExport(item.run_id, 'merged');
+    const adapterActive = adapterRecord && ACTIVE.includes(String(adapterRecord.status));
+    const mergedActive = mergedRecord && ACTIVE.includes(String(mergedRecord.status));
+    return `<section class="card span-8"><div class="card-head"><div><div class="label">Export</div><h2>Take this model with you</h2></div></div>
+      <div class="row"><span><strong>Adapter</strong> <span class="meta">small copy · needs the starting model · always available</span></span><span>${h.button('Export adapter', `library-export:adapter:${item.run_id}`, 'small', Boolean(adapterActive || adapterRecord && adapterRecord.status === 'completed'))}</span></div>
+      <div data-export-panel="${esc(item.run_id)}:adapter">${exportStatusHtml(adapterRecord, false)}</div>
+      <div class="row" style="margin-top:14px"><span><strong>Merged model</strong> <span class="meta">standalone copy · needs much more memory and disk</span></span><span>${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
+      <div data-export-panel="${esc(item.run_id)}:merged">${exportStatusHtml(mergedRecord, false)}</div>
+      <p class="meta">GGUF, Ollama, and Local API outputs are not offered: they are not part of the training engine's exports.</p>
+    </section>`;
+  }
+
+  async function renderScreen() {
+    const view = h.$('#view');
+    if (!view) return;
+    const generation = h.bumpGeneration();
+    await ensureItems(true);
+    if (h.isStale(generation)) return;
+    pollExports();
+    const item = selectedItem();
+    const rows = state.items.map((i) => {
+      const usable = Boolean(i.adapter && i.adapter.usable);
+      const sizeGb = i.adapter && i.adapter.size_bytes ? `${(i.adapter.size_bytes / h.GB).toFixed(2)} GB` : 'n/a';
+      const when = i.finished_at ? new Date(i.finished_at).toLocaleString('en-GB') : '';
+      return `<div class="library-row">
+        <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${when ? ' · ' + esc(when) : ''}</div></div>
+        <div>${esc(sizeGb)}</div>
+        <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta">${esc(i.output_dir)}</div>` : ''}</div>
+        ${usable ? h.button(i.run_id === state.selectedRunId ? 'Selected' : 'Open', `library-select:${i.run_id}`, 'small') : '<span></span>'}
+      </div>`;
+    }).join('');
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Saved models', 'Library', 'Use completed model versions locally, ask them questions, or export them to another tool.')}
+      <div class="grid">
+        <section class="card span-12">
+          <div class="card-head"><div><div class="label">Saved versions</div><h2>${state.items.length} saved model${state.items.length === 1 ? '' : 's'}</h2></div><span class="pill">Stored locally</span></div>
+          ${state.items.length ? rows : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here with a real path and size.')}
+        </section>
+        ${item && item.adapter && item.adapter.usable ? chatPanelHtml(item) : ''}
+        ${item && item.adapter && item.adapter.usable ? exportCardHtml(item) : ''}
+      </div>
+    </div>`;
+    h.finishRender(view);
+  }
+
+  window.TS.library = {
+    state, ensureItems, selectedItem, latestExport, exportStatusHtml, exportPanelHtml,
+    startExport, cancelExport, ask, renderScreen, pollExports,
+  };
+})();

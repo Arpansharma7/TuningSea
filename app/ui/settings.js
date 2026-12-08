@@ -10,6 +10,7 @@ window.TS = window.TS || {};
   const api = window.TS.api;
 
   const state = { cache: null };
+  let tokenBusy = false;
 
   function invalidate() { state.cache = null; }
 
@@ -132,9 +133,18 @@ window.TS = window.TS || {};
   }
 
   async function saveToken() {
+    if (tokenBusy) return;
     const input = h.$('#hf-token');
     const statusEl = h.$('#token-status');
     if (!input || !api.available()) return;
+    if (!input.value.trim()) {
+      if (statusEl) statusEl.textContent = 'Paste a token first, then save.';
+      input.focus();
+      return;
+    }
+    const btn = h.$('[data-action="token-save"]');
+    tokenBusy = true;
+    if (btn) btn.disabled = true;
     try {
       await api.saveToken(input.value);
       input.value = '';
@@ -142,6 +152,9 @@ window.TS = window.TS || {};
       h.toast('Hugging Face token saved.');
     } catch {
       if (statusEl) statusEl.textContent = 'Could not save the token on this computer.';
+    } finally {
+      tokenBusy = false;
+      if (btn) btn.disabled = false;
     }
   }
 

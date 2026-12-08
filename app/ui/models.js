@@ -17,7 +17,9 @@ window.TS = window.TS || {};
     quantization: '4bit',
     selectedGoal: 0,
     timer: null,
+    pollGen: 0,
   };
+  let downloadStarting = false;
 
   async function ensureCatalog() {
     if (state.catalog) return state.catalog;
@@ -77,9 +79,12 @@ window.TS = window.TS || {};
 
   function pollDownload() {
     clearTimeout(state.timer);
+    const epoch = ++state.pollGen;
     const tick = async () => {
+      if (epoch !== state.pollGen) return;
       try {
         const res = await api.modelDownloadStatus();
+        if (epoch !== state.pollGen) return;
         state.download = res.data;
         updatePanels();
         if (state.download && ['downloading'].includes(state.download.state)) {
@@ -88,15 +93,22 @@ window.TS = window.TS || {};
         }
         if (state.download && state.download.state === 'ready') {
           state.consent = false;
-          if (window.TS.shell) window.TS.shell.render();
+          const route = window.TS.shell && window.TS.shell.currentRoute();
+          if (route === 'models' || route === 'guided') window.TS.shell.render();
         }
-      } catch { /* backend restarting */ }
+      } catch {
+        if (epoch === state.pollGen && state.download && state.download.state === 'downloading') {
+          state.timer = setTimeout(tick, 1000);
+        }
+      }
     };
     state.timer = setTimeout(tick, 1000);
   }
 
   async function startDownload(repoId) {
-    if (!api.available()) return;
+    if (!api.available() || downloadStarting) return;
+    if (state.download && state.download.state === 'downloading') return;
+    downloadStarting = true;
     try {
       const res = await api.downloadModel(repoId, state.quantization);
       state.download = res.data;
@@ -105,6 +117,8 @@ window.TS = window.TS || {};
       pollDownload();
     } catch (err) {
       h.toast(`Couldn't start the download: ${err && err.message ? err.message : 'unknown error'}`);
+    } finally {
+      downloadStarting = false;
     }
   }
 
@@ -135,7 +149,7 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const fits = rec ? rec.fits : {};
     const rows = catalog.map((m) => `<div class="model-row">
-        <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${m.params_b}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${m.est_4bit_gb} GB at 4-bit</div></div>
+        <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${h.esc(m.params_b)}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${h.esc(m.est_4bit_gb)} GB at 4-bit</div></div>
         <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">template ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
         <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
         ${h.button('Download', `model-download:${m.id}`, 'small')}
@@ -146,7 +160,7 @@ window.TS = window.TS || {};
     const recommended = recModel ? `<section class="card">
         <div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2>
         <p>Best estimated fit for this computer from the approved catalog${rec.estimated ? ' (estimate — unverified until a real run confirms it)' : ''}.</p>
-        <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${recModel.est_4bit_gb} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
+        <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${h.esc(recModel.est_4bit_gb)} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
         <p class="muted">TuningSea will use a memory-saving training method ${h.info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
         ${h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
       </section>` : '';

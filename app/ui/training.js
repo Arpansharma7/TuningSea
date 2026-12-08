@@ -13,6 +13,8 @@ window.TS = window.TS || {};
     job: null,
     jobs: [],
     timer: null,
+    pollGen: 0,
+    starting: false,
     batteryNote: '',
   };
 
@@ -95,13 +97,17 @@ window.TS = window.TS || {};
 
   function poll() {
     clearTimeout(state.timer);
+    const epoch = ++state.pollGen;
     const tick = async () => {
+      if (epoch !== state.pollGen) return;
       try {
         const res = await api.trainingJobs();
+        if (epoch !== state.pollGen) return;
         const jobs = (res.data && res.data.jobs) || [];
         state.jobs = jobs;
         if (jobs.length) {
           const fresh = await api.trainingJob(jobs[0].id);
+          if (epoch !== state.pollGen) return;
           if (fresh.status === 200 && fresh.data) state.job = fresh.data;
         }
         const panel = h.$('#train-panel');
@@ -115,13 +121,19 @@ window.TS = window.TS || {};
         if (state.job && RUNNING.includes(state.job.status)) {
           state.timer = setTimeout(tick, 2000);
         }
-      } catch { /* backend restarting: stop polling */ }
+      } catch {
+        // Backend restarting: keep polling a running job instead of dying.
+        if (epoch === state.pollGen && state.job && RUNNING.includes(state.job.status)) {
+          state.timer = setTimeout(tick, 2000);
+        }
+      }
     };
     state.timer = setTimeout(tick, 1500);
   }
 
   async function startFlow() {
-    if (!api.available()) return;
+    if (!api.available() || state.starting) return;
+    state.starting = true;
     const S = h.simple();
     const errEl = h.$('#train-error');
     try {
@@ -149,6 +161,8 @@ window.TS = window.TS || {};
       poll();
     } catch (err) {
       if (errEl) errEl.innerHTML = `<p><strong>${h.esc(S.errorsTitle || '')}</strong> ${h.esc(err && err.message ? err.message : '')}</p>`;
+    } finally {
+      state.starting = false;
     }
   }
 

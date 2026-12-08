@@ -13,7 +13,9 @@ window.TS = window.TS || {};
     runtime: null,      // last GET /v1/system/runtime payload
     consent: null,      // { total } while asking before downloading
     timer: null,
+    pollGen: 0,
   };
+  let installStarting = false;
 
   function runtimeSize(bytes) {
     return bytes ? `${(bytes / h.GB).toFixed(2)} GB` : 'an unknown amount';
@@ -66,9 +68,12 @@ window.TS = window.TS || {};
 
   function poll() {
     clearTimeout(state.timer);
+    const epoch = ++state.pollGen;
     const tick = async () => {
+      if (epoch !== state.pollGen) return;
       try {
         const res = await api.runtime();
+        if (epoch !== state.pollGen) return;
         state.runtime = res.data;
         updatePanel();
         if (state.runtime && ['downloading', 'installing'].includes(state.runtime.state)) {
@@ -78,15 +83,22 @@ window.TS = window.TS || {};
         if (state.runtime && state.runtime.state === 'ready') {
           if (window.TS.machine) window.TS.machine.invalidateHardware();
           h.toast('4-bit support installed.');
-          if (window.TS.shell) window.TS.shell.render();
+          const route = window.TS.shell && window.TS.shell.currentRoute();
+          if (route === 'guided' || route === 'projects') window.TS.shell.render();
         }
-      } catch { /* backend restarting: stop polling */ }
+      } catch {
+        if (epoch === state.pollGen && state.runtime && ['downloading', 'installing'].includes(state.runtime.state)) {
+          state.timer = setTimeout(tick, 1000);
+        }
+      }
     };
     state.timer = setTimeout(tick, 1000);
   }
 
   async function install() {
-    if (!api.available()) return;
+    if (!api.available() || installStarting) return;
+    if (state.runtime && ['downloading', 'installing'].includes(state.runtime.state)) return;
+    installStarting = true;
     state.consent = null;
     try {
       const res = await api.installRuntime(['bitsandbytes']);
@@ -95,6 +107,8 @@ window.TS = window.TS || {};
       poll();
     } catch (err) {
       h.toast(`Couldn't start the install: ${err && err.message ? err.message : 'unknown error'}`);
+    } finally {
+      installStarting = false;
     }
   }
 

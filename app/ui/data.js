@@ -50,14 +50,20 @@ window.TS = window.TS || {};
       <div style="margin-top:10px"><div class="meta">${h.esc(S.goodExamples || '')}</div><div style="margin-top:8px">${h.button(S.templateButton || 'Download a starter template', 'data-template', 'ghost small')}</div></div>`;
   }
 
+  let importing = false;
+
   async function runImport(path) {
-    if (!api.available() || !path) return;
+    if (!api.available() || !path || importing) return;
+    importing = true;
+    const btn = h.$('[data-action="data-import"]');
+    if (btn) btn.disabled = true;
     state.error = null;
     try {
       const res = await api.importDataset(path);
       if (api.ok(res)) { state.result = res.data; }
       else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
     } catch { state.error = { code: 'invalid_file' }; }
+    finally { importing = false; }
     if (window.TS.shell) window.TS.shell.render();
   }
 
@@ -112,11 +118,11 @@ window.TS = window.TS || {};
     const preview = r && r.preview && r.preview.length
       ? `<div class="label">Preview</div>${r.preview.map((p) => `<div class="project-row"><div><div class="item-title">${h.esc(p.question)}</div></div><div class="muted">${h.esc(p.answer)}</div><span></span><span></span></div>`).join('')}`
       : h.emptyState('No preview yet', 'Import a file and the cleaned examples appear here.');
-    const summary = r ? `<div class="card-head"><div><div class="label">Imported</div><h2>${h.esc(r.file_name)}</h2></div><span class="pill">${r.usable} ready</span></div>
-      <div class="metric"><div class="row"><span>Examples found</span><span>${r.total_examples}</span></div></div>
-      <div class="metric"><div class="row"><span>Problems</span><span>${r.problems} (empty ${r.empty_skipped} · duplicates removed ${r.duplicates_removed} · conflicting ${r.conflicting})</span></div></div>
+    const summary = r ? `<div class="card-head"><div><div class="label">Imported</div><h2>${h.esc(r.file_name)}</h2></div><span class="pill">${h.esc(r.usable)} ready</span></div>
+      <div class="metric"><div class="row"><span>Examples found</span><span>${h.esc(r.total_examples)}</span></div></div>
+      <div class="metric"><div class="row"><span>Problems</span><span>${h.esc(r.problems)} (empty ${h.esc(r.empty_skipped)} · duplicates removed ${h.esc(r.duplicates_removed)} · conflicting ${h.esc(r.conflicting)})</span></div></div>
       <div class="metric"><div class="row"><span>Columns</span><span>${h.esc(r.columns.question)} → ${h.esc(r.columns.answer)}</span></div></div>
-      <div class="metric"><div class="row"><span>Splits</span><span>train ${r.splits.train} · validation ${r.splits.validation} · held-out ${r.splits.held_out}</span></div></div>
+      <div class="metric"><div class="row"><span>Splits</span><span>train ${h.esc(r.splits.train)} · validation ${h.esc(r.splits.validation)} · held-out ${h.esc(r.splits.held_out)}</span></div></div>
       <div class="meta">Split rule: ${h.esc(r.split_rule)}</div>
       ${r.small_data ? '<div class="meta"><strong>Too few examples; results may be poor.</strong></div>' : ''}
       <div class="meta">Duplicate questions with different answers: the first answer wins; later ones are skipped and counted above.${r.conflict_example ? ` Example — kept: “${h.esc(r.conflict_example.kept_answer)}”; skipped: “${h.esc(r.conflict_example.skipped_answer)}” (question: ${h.esc(r.conflict_example.question)}).` : ''}</div>
@@ -134,9 +140,9 @@ window.TS = window.TS || {};
         </section>
         <section class="card">
           <div class="label">Data quality</div>
-          ${r ? `<div class="big">${r.usable} ready</div><p class="muted">From your last import in this session.</p>
+          ${r ? `<div class="big">${h.esc(r.usable)} ready</div><p class="muted">From your last import in this session.</p>
           <div class="metric"><div class="row"><span>Usable examples</span><span>${usablePct}%</span></div>${h.meter(usablePct, false, `Usable examples: ${usablePct}%`)}</div>
-          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${r.problems}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it. Nothing is estimated here.</p>`}
+          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it. Nothing is estimated here.</p>`}
         </section>
         <section class="card span-12">${preview}</section>
       </div>

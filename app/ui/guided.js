@@ -59,8 +59,17 @@ window.TS = window.TS || {};
 
   async function setMode(next) {
     const target = next === 'advanced' ? 'advanced' : 'simple';
+    const previous = state.mode;
     state.mode = target;
-    try { await api.setMode(target); } catch { /* keep the mode for this session */ }
+    try {
+      const res = await api.setMode(target);
+      if (res && typeof res.status === 'number' && res.status !== 200) {
+        throw new Error((res.data && res.data.error && res.data.error.message) || 'Could not save the mode.');
+      }
+    } catch (err) {
+      state.mode = previous;
+      h.toast(`Could not save the mode: ${err && err.message ? err.message : 'unknown error'}`);
+    }
     if (window.TS.shell) window.TS.shell.render();
   }
 

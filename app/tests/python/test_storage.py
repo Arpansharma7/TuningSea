@@ -57,6 +57,47 @@ def test_initialize_is_idempotent_and_tracks_app_version(tmp_path):
         conn.close()
 
 
+def test_upgrade_from_v3_preserves_rows(tmp_path):
+    # Build a v3 database by hand, then let initialize() apply migration 4.
+    path = tmp_path / "ts_backend.db"
+    conn = sqlite3.connect(path)
+    try:
+        for version in (1, 2, 3):
+            conn.executescript(db.MIGRATIONS[version])
+            conn.execute(f"PRAGMA user_version = {version}")
+        conn.execute(
+            "INSERT INTO settings(key, value, updated_at) VALUES ('mode', 'advanced', '2026-01-01T00:00:00+00:00')"
+        )
+        cursor = conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, preset_json, output_dir, log_path) "
+            "VALUES ('completed', 'Qwen/Qwen2.5-0.5B-Instruct', 'tiny', 'low', '4bit', '{}', '/tmp/out', '/tmp/log')"
+        )
+        run_id = int(cursor.lastrowid)
+        conn.execute(
+            "INSERT INTO evaluation_scores(run_id, split, metrics_json, created_at) "
+            "VALUES (?, 'validation', '{}', '2026-01-01T00:00:00+00:00')",
+            (run_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    db.initialize(app_version="0.1.0", data_dir=tmp_path)
+
+    conn = sqlite3.connect(path)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 4
+        assert conn.execute("SELECT value FROM settings WHERE key = 'mode'").fetchone()[0] == "advanced"
+        repo = conn.execute("SELECT repo_id FROM runs WHERE id = ?", (run_id,)).fetchone()[0]
+        assert repo == "Qwen/Qwen2.5-0.5B-Instruct"
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"artifacts", "exports", "active_slot"} <= tables
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(evaluation_scores)")}
+        assert {"status", "split_fingerprint", "adapter_fingerprint"} <= columns
+    finally:
+        conn.close()
+
+
 def test_data_dir_supports_spaces_and_non_ascii(tmp_path, monkeypatch):
     target = tmp_path / "tuning sea data" / "данные §1"
     monkeypatch.setenv("TS_DATA_DIR", str(target))

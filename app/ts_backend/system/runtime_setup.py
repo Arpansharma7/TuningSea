@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -31,6 +30,7 @@ from typing import Any
 from ..observability.logging import get_logger
 from ..storage.db import resolve_data_dir
 from .hardware import check_internet
+from .subprocess_env import runner_env
 
 logger = get_logger("runtime")
 
@@ -616,15 +616,11 @@ def run_spike_training() -> dict[str, Any]:
     LlamaForCausalLM(config).save_pretrained(stage / "tiny-model")
 
     yaml_path = _spike_yaml(stage, cuda)
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
-    env["PYTHONUTF8"] = "1"
     paths = [str(site_packages_dir())]
     bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
     if (bundle_runtime / "llamafactory").is_dir():
         paths.append(str(bundle_runtime))
-    if os.environ.get("PYTHONPATH"):
-        paths.append(os.environ["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(paths)
+    env = runner_env(paths)
 
     # The embeddable interpreter ignores PYTHONPATH when a _pth file is present,
     # so the child bootstraps its own sys.path (runtime site-packages first).

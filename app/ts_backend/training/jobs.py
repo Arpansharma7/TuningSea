@@ -14,26 +14,86 @@ from __future__ import annotations
 
 import json
 import math
-import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+import psutil
+
+from ..artifacts import adapter_files, directory_digest
+from ..datasets.import_data import dataset_fingerprints
 from ..models import download as model_download
 from ..models.catalog import get_model
 from ..observability.logging import get_logger
 from ..storage.db import connect, resolve_data_dir
-from ..system.hardware import collect_gpu, collect_ram
+from ..system.hardware import collect_gpu, collect_hardware, collect_ram
 from ..system.settings import get_settings
-from .presets import effective_preset
+from ..system.subprocess_env import runner_env
+from .presets import LOWER_TIER, TIERS, effective_preset, lower_preset, validate_stored_preset
 
 logger = get_logger("training")
 
-RUN_TERMINAL = ("completed", "failed", "stopped", "interrupted")
+
+class RunStatus(StrEnum):
+    STARTING = "starting"
+    RUNNING = "running"
+    STOPPING = "stopping"
+    PAUSED = "paused"
+    STOPPED = "stopped"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    INTERRUPTED = "interrupted"
+
+
+# Deterministic run lifecycle. Rows are created in STARTING; the only legal
+# moves are the ones listed here. STOPPING records that a stop/pause intent
+# (pause_requested) is already locked in — a second request cannot flip it.
+# Paused/stopped/interrupted/failed rows are never mutated back to life in
+# place — resume creates a new row linked via resume_of, which keeps history
+# append-only and auditable.
+RUN_TRANSITIONS: dict[RunStatus, set[RunStatus]] = {
+    RunStatus.STARTING: {
+        RunStatus.RUNNING,
+        RunStatus.STOPPING,
+        RunStatus.FAILED,
+        RunStatus.INTERRUPTED,
+    },
+    RunStatus.RUNNING: {
+        RunStatus.STOPPING,
+        RunStatus.COMPLETED,
+        RunStatus.FAILED,
+        RunStatus.INTERRUPTED,
+    },
+    RunStatus.STOPPING: {
+        # RUNNING is only reachable when a stop was requested in the tiny
+        # window before the subprocess launched; the stop file then ends it.
+        RunStatus.RUNNING,
+        RunStatus.PAUSED,
+        RunStatus.STOPPED,
+        RunStatus.FAILED,
+        RunStatus.INTERRUPTED,
+    },
+    RunStatus.PAUSED: set(),
+    RunStatus.STOPPED: set(),
+    RunStatus.COMPLETED: set(),
+    RunStatus.FAILED: set(),
+    RunStatus.INTERRUPTED: set(),
+}
+RUN_ACTIVE = (RunStatus.STARTING, RunStatus.RUNNING, RunStatus.STOPPING)
+RUN_RESUMABLE = (RunStatus.PAUSED, RunStatus.STOPPED, RunStatus.INTERRUPTED, RunStatus.FAILED)
+RUN_TERMINAL = (
+    RunStatus.COMPLETED,
+    RunStatus.FAILED,
+    RunStatus.STOPPED,
+    RunStatus.INTERRUPTED,
+    RunStatus.PAUSED,
+)
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
 _current_proc: subprocess.Popen | None = None
@@ -65,14 +125,33 @@ class StopFileCallback(_TrainerCallback):  # type: ignore[valid-type,misc]
     def __init__(self, stop_file: str | Path) -> None:
         self.stop_file = Path(stop_file)
 
-    def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
+    def _stop_if_requested(self, control: Any) -> Any:
         if self.stop_file.exists():
+            # DESIGN §0.4c (verified on Windows): save a checkpoint at the
+            # current step AND end training, so pause/stop keeps progress
+            # since the last save_steps boundary and stays resume-able.
+            control.should_save = True
             control.should_training_stop = True
+            control.should_epoch_stop = True
         return control
+
+    def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
+        return self._stop_if_requested(control)
+
+    def on_substep_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
+        return self._stop_if_requested(control)
 
 
 def runs_dir() -> Path:
-    return resolve_data_dir() / "runs"
+    """Where NEW run outputs/checkpoints live (ratified storage-root decision).
+
+    New runs are user artifacts, so they sit under the settings
+    `data_directory` next to datasets/exports. DB, models and the downloaded
+    runtime stay under `resolve_data_dir()`. Rows created earlier keep the
+    absolute output_dir/log_path already stored for them - paths are never
+    rewritten, so old runs keep resolving to where their files actually are.
+    """
+    return Path(get_settings()["data_directory"]) / "runs"
 
 
 def _now() -> str:
@@ -98,6 +177,138 @@ def _update(job_id: int, **fields: Any) -> None:
         conn.close()
 
 
+def _transition_run(job_id: int, target: str, expected: tuple[str | RunStatus, ...], **fields: Any) -> bool:
+    """Move a run to `target` only from an expected status (compare-and-swap).
+
+    Returns False without writing when the row has already moved on (for
+    example reconciled at startup while a watcher still holds the old row),
+    so a late watcher can never resurrect or overwrite a terminal state.
+    """
+    target_status = RunStatus(target)
+    expected_statuses = tuple(
+        current for current in (RunStatus(s) for s in expected) if target_status in RUN_TRANSITIONS[current]
+    )
+    if not expected_statuses:
+        raise JobError(
+            "invalid_transition",
+            f"Training cannot move to {target_status.value} from the requested state.",
+        )
+    assignments = ", ".join(f"{k} = ?" for k in fields)
+    set_clause = "status = ?" + (f", {assignments}" if assignments else "")
+    placeholders = ", ".join("?" for _ in expected_statuses)
+    conn = connect()
+    try:
+        cursor = conn.execute(
+            f"UPDATE runs SET {set_clause} WHERE id = ? AND status IN ({placeholders})",
+            [target_status.value, *fields.values(), job_id, *[s.value for s in expected_statuses]],
+        )
+        conn.commit()
+        moved = int(cursor.rowcount or 0) == 1
+    finally:
+        conn.close()
+    if moved:
+        logger.info(
+            "run transition",
+            extra={
+                "extra": {
+                    "job_id": job_id,
+                    "to": target_status.value,
+                    "from": [s.value for s in expected_statuses],
+                }
+            },
+        )
+    return moved
+
+
+def _update_if_status(job_id: int, expected: tuple[str | RunStatus, ...], **fields: Any) -> bool:
+    """Conditional field update guarded by the current status (no transition)."""
+    if not fields:
+        return False
+    expected_statuses = tuple(RunStatus(s) for s in expected)
+    assignments = ", ".join(f"{k} = ?" for k in fields)
+    placeholders = ", ".join("?" for _ in expected_statuses)
+    conn = connect()
+    try:
+        cursor = conn.execute(
+            f"UPDATE runs SET {assignments} WHERE id = ? AND status IN ({placeholders})",
+            [*fields.values(), job_id, *[s.value for s in expected_statuses]],
+        )
+        conn.commit()
+        return int(cursor.rowcount or 0) == 1
+    finally:
+        conn.close()
+
+
+def _insert_starting_run(
+    *,
+    repo_id: str,
+    dataset_stem: str,
+    tier: str,
+    quantization_label: str,
+    preset: dict[str, Any],
+    dataset_fingerprint: str | None = None,
+    resume_of: int | None = None,
+    source_job_id: int | None = None,
+) -> int:
+    """Insert a STARTING row atomically with its paths already filled in.
+
+    One BEGIN IMMEDIATE transaction re-checks the source status (resume)
+    and the single-active-job invariant, then inserts and patches
+    output/log paths before COMMIT — no placeholder row is ever visible
+    and two concurrent starts cannot both win.
+    """
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if source_job_id is not None:
+            source = conn.execute("SELECT status FROM runs WHERE id = ?", (source_job_id,)).fetchone()
+            if source is None:
+                raise JobError("job_not_found", "We couldn't find that training run.")
+            if RunStatus(source[0]) not in RUN_RESUMABLE:
+                raise JobError(
+                    "invalid_transition",
+                    "Only a paused, stopped, interrupted, or failed run can continue.",
+                )
+        placeholders = ", ".join("?" for _ in RUN_ACTIVE)
+        active = conn.execute(
+            f"SELECT COUNT(*) FROM runs WHERE status IN ({placeholders})",
+            [s.value for s in RUN_ACTIVE],
+        ).fetchone()[0]
+        if active:
+            raise JobError(
+                "job_running",
+                "Another training is already running. Wait for it to finish (or stop it) before starting a new one.",
+            )
+        cursor = conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, "
+            "preset_json, output_dir, log_path, started_at, resume_of, dataset_fingerprint) "
+            "VALUES ('starting', ?, ?, ?, ?, ?, '', '', ?, ?, ?)",
+            (
+                repo_id,
+                dataset_stem,
+                tier,
+                quantization_label,
+                json.dumps(preset),
+                _now(),
+                resume_of,
+                dataset_fingerprint,
+            ),
+        )
+        job_id = int(cursor.lastrowid)
+        conn.execute(
+            "UPDATE runs SET output_dir = ?, log_path = ? WHERE id = ?",
+            (str(runs_dir() / str(job_id) / "output"), str(runs_dir() / str(job_id) / "train.log"), job_id),
+        )
+        conn.commit()
+        return job_id
+    except BaseException:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def get_job(job_id: int) -> dict[str, Any] | None:
     conn = connect()
     try:
@@ -116,21 +327,168 @@ def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
     return [_row_to_job(r) for r in rows]
 
 
+def _terminate_orphan(job_id: int, pid: Any) -> None:
+    """Terminate a still-running job subprocess left by a dead backend.
+
+    Identity is verified from the command line (runner script + this job's
+    directory) before any signal, so a recycled PID is never killed.
+    """
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return
+    try:
+        proc = psutil.Process(pid)
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return
+        command = " ".join(proc.cmdline()).replace("\\", "/")
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+        return
+    if "runner.py" not in command or f"runs/{job_id}" not in command:
+        logger.warning(
+            "orphan pid identity mismatch; not terminating",
+            extra={"extra": {"job_id": job_id, "pid": pid}},
+        )
+        return
+    try:
+        children = proc.children(recursive=True)
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        children = []
+    for child in reversed(children):
+        try:
+            child.terminate()
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    try:
+        proc.terminate()
+        _, alive = psutil.wait_procs(children + [proc], timeout=3)
+        for child in alive:
+            try:
+                child.kill()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        pass
+
+
 def reconcile() -> int:
-    """Startup: jobs left running by a previous process become interrupted."""
+    """Startup: jobs left active by a previous process become interrupted.
+
+    Each row moves through the same CAS transition as live updates, so a
+    row that already reached a terminal state is never overwritten.
+    """
     conn = connect()
     try:
-        cursor = conn.execute(
-            "UPDATE runs SET status = 'interrupted', error_code = 'interrupted', "
-            "error_plain = 'Training stopped unexpectedly (the app closed). "
-            "Your saved progress is safe — you can continue where it left off.', "
-            "finished_at = ? WHERE status IN ('running', 'starting')",
-            (_now(),),
-        )
-        conn.commit()
-        return int(cursor.rowcount or 0)
+        placeholders = ", ".join("?" for _ in RUN_ACTIVE)
+        rows = conn.execute(
+            f"SELECT id, pid FROM runs WHERE status IN ({placeholders}) ORDER BY id",
+            [s.value for s in RUN_ACTIVE],
+        ).fetchall()
     finally:
         conn.close()
+    moved = 0
+    for row in rows:
+        _terminate_orphan(int(row[0]), row[1])
+        if _transition_run(
+            int(row[0]),
+            RunStatus.INTERRUPTED,
+            RUN_ACTIVE,
+            error_code="interrupted",
+            error_plain=(
+                "Training stopped unexpectedly (the app closed). "
+                "Your saved progress is safe — you can continue where it left off."
+            ),
+            finished_at=_now(),
+        ):
+            moved += 1
+    return moved
+
+
+def _terminate_proc_tree(proc: Any, timeout: float = 3.0) -> bool:
+    """Terminate a tracked child process tree; True if a signal was delivered.
+
+    The handle is ours (we spawned it and poll() confirms it is alive), so
+    unlike _terminate_orphan no command-line identity check is needed.
+    Children are terminated bottom-up, then the root, with a bounded wait
+    before killing survivors. Falls back to the Popen handle API when the
+    pid cannot be resolved through psutil.
+    """
+    signalled = False
+    pid = getattr(proc, "pid", None)
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+        try:
+            root = psutil.Process(pid)
+            if root.status() != psutil.STATUS_ZOMBIE:
+                try:
+                    children = root.children(recursive=True)
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    children = []
+                for child in reversed(children):
+                    try:
+                        child.terminate()
+                        signalled = True
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                        pass
+                try:
+                    root.terminate()
+                    signalled = True
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    pass
+                try:
+                    _, alive = psutil.wait_procs(children + [root], timeout=timeout)
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    alive = []
+                for child in alive:
+                    try:
+                        child.kill()
+                        signalled = True
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                        pass
+                return signalled
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            pass  # pid already gone or unreadable; use the Popen handle below
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            signalled = True
+            try:
+                proc.wait(timeout=timeout)
+            except (subprocess.TimeoutExpired, TimeoutError):
+                try:
+                    proc.kill()
+                    signalled = True
+                    proc.wait(timeout=timeout)
+                except Exception:  # noqa: BLE001 - best effort during shutdown
+                    pass
+    except Exception:  # noqa: BLE001 - shutdown must never raise from cleanup
+        pass
+    return signalled
+
+
+def terminate_current_for_shutdown(timeout: float = 3.0) -> bool:
+    """Kill the tracked training subprocess before the backend exits.
+
+    Guarded and idempotent: with no tracked (or already-exited) process it
+    is a no-op returning False, and the handle is cleared up front so a
+    second call cannot signal twice. The run row is left for the watcher /
+    next-boot reconcile to settle honestly (interrupted if we exit first).
+    """
+    global _current_proc
+    with _lock:
+        proc = _current_proc
+        _current_proc = None
+    if proc is None:
+        return False
+    try:
+        if proc.poll() is not None:
+            return False
+    except Exception:  # noqa: BLE001 - fall through to best-effort terminate
+        pass
+    terminated = _terminate_proc_tree(proc, timeout=timeout)
+    if terminated:
+        logger.info(
+            "training subprocess terminated for shutdown",
+            extra={"extra": {"pid": getattr(proc, "pid", None)}},
+        )
+    return terminated
 
 
 def _free_disk_bytes() -> int:
@@ -212,8 +570,10 @@ def preflight(repo_id: str, dataset_stem: str, model: dict[str, Any], preset: di
 
     conn = connect()
     try:
+        placeholders = ", ".join("?" for _ in RUN_ACTIVE)
         running = conn.execute(
-            "SELECT COUNT(*) FROM runs WHERE status IN ('running', 'starting')"
+            f"SELECT COUNT(*) FROM runs WHERE status IN ({placeholders})",
+            [s.value for s in RUN_ACTIVE],
         ).fetchone()[0]
     finally:
         conn.close()
@@ -278,11 +638,24 @@ def build_train_args(
         "save_strategy": "steps",
         "save_steps": preset["save_steps"],
         "output_dir": job["output_dir"],
-        "overwrite_output_dir": True,
+        "overwrite_output_dir": resume_from is None,
         "report_to": [],
         "logging_first_step": True,
         "optim": "adamw_torch",
     }
+    # Tier memory/precision policy from the preset (presets.py): medium/low
+    # checkpoint activations, CUDA tiers run fp16 mixed precision (the
+    # verified spike recipe). Missing keys default to the pre-preset
+    # behaviour (no checkpointing, full precision) for direct callers;
+    # stored presets are revalidated fail-closed before resume reaches here.
+    args["gradient_checkpointing"] = bool(preset.get("gradient_checkpointing", False))
+    precision = preset.get("precision", "none")
+    if precision == "fp16":
+        args["fp16"], args["bf16"] = True, False
+    elif precision == "bf16":
+        args["fp16"], args["bf16"] = False, True
+    else:
+        args["fp16"], args["bf16"] = False, False
     if preset.get("quantization_bit"):
         args["quantization_bit"] = preset["quantization_bit"]
     if resume_from:
@@ -291,10 +664,52 @@ def build_train_args(
 
 
 def _latest_checkpoint(output_dir: Path) -> Path | None:
+    """Highest numeric checkpoint with trainer state (never a partial dir)."""
     if not output_dir.exists():
         return None
-    checkpoints = sorted(output_dir.glob("checkpoint-*"), key=lambda p: p.name)
-    return checkpoints[-1] if checkpoints else None
+    candidates: list[tuple[int, Path]] = []
+    for path in output_dir.glob("checkpoint-*"):
+        match = re.fullmatch(r"checkpoint-(\d+)", path.name)
+        if match and path.is_dir() and (path / "trainer_state.json").exists():
+            candidates.append((int(match.group(1)), path))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[0])[1]
+
+
+def _adapter_complete(output_dir: Path) -> bool:
+    return (output_dir / "adapter_config.json").exists() and (output_dir / "adapter_model.safetensors").exists()
+
+
+def _adapter_fingerprint(output_dir: Path) -> str:
+    _, digest = directory_digest(output_dir, adapter_files(output_dir))
+    return digest
+
+
+def _watcher_decision(
+    *,
+    exit_code: int,
+    status: str | None,
+    pause_requested: bool,
+    stop_file_exists: bool,
+    adapter_complete: bool,
+) -> tuple[RunStatus, str | None]:
+    """Final state for an exited job process, by strict precedence.
+
+    Failure (non-zero exit) outranks a stop request - a crash/OOM while
+    stopping is a failure, not a clean pause. An explicit stop intent
+    (STOPPING row or stop file) outranks completion. Completion is only
+    claimed with verified adapter files present; a clean exit without them
+    is an incomplete-output failure. Second element is the error code for
+    the incomplete case (None when the caller derives it from the log).
+    """
+    if exit_code != 0:
+        return RunStatus.FAILED, None
+    if status == RunStatus.STOPPING.value or stop_file_exists:
+        return (RunStatus.PAUSED if pause_requested else RunStatus.STOPPED), None
+    if adapter_complete:
+        return RunStatus.COMPLETED, None
+    return RunStatus.FAILED, "incomplete_output"
 
 
 def _total_steps(job: dict[str, Any]) -> int:
@@ -321,7 +736,14 @@ def job_progress(job: dict[str, Any]) -> dict[str, Any]:
             if isinstance(entry, dict) and "loss" in entry:
                 losses.append(entry)
     total_steps = _total_steps(job)
-    current = int(losses[-1].get("step", 0)) if losses else 0
+    # LlamaFactory trainer_log.jsonl uses current_steps/total_steps keys
+    # (HF Trainer's own log history uses step); accept both.
+    current = 0
+    if losses:
+        last = losses[-1]
+        current = int(last.get("step", last.get("current_steps", 0)) or 0)
+    if total_steps == 0 and losses:
+        total_steps = int(losses[-1].get("total_steps", 0) or 0)
     eta_minutes: float | None = None
     if total_steps and current and job.get("started_at"):
         try:
@@ -338,6 +760,13 @@ def detailed_job(job_id: int) -> dict[str, Any] | None:
     if job is None:
         return None
     job.update(job_progress(job))
+    if (
+        job.get("status") == RunStatus.FAILED.value
+        and job.get("error_code") == "out_of_memory"
+        and job.get("tier") != "unsupported"
+    ):
+        lower_tier = LOWER_TIER.get(str(job.get("tier")), "unsupported")
+        job["lower_preset_offer"] = {"tier": lower_tier, "preset": lower_preset(str(job.get("tier")))}
     log_file = Path(job["log_path"])
     if log_file.exists():
         tail = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
@@ -381,21 +810,41 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
     if (bundle_runtime / "llamafactory").is_dir():
         paths.append(str(bundle_runtime))
     paths.append(str(Path(__file__).resolve().parents[2]))
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONPATH"] = os.pathsep.join(paths)
-    env["TS_RUNNER_PATHS"] = json.dumps(paths)
+    env = runner_env(paths)
 
     log_handle = open(job["log_path"], "ab")
-    proc = subprocess.Popen(
-        [sys.executable, "-X", "utf8", str(runner), str(job_dir / "job.json")],
-        stdout=log_handle,
-        stderr=subprocess.STDOUT,
-        cwd=str(job_dir),
-        env=env,
-    )
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-X", "utf8", str(runner), str(job_dir / "job.json")],
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            cwd=str(job_dir),
+            env=env,
+        )
+    except OSError as exc:
+        log_handle.close()
+        _transition_run(
+            job["id"],
+            RunStatus.FAILED,
+            (RunStatus.STARTING,),
+            finished_at=_now(),
+            exit_code=None,
+            error_code="spawn_failed",
+            error_plain="Training could not start on this computer. Your examples are safe — try again.",
+        )
+        raise JobError("spawn_failed", "Training could not start on this computer. Try again.") from exc
     _current_proc = proc
-    _update(job["id"], status="running", started_at=_now())
+    if not _transition_run(
+        job["id"], RunStatus.RUNNING, (RunStatus.STARTING, RunStatus.STOPPING), started_at=_now(), pid=proc.pid
+    ):
+        # The row moved on (for example startup reconciliation). Never leave
+        # an untracked training process behind.
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        log_handle.close()
+        raise JobError("invalid_transition", "That training changed before it could start. Check Runs and try again.")
 
     def watch() -> None:
         global _current_proc
@@ -405,36 +854,101 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
         if fresh is None:
             return
         finished = _now()
-        if stop_file.exists():
-            status = "paused" if fresh.get("pause_requested") else "stopped"
-            _update(job["id"], status=status, finished_at=finished, exit_code=code)
-            return
-        if code == 0:
-            _update(
+        expected = (RunStatus.STARTING, RunStatus.RUNNING, RunStatus.STOPPING)
+        # Precedence lives in _watcher_decision: failure > stopping >
+        # verified completion (adapter files required).
+        target, decision_error = _watcher_decision(
+            exit_code=code,
+            status=fresh.get("status"),
+            pause_requested=bool(fresh.get("pause_requested")),
+            stop_file_exists=stop_file.exists(),
+            adapter_complete=(_adapter_complete(Path(fresh["output_dir"])) if fresh.get("output_dir") else False),
+        )
+        if target is RunStatus.FAILED and decision_error is None:
+            log_text = ""
+            log_path = Path(fresh["log_path"]) if fresh.get("log_path") else None
+            if log_path is not None and log_path.exists():
+                log_text = log_path.read_text(encoding="utf-8", errors="replace")[-20000:]
+            code_name, plain, _ = classify_failure(log_text)
+            moved = _transition_run(
                 job["id"],
-                status="completed",
+                RunStatus.FAILED,
+                expected,
+                finished_at=finished,
+                exit_code=code,
+                error_code=code_name,
+                error_plain=plain,
+            )
+        elif target is RunStatus.COMPLETED:
+            try:
+                adapter_fp = _adapter_fingerprint(Path(fresh["output_dir"]))
+            except OSError:
+                adapter_fp = ""
+            moved = _transition_run(
+                job["id"],
+                RunStatus.COMPLETED,
+                expected,
                 finished_at=finished,
                 exit_code=code,
                 error_code=None,
                 error_plain=None,
+                adapter_fingerprint=adapter_fp or None,
             )
-            return
-        log_text = ""
-        log_path = Path(fresh["log_path"])
-        if log_path.exists():
-            log_text = log_path.read_text(encoding="utf-8", errors="replace")[-20000:]
-        code_name, plain, _ = classify_failure(log_text)
-        _update(
-            job["id"],
-            status="failed",
-            finished_at=finished,
-            exit_code=code,
-            error_code=code_name,
-            error_plain=plain,
-        )
+        elif target is RunStatus.FAILED:
+            moved = _transition_run(
+                job["id"],
+                RunStatus.FAILED,
+                expected,
+                finished_at=finished,
+                exit_code=code,
+                error_code="incomplete_output",
+                error_plain=(
+                    "Training ended without a usable saved model. "
+                    "Your examples are safe — continue training or start again."
+                ),
+            )
+        else:
+            moved = _transition_run(job["id"], target, expected, finished_at=finished, exit_code=code)
+        if not moved:
+            logger.warning(
+                "run transition skipped (row already moved)",
+                extra={"extra": {"job_id": job["id"], "exit_code": code}},
+            )
 
     _worker = threading.Thread(target=watch, name="training-watch", daemon=True)
     _worker.start()
+
+
+# Best-to-worst rank (must match TIERS order and machine_sense TIER_ORDER).
+_TIER_RANK = {tier: rank for rank, tier in enumerate(TIERS)}
+
+
+def _cap_tier(requested: str, measured: str) -> str:
+    """Effective tier: a client may pick below its measured tier, never above."""
+    return TIERS[max(_TIER_RANK[requested], _TIER_RANK[measured])]
+
+
+def _measured_tier() -> str:
+    """Measure this computer's tier server-side (Machine Sense via hardware).
+
+    Fails closed: if the measurement cannot be produced or names an unknown
+    tier, training does not start on the client's word alone.
+    """
+    try:
+        payload = collect_hardware()
+    except Exception as exc:  # noqa: BLE001 - reported as a plain blocker below
+        raise JobError(
+            "hardware_unknown",
+            "We couldn't measure this computer right now. Open the computer check, then try training again.",
+        ) from exc
+    machine_sense = payload.get("machine_sense") if isinstance(payload, dict) else None
+    tier = machine_sense.get("tier") if isinstance(machine_sense, dict) else None
+    if not isinstance(tier, str) or tier not in _TIER_RANK:
+        raise JobError(
+            "hardware_unknown",
+            "We couldn't measure this computer right now. Open the computer check, then try training again.",
+        )
+    return str(tier)
 
 
 def start_job(payload: dict[str, Any]) -> dict[str, Any]:
@@ -442,6 +956,8 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     repo_id = payload.get("repo_id")
     stem = payload.get("dataset_stem")
     tier = payload.get("tier") or "low"
+    if not isinstance(tier, str) or tier not in TIERS:
+        raise JobError("invalid_settings", "Choose a preset for your computer level, then train.")
     if not isinstance(repo_id, str) or get_model(repo_id) is None:
         raise JobError("unknown_model", "That model is not in the approved list.")
     if not isinstance(stem, str) or not stem or "/" in stem or "\\" in stem or ".." in stem:
@@ -449,6 +965,17 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     overrides = payload.get("overrides") or {}
     if not isinstance(overrides, dict):
         raise JobError("invalid_settings", "Training settings are invalid.")
+    # Never trust the client tier blindly: measure server-side and cap the
+    # request at the measured tier. Choosing below the measured tier (gentler
+    # settings on a strong machine) stays allowed.
+    requested_tier = tier
+    measured_tier = _measured_tier()
+    tier = _cap_tier(requested_tier, measured_tier)
+    if tier != requested_tier:
+        logger.info(
+            "training tier capped to measured hardware",
+            extra={"extra": {"requested_tier": requested_tier, "measured_tier": measured_tier, "effective_tier": tier}},
+        )
     try:
         preset = effective_preset(tier, overrides)
     except ValueError as exc:
@@ -463,32 +990,17 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
 
     data_directory = Path(get_settings()["data_directory"])
     quant_label = {4: "4bit", 8: "8bit", None: "none"}.get(preset.get("quantization_bit"), "4bit")
-    conn = connect()
-    try:
-        cursor = conn.execute(
-            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, "
-            "preset_json, output_dir, log_path, started_at) "
-            "VALUES ('starting', ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                repo_id,
-                stem,
-                tier,
-                quant_label,
-                json.dumps(preset),
-                "",  # filled below once the id exists
-                "",
-                _now(),
-            ),
-        )
-        job_id = int(cursor.lastrowid)
-        conn.commit()
-    finally:
-        conn.close()
+    job_id = _insert_starting_run(
+        repo_id=repo_id,
+        dataset_stem=stem,
+        tier=tier,
+        quantization_label=quant_label,
+        preset=preset,
+        dataset_fingerprint=json.dumps(dataset_fingerprints(stem, data_directory), sort_keys=True),
+    )
 
     output_dir = runs_dir() / str(job_id) / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
-    log_path = runs_dir() / str(job_id) / "train.log"
-    _update(job_id, output_dir=str(output_dir), log_path=str(log_path))
 
     job = get_job(job_id)
     assert job is not None
@@ -497,59 +1009,118 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     _spawn(job, args)
     detailed = detailed_job(job_id)
     assert detailed is not None
+    # Stored tier is already the effective (capped) tier; report how it was
+    # derived so the UI can explain a cap instead of silently changing it.
+    detailed["requested_tier"] = requested_tier
+    detailed["measured_tier"] = measured_tier
     return detailed
 
 
 def request_stop(job_id: int, pause: bool) -> dict[str, Any]:
-    """Ask the running job to stop gracefully via its stop file."""
+    """Ask the running job to stop gracefully via its stop file.
+
+    The first request locks the intent (pause vs stop) by moving the row to
+    STOPPING; a repeat with the same intent is idempotent, the opposite
+    intent is rejected instead of silently flipping the outcome.
+    """
+    if isinstance(job_id, bool) or not isinstance(job_id, int):
+        raise JobError("job_not_found", "We couldn't find that training run.")
     job = get_job(job_id)
     if job is None:
         raise JobError("job_not_found", "We couldn't find that training run.")
-    if job["status"] not in {"running", "starting"}:
+    if job["status"] == RunStatus.STOPPING.value:
+        if bool(job.get("pause_requested")) == bool(pause):
+            return detailed_job(job_id) or job
+        raise JobError(
+            "invalid_transition",
+            "Training is already stopping. Wait for it to finish stopping, then continue or start again.",
+        )
+    if job["status"] not in {RunStatus.STARTING.value, RunStatus.RUNNING.value}:
         raise JobError("not_running", "That training is not running right now.")
-    _update(job_id, pause_requested=1 if pause else 0)
+    if not job.get("output_dir"):
+        raise JobError("invalid_job_state", "That training run is incomplete. Restart the app and check Runs.")
+    moved = _transition_run(
+        job_id,
+        RunStatus.STOPPING,
+        (RunStatus.STARTING, RunStatus.RUNNING),
+        pause_requested=1 if pause else 0,
+    )
+    if not moved:
+        fresh = get_job(job_id)
+        if (
+            fresh is not None
+            and fresh["status"] == RunStatus.STOPPING.value
+            and bool(fresh.get("pause_requested")) == bool(pause)
+        ):
+            return detailed_job(job_id) or fresh
+        raise JobError("not_running", "That training is not running right now.")
     stop_file = Path(job["output_dir"]).parent / "STOP"
-    stop_file.write_text("stop\n", encoding="utf-8")
+    try:
+        stop_file.write_text("stop\n", encoding="utf-8")
+    except OSError as exc:
+        raise JobError(
+            "stop_failed",
+            "We couldn't signal training to stop. Wait a moment and check Runs again.",
+        ) from exc
     return detailed_job(job_id) or job
 
 
 def resume_job(job_id: int) -> dict[str, Any]:
-    """Restart a paused/stopped/interrupted job from its last checkpoint."""
+    """Restart a paused/stopped/interrupted/failed job from its last checkpoint."""
+    if isinstance(job_id, bool) or not isinstance(job_id, int):
+        raise JobError("job_not_found", "We couldn't find that training run.")
     job = get_job(job_id)
     if job is None:
         raise JobError("job_not_found", "We couldn't find that training run.")
-    preset = job["preset"]
+    if RunStatus(job["status"]) not in RUN_RESUMABLE:
+        raise JobError(
+            "invalid_transition",
+            "Only a paused, stopped, interrupted, or failed run can continue.",
+        )
+    try:
+        preset = validate_stored_preset(job["preset"], str(job["tier"]))
+    except ValueError as exc:
+        raise JobError("invalid_settings", str(exc)) from exc
     model = get_model(job["repo_id"])
     if model is None:
         raise JobError("unknown_model", "That model is not in the approved list.")
+    checkpoint = _latest_checkpoint(Path(job["output_dir"])) if job.get("output_dir") else None
+    if checkpoint is None:
+        raise JobError(
+            "no_checkpoint",
+            "No saved progress was found for this run yet. Start training again from the beginning.",
+        )
+    current_fingerprints = dataset_fingerprints(job["dataset_stem"])
+    stored_fingerprints: dict[str, Any] = {}
+    if job.get("dataset_fingerprint"):
+        try:
+            stored_fingerprints = json.loads(str(job["dataset_fingerprint"]))
+        except (TypeError, ValueError) as exc:
+            raise JobError("dataset_changed", "Saved training settings are invalid. Start a new run instead.") from exc
+    if stored_fingerprints and any(
+        stored_fingerprints.get(split) and stored_fingerprints.get(split) != current_fingerprints.get(split)
+        for split in ("train", "validation", "held_out")
+    ):
+        raise JobError(
+            "dataset_changed",
+            "Your examples changed since this run started. "
+            "Start a new run so training and checking use the same examples.",
+        )
     blockers = preflight(job["repo_id"], job["dataset_stem"], model, preset)
-    # A paused job's own row is not "running", so preflight's job check passes.
+    # A paused job's own row is not active, so preflight's job check passes.
     if blockers:
         first = blockers[0]
         raise JobError(first["code"], first["message"], blockers)
-    checkpoint = _latest_checkpoint(Path(job["output_dir"]))
-    conn = connect()
-    try:
-        cursor = conn.execute(
-            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, "
-            "preset_json, output_dir, log_path, started_at, resume_of) "
-            "VALUES ('starting', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                job["repo_id"],
-                job["dataset_stem"],
-                job["tier"],
-                job["quantization"],
-                json.dumps(preset),
-                "",
-                "",
-                _now(),
-                job_id,
-            ),
-        )
-        new_id = int(cursor.lastrowid)
-        conn.commit()
-    finally:
-        conn.close()
+    new_id = _insert_starting_run(
+        repo_id=job["repo_id"],
+        dataset_stem=job["dataset_stem"],
+        tier=str(job["tier"]),
+        quantization_label=str(job["quantization"]),
+        preset=preset,
+        dataset_fingerprint=json.dumps(current_fingerprints, sort_keys=True),
+        resume_of=job_id,
+        source_job_id=job_id,
+    )
     output_dir = Path(job["output_dir"])
     log_path = Path(job["log_path"])
     _update(new_id, output_dir=str(output_dir), log_path=str(log_path))

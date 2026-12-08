@@ -43,10 +43,25 @@ def _insert_run(data_dir: Path, status: str = "completed") -> int:
             "VALUES (?, 'Qwen/Qwen2.5-0.5B-Instruct', 'drill', 'low', '4bit', '{}', ?, '')",
             (status, str(data_dir / "runs" / "1" / "output")),
         )
+        run_id = int(cursor.lastrowid)
         conn.commit()
-        return int(cursor.lastrowid)
     finally:
         conn.close()
+    # Inference guards require the downloaded base model + a complete adapter.
+    model_dir = data_dir / "models" / "Qwen" / "Qwen2.5-0.5B-Instruct"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    (model_dir / "config.json").write_text("{}", encoding="utf-8")
+    adapter_dir = data_dir / "runs" / str(run_id) / "output"
+    adapter_dir.mkdir(parents=True, exist_ok=True)
+    (adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
+    (adapter_dir / "adapter_model.safetensors").write_bytes(b"fake-weights")
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE runs SET output_dir = ? WHERE id = ?", (str(adapter_dir), run_id))
+        conn.commit()
+    finally:
+        conn.close()
+    return run_id
 
 
 def _write_split(data_dir: Path, name: str, rows: int) -> None:
@@ -126,3 +141,89 @@ def test_score_rejects_bad_split(data_dir: Path) -> None:
     with pytest.raises(ev.EvaluationError) as exc:
         ev.score_split(run_id, "train")
     assert exc.value.code == "invalid_split"
+
+
+def test_chat_returns_tuned_only_answer(data_dir: Path, monkeypatch) -> None:
+    run_id = _insert_run(data_dir)
+    seen: dict = {}
+
+    def fake_runner(payload):
+        seen.update(payload)
+        return {"answer": "Tuned only"}
+
+    monkeypatch.setattr(ev, "_run_runner", fake_runner)
+    result = ev.chat_with_run(run_id, "  Hello?  ")
+    assert result["answer"] == "Tuned only"
+    assert result["prompt"] == "Hello?"
+    assert seen["mode"] == "chat"
+
+
+def _echo_answers(payload) -> dict:
+    return {
+        "answers": [
+            {"instruction": r["instruction"], "expected": r["expected"], "got": r["expected"]}
+            for r in payload["rows"]
+        ]
+    }
+
+
+def test_malformed_runner_result_does_not_burn_held_out(data_dir: Path, monkeypatch) -> None:
+    run_id = _insert_run(data_dir)
+    _write_split(data_dir, "drill-held-out.jsonl", 2)
+    monkeypatch.setattr(ev, "_run_runner", lambda payload: {"answers": []})
+    with pytest.raises(ev.EvaluationError) as exc:
+        ev.score_split(run_id, "held_out")
+    assert exc.value.code == "inference_failed"
+    assert ev.list_scores(run_id)["scores"] == {}
+
+    monkeypatch.setattr(ev, "_run_runner", _echo_answers)
+    scored = ev.score_split(run_id, "held_out")
+    assert scored["already_scored"] is False
+    assert scored["pass_rate"] == 1.0
+
+
+def test_concurrent_held_out_calls_infer_once(data_dir: Path, monkeypatch) -> None:
+    import threading
+
+    run_id = _insert_run(data_dir)
+    _write_split(data_dir, "drill-held-out.jsonl", 2)
+    calls = {"n": 0}
+    barrier = threading.Barrier(2)
+
+    def fake_runner(payload):
+        calls["n"] += 1
+        return _echo_answers(payload)
+
+    monkeypatch.setattr(ev, "_run_runner", fake_runner)
+    results: list[dict] = []
+    errors: list[Exception] = []
+
+    def worker() -> None:
+        barrier.wait(timeout=5)
+        try:
+            results.append(ev.score_split(run_id, "held_out"))
+        except Exception as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+    # One call scores; the other either sees the stored result or a plain
+    # busy/scoring-in-progress error — but inference must run exactly once.
+    assert calls["n"] == 1
+    assert len(results) >= 1
+    assert all(r["pass_rate"] == 1.0 for r in results)
+    listed = ev.list_scores(run_id)
+    assert listed["scores"]["held_out"]["pass_rate"] == 1.0
+
+
+def test_malformed_split_line_is_plain_error(data_dir: Path) -> None:
+    run_id = _insert_run(data_dir)
+    datasets = data_dir / "datasets"
+    datasets.mkdir(parents=True, exist_ok=True)
+    (datasets / "drill-validation.jsonl").write_text("{not json}\n", encoding="utf-8")
+    with pytest.raises(ev.EvaluationError) as exc:
+        ev.score_split(run_id, "validation")
+    assert exc.value.code == "dataset_invalid"

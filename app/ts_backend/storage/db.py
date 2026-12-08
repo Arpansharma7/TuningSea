@@ -18,7 +18,7 @@ from ..observability.logging import get_logger
 logger = get_logger("storage")
 
 # Highest version present in MIGRATIONS.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -78,6 +78,54 @@ MIGRATIONS: dict[int, str] = {
         UNIQUE(run_id, split)
     );
     """,
+    4: """
+    ALTER TABLE runs ADD COLUMN pid INTEGER;
+    ALTER TABLE runs ADD COLUMN dataset_fingerprint TEXT;
+    ALTER TABLE runs ADD COLUMN adapter_fingerprint TEXT;
+    ALTER TABLE evaluation_scores ADD COLUMN status TEXT NOT NULL DEFAULT 'succeeded'
+        CHECK (status IN ('running', 'succeeded', 'failed'));
+    ALTER TABLE evaluation_scores ADD COLUMN split_fingerprint TEXT;
+    ALTER TABLE evaluation_scores ADD COLUMN adapter_fingerprint TEXT;
+    CREATE TABLE IF NOT EXISTS artifacts (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id      INTEGER NOT NULL REFERENCES runs(id),
+        kind        TEXT NOT NULL CHECK (kind IN ('adapter', 'merged')),
+        path        TEXT NOT NULL,
+        size_bytes  INTEGER NOT NULL,
+        sha256      TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        UNIQUE(run_id, kind, path)
+    );
+    CREATE TABLE IF NOT EXISTS exports (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id          INTEGER NOT NULL REFERENCES runs(id),
+        kind            TEXT NOT NULL CHECK (kind IN ('adapter', 'merged')),
+        status          TEXT NOT NULL CHECK (status IN (
+                            'queued', 'validating', 'running', 'verifying',
+                            'completed', 'failed', 'cancelled')),
+        dest_path       TEXT NOT NULL,
+        staging_path    TEXT,
+        size_bytes      INTEGER,
+        sha256          TEXT,
+        error_code      TEXT,
+        error_plain     TEXT,
+        log_path        TEXT,
+        idempotency_key TEXT UNIQUE,
+        created_at      TEXT NOT NULL,
+        started_at      TEXT,
+        finished_at     TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_exports_run_kind ON exports(run_id, kind, id DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_exports_single_flight
+        ON exports(run_id, kind)
+        WHERE status IN ('queued', 'validating', 'running', 'verifying');
+    CREATE TABLE IF NOT EXISTS active_slot (
+        slot       INTEGER PRIMARY KEY CHECK (slot = 1),
+        kind       TEXT NOT NULL,
+        entity_id  INTEGER NOT NULL,
+        claimed_at TEXT NOT NULL
+    );
+    """,
 }
 
 
@@ -102,6 +150,7 @@ def db_path(data_dir: Path | None = None) -> Path:
 def connect(data_dir: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path(data_dir), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -129,13 +178,13 @@ def initialize(app_version: str, data_dir: Path | None = None) -> Path:
             logger.info("migration applied", extra={"extra": {"version": version}})
 
         now = datetime.now(UTC).isoformat()
-        row = conn.execute("SELECT app_version FROM app WHERE id = 1").fetchone()
+        row = conn.execute("SELECT app_version, schema_version FROM app WHERE id = 1").fetchone()
         if row is None:
             conn.execute(
                 "INSERT INTO app(id, app_version, schema_version, created_at, updated_at) VALUES (1, ?, ?, ?, ?)",
                 (app_version, SCHEMA_VERSION, now, now),
             )
-        elif row["app_version"] != app_version:
+        elif row["app_version"] != app_version or int(row["schema_version"]) != SCHEMA_VERSION:
             conn.execute(
                 "UPDATE app SET app_version = ?, schema_version = ?, updated_at = ? WHERE id = 1",
                 (app_version, SCHEMA_VERSION, now),

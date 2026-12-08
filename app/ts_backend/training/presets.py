@@ -11,6 +11,16 @@ from typing import Any
 
 TIERS = ("high", "medium", "low", "unsupported")
 
+# gradient_checkpointing / precision (DESIGN §3.1 tier docs + §0.4a):
+# - medium/low enable gradient checkpointing as the tier docs promise;
+#   high (>=16 GB measured) leaves it off for speed, matching "bigger
+#   batch" intent; unsupported is the tiny CPU path where checkpointing
+#   only recomputes activations for nothing.
+# - CUDA tiers use fp16 mixed precision, the exact recipe of the verified
+#   packaging-spike run (fp16 on CUDA, neither flag on CPU); bf16 stays an
+#   accepted stored value for future presets but no preset selects it yet,
+#   since fp16 is the verified-compatible choice on older GPUs.
+# Quantization, save cadence and epochs are unchanged from the verified run.
 PRESETS: dict[str, dict[str, Any]] = {
     "high": {
         "quantization_bit": 4,
@@ -20,6 +30,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "per_device_train_batch_size": 1,
         "gradient_accumulation_steps": 8,
         "save_steps": 20,
+        "gradient_checkpointing": False,
+        "precision": "fp16",
     },
     "medium": {
         "quantization_bit": 4,
@@ -29,6 +41,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "per_device_train_batch_size": 1,
         "gradient_accumulation_steps": 8,
         "save_steps": 20,
+        "gradient_checkpointing": True,
+        "precision": "fp16",
     },
     "low": {
         "quantization_bit": 4,
@@ -38,6 +52,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "per_device_train_batch_size": 1,
         "gradient_accumulation_steps": 4,
         "save_steps": 10,
+        "gradient_checkpointing": True,
+        "precision": "fp16",
     },
     "unsupported": {
         "quantization_bit": None,
@@ -47,6 +63,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "per_device_train_batch_size": 1,
         "gradient_accumulation_steps": 4,
         "save_steps": 50,
+        "gradient_checkpointing": False,
+        "precision": "none",
     },
 }
 
@@ -56,6 +74,7 @@ LOWER_TIER: dict[str, str] = {"high": "medium", "medium": "low", "low": "unsuppo
 _ALLOWED_LR = {2e-5, 5e-5, 1e-4, 2e-4}
 _ALLOWED_CUTOFF = {128, 256, 512, 1024, 2048}
 _ALLOWED_QUANTIZATION = {"4bit": 4, "8bit": 8, "none": None}
+_ALLOWED_PRECISION = {"fp16", "bf16", "none"}
 
 
 class PresetError(ValueError):
@@ -104,3 +123,54 @@ def effective_preset(tier: str, overrides: dict[str, Any] | None = None) -> dict
 def lower_preset(tier: str) -> dict[str, Any]:
     """The preset one step below the given tier (for OOM offers)."""
     return dict(PRESETS[LOWER_TIER.get(tier, "unsupported")])
+
+
+_PRESET_KEYS = {
+    "quantization_bit",
+    "cutoff_len",
+    "epochs",
+    "learning_rate",
+    "per_device_train_batch_size",
+    "gradient_accumulation_steps",
+    "save_steps",
+    "gradient_checkpointing",
+    "precision",
+}
+
+
+def validate_stored_preset(preset: Any, tier: str) -> dict[str, Any]:
+    """Revalidate a preset loaded from the database before it is reused.
+
+    Stored JSON is data, not trusted code/config: a tampered or older row
+    must fail closed instead of smuggling arbitrary training arguments into
+    a later resume. Decision: presets stored before the
+    gradient_checkpointing/precision fields existed fail closed (missing
+    keys) rather than being silently migrated, so a resumed leg never runs
+    with different memory/precision settings than the validated preset;
+    the user starts a new run with current presets instead.
+    """
+    if tier not in PRESETS:
+        raise PresetError(f"Unknown computer level: {tier}")
+    if not isinstance(preset, dict) or set(preset) != _PRESET_KEYS:
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    quant = preset["quantization_bit"]
+    if quant not in (4, 8, None) or isinstance(quant, bool):
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if preset["cutoff_len"] not in _ALLOWED_CUTOFF:
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if preset["learning_rate"] not in _ALLOWED_LR:
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    epochs = preset["epochs"]
+    if not isinstance(epochs, int) or isinstance(epochs, bool) or not 1 <= epochs <= 3:
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if preset["per_device_train_batch_size"] != 1:
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if preset["gradient_accumulation_steps"] not in (4, 8):
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if preset["save_steps"] not in (10, 20, 50):
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if not isinstance(preset["gradient_checkpointing"], bool):
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    if preset["precision"] not in _ALLOWED_PRECISION:
+        raise PresetError("Saved training settings are invalid. Start a new run instead.")
+    return dict(preset)

@@ -14,26 +14,36 @@ database afterwards) so it stays a held-out test.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
-import time
+import tempfile
+import threading
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..artifacts import adapter_is_complete, directory_digest, file_sha256
+from ..datasets.import_data import dataset_fingerprints, split_path
 from ..models.catalog import get_model
+from ..models.download import models_dir
 from ..observability.logging import get_logger
 from ..storage.db import connect, resolve_data_dir
 from ..system.settings import get_settings
-from ..training.jobs import get_job
+from ..system.subprocess_env import runner_env
+from ..training.jobs import RUN_ACTIVE, get_job
 
 logger = get_logger("evaluation")
 
 MAX_SCORE_ROWS = 50
+MAX_PROMPT_CHARS = 4000
+MAX_ROW_CHARS = 10000
+RUNNER_TIMEOUT_SECONDS = 1700
 SPLITS = ("validation", "held_out")
+_STEM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_inference_lock = threading.Lock()
+_score_lock = threading.Lock()
 
 
 class EvaluationError(ValueError):
@@ -167,14 +177,20 @@ if payload["mode"] == "ask":
     result["base_answer"] = generate(payload["prompt"])
     from peft import PeftModel
 
-    tuned = PeftModel.from_pretrained(model, payload["adapter_dir"])
-    tuned.eval()
+    model = PeftModel.from_pretrained(model, payload["adapter_dir"], trust_remote_code=False)
+    model.eval()
     result["tuned_answer"] = generate(payload["prompt"])
+elif payload["mode"] == "chat":
+    from peft import PeftModel
+
+    model = PeftModel.from_pretrained(model, payload["adapter_dir"], trust_remote_code=False)
+    model.eval()
+    result["answer"] = generate(payload["prompt"])
 else:  # score
     from peft import PeftModel
 
-    tuned = PeftModel.from_pretrained(model, payload["adapter_dir"])
-    tuned.eval()
+    model = PeftModel.from_pretrained(model, payload["adapter_dir"], trust_remote_code=False)
+    model.eval()
     scored = []
     for row in payload["rows"]:
         got = generate(row["instruction"])
@@ -185,47 +201,167 @@ result_path.write_text(json.dumps(result), encoding="utf-8")
 '''
 
 
-def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
-    """Run inference in a subprocess; returns the runner's result dict."""
-    stage = resolve_data_dir() / "evaluation" / f"run-{int(time.time())}"
-    stage.mkdir(parents=True, exist_ok=True)
-    (stage / "runner.py").write_text(RUNNER_TEMPLATE, encoding="utf-8")
-    payload_path = stage / "payload.json"
-    result_path = stage / "result.json"
-    payload_path.write_text(json.dumps(payload), encoding="utf-8")
-
+def _runner_paths() -> list[str]:
     paths = [str(resolve_data_dir() / "runtime" / "site-packages")]
     bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
     if (bundle_runtime / "llamafactory").is_dir():
         paths.append(str(bundle_runtime))
     paths.append(str(Path(__file__).resolve().parents[2]))
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONPATH"] = os.pathsep.join(paths)
-    env["TS_RUNNER_PATHS"] = json.dumps(paths)
+    return paths
 
-    completed = subprocess.run(
-        [sys.executable, "-X", "utf8", str(stage / "runner.py"), str(payload_path), str(result_path)],
-        capture_output=True,
-        text=True,
-        timeout=1800,
-        cwd=str(stage),
-        env=env,
-    )
-    if completed.returncode != 0 or not result_path.exists():
-        tail = (completed.stderr or "")[-1500:]
-        logger.error("evaluation runner failed", extra={"extra": {"tail": tail}})
+
+def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
+    """Run inference in a subprocess; returns the runner's result dict.
+
+    Each call gets a unique temporary stage directory (cleaned up after),
+    so concurrent calls can never share payload/result files or read a
+    stale result from a previous call.
+    """
+    base = resolve_data_dir() / "evaluation"
+    base.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="run-", dir=base) as stage_name:
+            stage = Path(stage_name)
+            (stage / "runner.py").write_text(RUNNER_TEMPLATE, encoding="utf-8")
+            payload_path = stage / "payload.json"
+            result_path = stage / "result.json"
+            payload_path.write_text(json.dumps(payload), encoding="utf-8")
+            try:
+                completed = subprocess.run(
+                    [sys.executable, "-X", "utf8", str(stage / "runner.py"), str(payload_path), str(result_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=RUNNER_TIMEOUT_SECONDS,
+                    cwd=str(stage),
+                    env=runner_env(_runner_paths()),
+                )
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                logger.error("evaluation runner timed out or failed to start", extra={"extra": {"error": str(exc)}})
+                raise EvaluationError(
+                    "inference_failed",
+                    "Running the model took too long or failed to start. Close other apps and try again.",
+                ) from exc
+            if completed.returncode != 0 or not result_path.exists():
+                tail = (completed.stderr or "")[-1500:]
+                logger.error("evaluation runner failed", extra={"extra": {"tail": tail}})
+                raise EvaluationError(
+                    "inference_failed",
+                    "We couldn't run the comparison. The model may need more free memory — "
+                    "close other apps and try again.",
+                )
+            try:
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise EvaluationError(
+                    "inference_failed",
+                    "The model returned an unreadable result. Try again.",
+                ) from exc
+            if not isinstance(result, dict):
+                raise EvaluationError("inference_failed", "The model returned an unreadable result. Try again.")
+            return result
+    except EvaluationError:
+        raise
+    except OSError as exc:
         raise EvaluationError(
             "inference_failed",
-            "We couldn't run the comparison. The model may need more free memory — close other apps and try again.",
-        )
-    return json.loads(result_path.read_text(encoding="utf-8"))
+            "We couldn't prepare the comparison. Check free disk space and try again.",
+        ) from exc
 
 
-def _completed_run_or_raise(run_id: int) -> dict[str, Any]:
+def _require_run(run_id: Any) -> dict[str, Any]:
+    if isinstance(run_id, bool) or not isinstance(run_id, int):
+        raise EvaluationError("job_not_found", "We couldn't find that training run.")
     job = get_job(run_id)
     if job is None:
         raise EvaluationError("job_not_found", "We couldn't find that training run.")
+    return job
+
+
+def _adapter_dir(run: dict[str, Any]) -> Path:
+    raw = run.get("output_dir")
+    if not raw or not isinstance(raw, str):
+        raise EvaluationError("corrupt_run", "That training run is incomplete. Start a new run and try again.")
+    # Runs may live under either storage root (legacy managed app-data runs/,
+    # or user-artifact data_directory/runs/ for new runs) — accept both,
+    # reject anything outside them.
+    roots = [
+        (resolve_data_dir() / "runs").resolve(),
+        (Path(get_settings()["data_directory"]) / "runs").resolve(),
+    ]
+    adapter_dir = Path(raw).resolve()
+    if not any(adapter_dir.is_relative_to(root) for root in roots):
+        raise EvaluationError("corrupt_run", "That training run is incomplete. Start a new run and try again.")
+    return adapter_dir
+
+
+def _model_dir(repo_id: str) -> Path:
+    return models_dir() / repo_id
+
+
+def _quantization_bit(run: dict[str, Any]) -> int | None:
+    label = str(run.get("quantization") or "")
+    mapping = {"4bit": 4, "8bit": 8, "none": None}
+    if label not in mapping:
+        raise EvaluationError("corrupt_run", "That training run has invalid settings. Start a new run instead.")
+    return mapping[label]
+
+
+def _validate_stem(stem: Any) -> str:
+    if not isinstance(stem, str) or not _STEM_RE.fullmatch(stem) or ".." in stem:
+        raise EvaluationError("dataset_invalid", "That training run refers to examples we cannot find safely.")
+    return stem
+
+
+def _adapter_fingerprint(run: dict[str, Any], adapter_dir: Path) -> str:
+    """Current adapter digest, pinned against the run row on first use."""
+    from ..artifacts import adapter_files
+
+    files = adapter_files(adapter_dir)
+    _, digest = directory_digest(adapter_dir, files)
+    stored = run.get("adapter_fingerprint")
+    if stored:
+        if stored != digest:
+            raise EvaluationError(
+                "adapter_changed",
+                "This trained model changed since training finished. "
+                "Scores from the earlier version are kept separate — start a new run to compare this version.",
+            )
+        return digest
+    conn = connect()
+    try:
+        conn.execute(
+            "UPDATE runs SET adapter_fingerprint = ? WHERE id = ? AND adapter_fingerprint IS NULL",
+            (digest, run["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return digest
+
+
+def _check_dataset_fingerprints(run: dict[str, Any]) -> dict[str, str]:
+    stem = _validate_stem(run.get("dataset_stem"))
+    current = dataset_fingerprints(stem)
+    raw = run.get("dataset_fingerprint")
+    if raw:
+        try:
+            stored = json.loads(str(raw))
+        except (TypeError, ValueError) as exc:
+            raise EvaluationError("corrupt_run", "That training run has invalid saved settings.") from exc
+        if isinstance(stored, dict):
+            for split in SPLITS + ("train",):
+                expected = stored.get(split)
+                if expected and expected != current.get(split, ""):
+                    raise EvaluationError(
+                        "dataset_changed",
+                        "Your examples changed since this run was trained. "
+                        "Scores would describe different examples, so start a new run first.",
+                    )
+    return current
+
+
+def _completed_run_or_raise(run_id: Any) -> dict[str, Any]:
+    job = _require_run(run_id)
     if job["status"] != "completed":
         raise EvaluationError(
             "not_completed",
@@ -237,136 +373,464 @@ def _completed_run_or_raise(run_id: int) -> dict[str, Any]:
     return job
 
 
-def _model_dir(repo_id: str) -> Path:
-    from ..models.download import models_dir
+def _inference_context(
+    run_id: Any,
+) -> tuple[dict[str, Any], dict[str, Any], Path, Path, int | None, str, dict[str, str]]:
+    """Validate everything inference needs before spending GPU time."""
+    run = _completed_run_or_raise(run_id)
+    model = get_model(run["repo_id"])
+    assert model is not None
+    quant = _quantization_bit(run)
+    model_dir = _model_dir(run["repo_id"])
+    if not (model_dir / "config.json").is_file():
+        raise EvaluationError(
+            "model_not_installed",
+            f"The model ({model['display_name']}) is not downloaded yet. Download it first, then compare.",
+        )
+    adapter_dir = _adapter_dir(run)
+    if not adapter_is_complete(adapter_dir):
+        raise EvaluationError(
+            "missing_adapter",
+            "The trained model files for this run are missing. Check Runs, or train again.",
+        )
+    adapter_fp = _adapter_fingerprint(run, adapter_dir)
+    fingerprints = _check_dataset_fingerprints(run)
+    return run, model, model_dir, adapter_dir, quant, adapter_fp, fingerprints
 
-    return models_dir() / repo_id
+
+def _active_compute_blocker() -> str | None:
+    """Plain blocker when training/export/scoring already owns the device."""
+    conn = connect()
+    try:
+        run_placeholders = ", ".join("?" for _ in RUN_ACTIVE)
+        active_runs = conn.execute(
+            f"SELECT COUNT(*) FROM runs WHERE status IN ({run_placeholders})",
+            [s.value for s in RUN_ACTIVE],
+        ).fetchone()[0]
+        active_exports = conn.execute(
+            "SELECT COUNT(*) FROM exports WHERE status IN ('validating', 'running', 'verifying')"
+        ).fetchone()[0]
+        active_scores = conn.execute(
+            "SELECT COUNT(*) FROM evaluation_scores WHERE status = 'running'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    if active_runs or active_exports or active_scores:
+        return "busy"
+    return None
 
 
-def _quantization_bit(run: dict[str, Any]) -> int | None:
-    label = str(run.get("quantization") or "4bit")
-    return {"4bit": 4, "8bit": 8, "none": None}.get(label, 4)
+def _acquire_inference() -> None:
+    if not _inference_lock.acquire(blocking=False):
+        raise EvaluationError(
+            "job_running",
+            "The model is busy answering or checking something else. Wait a moment and try again.",
+        )
+    if _active_compute_blocker() is not None:
+        _inference_lock.release()
+        raise EvaluationError(
+            "job_running",
+            "Training or exporting is using this computer right now. Wait for it to finish, then compare.",
+        )
+
+
+def inference_busy() -> bool:
+    return _inference_lock.locked()
+
+
+def _validated_prompt(prompt: Any) -> str:
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise EvaluationError("invalid_prompt", "Type a question first, then ask.")
+    cleaned = prompt.strip()
+    if len(cleaned) > MAX_PROMPT_CHARS:
+        raise EvaluationError("invalid_prompt", "That question is too long. Shorten it and try again.")
+    return cleaned
+
+
+def _require_string(result: dict[str, Any], key: str) -> str:
+    value = result.get(key)
+    if not isinstance(value, str):
+        raise EvaluationError("inference_failed", "The model returned an unreadable result. Try again.")
+    return value
 
 
 def ask_question(run_id: int, prompt: str) -> dict[str, Any]:
     """Base-vs-tuned answers for one prompt from a completed run."""
-    if not prompt or not prompt.strip():
-        raise EvaluationError("invalid_prompt", "Type a question first, then ask.")
-    run = _completed_run_or_raise(run_id)
-    result = _run_runner(
-        {
-            "mode": "ask",
-            "model_dir": str(_model_dir(run["repo_id"])),
-            "adapter_dir": run["output_dir"],
-            "quantization_bit": _quantization_bit(run),
-            "prompt": prompt.strip(),
-        }
-    )
+    cleaned = _validated_prompt(prompt)
+    run, _model, model_dir, adapter_dir, quant, _adapter_fp, _fps = _inference_context(run_id)
+    _acquire_inference()
+    try:
+        result = _run_runner(
+            {
+                "mode": "ask",
+                "model_dir": str(model_dir),
+                "adapter_dir": str(adapter_dir),
+                "quantization_bit": quant,
+                "prompt": cleaned,
+            }
+        )
+    finally:
+        _inference_lock.release()
     return {
-        "run_id": run_id,
+        "run_id": run["id"],
         "repo_id": run["repo_id"],
-        "prompt": prompt.strip(),
-        "base_answer": result.get("base_answer", ""),
-        "tuned_answer": result.get("tuned_answer", ""),
+        "prompt": cleaned,
+        "base_answer": _require_string(result, "base_answer"),
+        "tuned_answer": _require_string(result, "tuned_answer"),
+    }
+
+
+def chat_with_run(run_id: int, prompt: str) -> dict[str, Any]:
+    """Tuned-only local chat answer for a completed run."""
+    cleaned = _validated_prompt(prompt)
+    run, _model, model_dir, adapter_dir, quant, _adapter_fp, _fps = _inference_context(run_id)
+    _acquire_inference()
+    try:
+        result = _run_runner(
+            {
+                "mode": "chat",
+                "model_dir": str(model_dir),
+                "adapter_dir": str(adapter_dir),
+                "quantization_bit": quant,
+                "prompt": cleaned,
+            }
+        )
+    finally:
+        _inference_lock.release()
+    return {
+        "run_id": run["id"],
+        "repo_id": run["repo_id"],
+        "prompt": cleaned,
+        "answer": _require_string(result, "answer"),
     }
 
 
 def _split_path(stem: str, split: str) -> Path:
-    name = f"{stem}-validation.jsonl" if split == "validation" else f"{stem}-held-out.jsonl"
-    return Path(get_settings()["data_directory"]) / "datasets" / name
+    stem = _validate_stem(stem)
+    data_dir = Path(get_settings()["data_directory"])
+    path = split_path(stem, split, data_dir).resolve()
+    datasets_dir = (data_dir / "datasets").resolve()
+    if not path.is_relative_to(datasets_dir):
+        raise EvaluationError("dataset_invalid", "That training run refers to examples we cannot find safely.")
+    return path
 
 
-def _load_split_rows(stem: str, split: str) -> list[dict[str, str]]:
+def _load_split_rows(stem: str, split: str) -> tuple[list[dict[str, str]], int, bool, str]:
+    """Load and validate split rows. Returns (rows, total, truncated, fingerprint)."""
     path = _split_path(stem, split)
     if not path.exists():
         raise EvaluationError(
             "dataset_invalid",
             "This run's checking examples are missing. Import your data again, then score.",
         )
+    fingerprint_before = file_sha256(path)
     rows: list[dict[str, str]] = []
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            if not line.strip():
-                continue
-            item = json.loads(line)
-            rows.append(
-                {
-                    "instruction": str(item.get("instruction", "")),
-                    "expected": str(item.get("output", "")),
-                }
-            )
-    return rows[:MAX_SCORE_ROWS]
+    total = 0
+    try:
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                total += 1
+                try:
+                    item = json.loads(line)
+                except ValueError as exc:
+                    raise EvaluationError(
+                        "dataset_invalid",
+                        "Some checking examples are damaged. Import your data again, then score.",
+                    ) from exc
+                if not isinstance(item, dict):
+                    raise EvaluationError(
+                        "dataset_invalid",
+                        "Some checking examples are damaged. Import your data again, then score.",
+                    )
+                instruction = item.get("instruction")
+                expected = item.get("output")
+                if not isinstance(instruction, str) or not isinstance(expected, str):
+                    raise EvaluationError(
+                        "dataset_invalid",
+                        "Some checking examples are missing a question or answer. Import your data again, then score.",
+                    )
+                if len(instruction) > MAX_ROW_CHARS or len(expected) > MAX_ROW_CHARS:
+                    raise EvaluationError(
+                        "dataset_invalid",
+                        "Some checking examples are too long. Import shorter examples, then score.",
+                    )
+                rows.append({"instruction": instruction, "expected": expected})
+    except OSError as exc:
+        raise EvaluationError(
+            "dataset_invalid",
+            "Checking examples could not be read. Import your data again, then score.",
+        ) from exc
+    fingerprint_after = file_sha256(path)
+    if fingerprint_before != fingerprint_after:
+        raise EvaluationError(
+            "dataset_changed",
+            "Your examples changed while checking. Try again so the check uses one consistent set.",
+        )
+    return rows[:MAX_SCORE_ROWS], total, total > MAX_SCORE_ROWS, fingerprint_after
 
 
-def _stored_score(run_id: int, split: str) -> dict[str, Any] | None:
+def _parse_metrics(raw: Any) -> dict[str, Any]:
+    try:
+        metrics = json.loads(str(raw))
+    except (TypeError, ValueError) as exc:
+        raise EvaluationError(
+            "corrupt_score",
+            "A saved check result is damaged. The run can be scored again on the checking examples.",
+        ) from exc
+    if not isinstance(metrics, dict) or not isinstance(metrics.get("rows"), list):
+        raise EvaluationError(
+            "corrupt_score",
+            "A saved check result is damaged. The run can be scored again on the checking examples.",
+        )
+    return metrics
+
+
+def _stored_score(
+    run_id: int,
+    split: str,
+    split_fingerprint: str | None = None,
+    adapter_fingerprint: str | None = None,
+) -> dict[str, Any] | None:
+    """Succeeded held-out score only, fingerprint-checked when provided."""
     conn = connect()
     try:
         row = conn.execute(
-            "SELECT metrics_json, created_at FROM evaluation_scores WHERE run_id = ? AND split = ?",
+            "SELECT metrics_json, created_at, split_fingerprint, adapter_fingerprint "
+            "FROM evaluation_scores WHERE run_id = ? AND split = ? AND status = 'succeeded'",
             (run_id, split),
         ).fetchone()
     finally:
         conn.close()
     if row is None:
         return None
-    metrics = json.loads(row[0])
+    if split_fingerprint and row[2] and row[2] != split_fingerprint:
+        raise EvaluationError(
+            "dataset_changed",
+            "Your checking examples changed since this run was checked. "
+            "Start a new run so the held-out result describes the right examples.",
+        )
+    if adapter_fingerprint and row[3] and row[3] != adapter_fingerprint:
+        raise EvaluationError(
+            "adapter_changed",
+            "This trained model changed since it was checked. Start a new run to check this version.",
+        )
+    metrics = _parse_metrics(row[0])
     metrics["already_scored"] = True
     metrics["scored_at"] = row[1]
     return metrics
 
 
-def score_split(run_id: int, split: str) -> dict[str, Any]:
-    """Score validation (repeatable) or held-out (exactly once per run)."""
-    if split not in SPLITS:
-        raise EvaluationError("invalid_split", "Choose validation or held-out examples to check.")
-    run = _completed_run_or_raise(run_id)
-    if split == "held_out":
-        existing = _stored_score(run_id, split)
-        if existing is not None:
-            return {"run_id": run_id, "split": split, **existing}
-    rows = _load_split_rows(run["dataset_stem"], split)
-    if not rows:
-        raise EvaluationError("dataset_invalid", "There are no examples to check in this set.")
-    result = _run_runner(
-        {
-            "mode": "score",
-            "model_dir": str(_model_dir(run["repo_id"])),
-            "adapter_dir": run["output_dir"],
-            "quantization_bit": _quantization_bit(run),
-            "rows": rows,
-        }
-    )
-    metrics = score_answers(result.get("answers") or [])
-    created_at = datetime.now(UTC).isoformat()
+def _claim_score(
+    run_id: int,
+    split: str,
+    split_fingerprint: str,
+    adapter_fingerprint: str,
+) -> tuple[str, dict[str, Any] | None]:
+    """Atomically claim a scoring attempt. Returns ("claimed"|"stored", metrics?)."""
     conn = connect()
     try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT status, metrics_json, created_at, split_fingerprint, adapter_fingerprint "
+            "FROM evaluation_scores WHERE run_id = ? AND split = ?",
+            (run_id, split),
+        ).fetchone()
+        now = datetime.now(UTC).isoformat()
+        if row is not None:
+            status = str(row[0])
+            if status == "running":
+                raise EvaluationError(
+                    "scoring_in_progress",
+                    "These examples are already being checked. Wait for that check to finish.",
+                )
+            if split == "held_out" and status == "succeeded":
+                if row[3] and row[3] != split_fingerprint:
+                    raise EvaluationError(
+                        "dataset_changed",
+                        "Your checking examples changed since this run was checked. "
+                        "Start a new run so the held-out result describes the right examples.",
+                    )
+                if row[4] and row[4] != adapter_fingerprint:
+                    raise EvaluationError(
+                        "adapter_changed",
+                        "This trained model changed since it was checked. Start a new run to check this version.",
+                    )
+                if not row[3] or not row[4]:
+                    conn.execute(
+                        "UPDATE evaluation_scores SET split_fingerprint = ?, adapter_fingerprint = ? "
+                        "WHERE run_id = ? AND split = ?",
+                        (split_fingerprint, adapter_fingerprint, run_id, split),
+                    )
+                metrics = _parse_metrics(row[1])
+                metrics["already_scored"] = True
+                metrics["scored_at"] = row[2]
+                conn.commit()
+                return "stored", metrics
+            conn.execute(
+                "UPDATE evaluation_scores SET status = 'running', metrics_json = '{}', created_at = ?, "
+                "split_fingerprint = ?, adapter_fingerprint = ? WHERE run_id = ? AND split = ?",
+                (now, split_fingerprint, adapter_fingerprint, run_id, split),
+            )
+            conn.commit()
+            return "claimed", None
         conn.execute(
-            "INSERT INTO evaluation_scores(run_id, split, metrics_json, created_at) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(run_id, split) DO UPDATE SET metrics_json = excluded.metrics_json, "
-            "created_at = excluded.created_at",
-            (run_id, split, json.dumps(metrics), created_at),
+            "INSERT INTO evaluation_scores(run_id, split, metrics_json, created_at, status, "
+            "split_fingerprint, adapter_fingerprint) VALUES (?, ?, '{}', ?, 'running', ?, ?)",
+            (run_id, split, now, split_fingerprint, adapter_fingerprint),
         )
         conn.commit()
+        return "claimed", None
+    except BaseException:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     finally:
         conn.close()
-    return {"run_id": run_id, "split": split, "already_scored": False, "scored_at": created_at, **metrics}
+
+
+def _finish_score_claim(
+    run_id: int,
+    split: str,
+    *,
+    succeeded: bool,
+    metrics: dict[str, Any] | None = None,
+    error_code: str | None = None,
+) -> None:
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.execute(
+            "UPDATE evaluation_scores SET status = ?, metrics_json = ?, created_at = ? "
+            "WHERE run_id = ? AND split = ? AND status = 'running'",
+            (
+                "succeeded" if succeeded else "failed",
+                json.dumps(metrics if succeeded else {"error_code": error_code or "inference_failed"}),
+                datetime.now(UTC).isoformat(),
+                run_id,
+                split,
+            ),
+        )
+        conn.commit()
+        if int(cursor.rowcount or 0) != 1:
+            logger.warning(
+                "score claim finish skipped (claim lost)",
+                extra={"extra": {"run_id": run_id, "split": split}},
+            )
+    finally:
+        conn.close()
+
+
+def reconcile_scores() -> int:
+    """Startup: interrupted scoring claims become failed (retryable)."""
+    conn = connect()
+    try:
+        cursor = conn.execute(
+            "UPDATE evaluation_scores SET status = 'failed', "
+            "metrics_json = '{\"error_code\": \"interrupted\"}' WHERE status = 'running'"
+        )
+        conn.commit()
+        return int(cursor.rowcount or 0)
+    finally:
+        conn.close()
+
+
+def _validate_runner_answers(answers: Any, rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    if not isinstance(answers, list) or len(answers) != len(rows):
+        raise EvaluationError("inference_failed", "The model returned an unreadable result. Try again.")
+    validated: list[dict[str, str]] = []
+    for answer, row in zip(answers, rows, strict=True):
+        if not isinstance(answer, dict):
+            raise EvaluationError("inference_failed", "The model returned an unreadable result. Try again.")
+        if answer.get("instruction") != row["instruction"] or answer.get("expected") != row["expected"]:
+            raise EvaluationError("inference_failed", "The model returned an unreadable result. Try again.")
+        got = answer.get("got")
+        if not isinstance(got, str):
+            raise EvaluationError("inference_failed", "The model returned an unreadable result. Try again.")
+        validated.append({"instruction": row["instruction"], "expected": row["expected"], "got": got})
+    return validated
+
+
+def score_split(run_id: int, split: str) -> dict[str, Any]:
+    """Score validation (repeatable) or held-out (exactly once per run+artifact).
+
+    Held-out flow: fingerprint-checked stored result short-circuit -> single
+    inference lock -> atomic DB claim (status=running) -> inference ->
+    output validation -> succeeded. A malformed/empty runner result fails
+    the claim without burning the once-only entitlement.
+    """
+    if split not in SPLITS:
+        raise EvaluationError("invalid_split", "Choose validation or held-out examples to check.")
+    run, _model, model_dir, adapter_dir, quant, adapter_fp, _fps = _inference_context(run_id)
+    run_id = int(run["id"])
+    rows, total, truncated, split_fp = _load_split_rows(str(run["dataset_stem"]), split)
+    if not rows:
+        raise EvaluationError("dataset_invalid", "There are no examples to check in this set.")
+    if split == "held_out":
+        existing = _stored_score(run_id, split, split_fp, adapter_fp)
+        if existing is not None:
+            return {"run_id": run_id, "split": split, **existing}
+    _acquire_inference()
+    claimed = False
+    try:
+        claim_state, stored = _claim_score(run_id, split, split_fp, adapter_fp)
+        if claim_state == "stored" and stored is not None:
+            return {"run_id": run_id, "split": split, **stored}
+        claimed = True
+        result = _run_runner(
+            {
+                "mode": "score",
+                "model_dir": str(model_dir),
+                "adapter_dir": str(adapter_dir),
+                "quantization_bit": quant,
+                "rows": rows,
+            }
+        )
+        answers = _validate_runner_answers(result.get("answers"), rows)
+        metrics = score_answers(answers)
+        metrics["total_rows"] = total
+        metrics["truncated"] = truncated
+        _finish_score_claim(run_id, split, succeeded=True, metrics=metrics)
+        claimed = False
+        return {
+            "run_id": run_id,
+            "split": split,
+            "already_scored": False,
+            "scored_at": datetime.now(UTC).isoformat(),
+            **metrics,
+        }
+    except EvaluationError as exc:
+        if claimed:
+            _finish_score_claim(run_id, split, succeeded=False, error_code=exc.code)
+        raise
+    except Exception as exc:  # noqa: BLE001 - never leak a raw 500 for inference failures
+        logger.exception("evaluation scoring failed", extra={"extra": {"run_id": run_id, "split": split}})
+        if claimed:
+            _finish_score_claim(run_id, split, succeeded=False, error_code="inference_failed")
+        raise EvaluationError(
+            "inference_failed",
+            "We couldn't run the check. The model may need more free memory — close other apps and try again.",
+        ) from exc
+    finally:
+        _inference_lock.release()
 
 
 def list_scores(run_id: int) -> dict[str, Any]:
-    job = get_job(run_id)
-    if job is None:
-        raise EvaluationError("job_not_found", "We couldn't find that training run.")
+    job = _require_run(run_id)
     conn = connect()
     try:
         rows = conn.execute(
-            "SELECT split, metrics_json, created_at FROM evaluation_scores WHERE run_id = ? ORDER BY split",
-            (run_id,),
+            "SELECT split, metrics_json, created_at FROM evaluation_scores "
+            "WHERE run_id = ? AND status = 'succeeded' ORDER BY split",
+            (int(job["id"]),),
         ).fetchall()
     finally:
         conn.close()
     scores = {}
     for split, metrics_json, created_at in rows:
-        entry = json.loads(metrics_json)
+        entry = _parse_metrics(metrics_json)
+        entry["already_scored"] = True
         entry["scored_at"] = created_at
         scores[split] = entry
-    return {"run_id": run_id, "scores": scores}
+    return {"run_id": int(job["id"]), "scores": scores}

@@ -26,6 +26,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+from ..artifacts import file_sha256
 from ..system.settings import get_settings
 
 SUPPORTED_EXTENSIONS = {".csv", ".json", ".jsonl", ".xlsx"}
@@ -61,6 +62,28 @@ class DatasetImportError(ValueError):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+SPLIT_FILE_PATTERNS = {
+    "train": "{stem}-train.jsonl",
+    "validation": "{stem}-validation.jsonl",
+    "held_out": "{stem}-held-out.jsonl",
+}
+
+
+def split_path(stem: str, split: str, data_directory: str | Path | None = None) -> Path:
+    pattern = SPLIT_FILE_PATTERNS[split]
+    base = Path(data_directory) if data_directory is not None else Path(get_settings()["data_directory"])
+    return base / "datasets" / pattern.format(stem=stem)
+
+
+def dataset_fingerprints(stem: str, data_directory: str | Path | None = None) -> dict[str, str]:
+    """sha256 per split file (empty string when that split file is absent)."""
+    fingerprints: dict[str, str] = {}
+    for split in SPLIT_FILE_PATTERNS:
+        path = split_path(stem, split, data_directory)
+        fingerprints[split] = file_sha256(path) if path.is_file() else ""
+    return fingerprints
 
 
 def template_csv() -> str:

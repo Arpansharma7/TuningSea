@@ -1,0 +1,134 @@
+'use strict';
+/* evaluation.js — slice 5 compare: ask the trained model, base vs tuned
+ * side by side, and score the validation / held-out splits. Real backend
+ * inference only (subprocess); the held-out split is scored exactly once
+ * per run and the saved result is shown afterwards.
+ */
+window.TS = window.TS || {};
+
+(function () {
+  const h = window.TS.h;
+  const api = window.TS.api;
+
+  const state = {
+    result: null,      // last ask result {base_answer, tuned_answer, prompt}
+    scores: {},        // split -> score payload
+    busy: false,
+    error: '',
+    selectedRunId: null,
+  };
+
+  function esc(v) { return h.esc(v == null ? '' : v); }
+
+  async function completedRun() {
+    try {
+      const res = await api.trainingJobs();
+      const jobs = (res.data && res.data.jobs) || [];
+      return jobs.find((j) => j.status === 'completed') || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function compareHtml(result) {
+    if (!result) return '';
+    return `<div class="compare">
+      <div><div class="label">${esc(h.simple().tryBaseLabel || 'Starting model')}</div><div class="response">${esc(result.base_answer || '—')}</div></div>
+      <div><div class="label">${esc(h.simple().tryYourLabel || 'Your model')}</div><div class="response">${esc(result.tuned_answer || '—')}</div></div>
+    </div>`;
+  }
+
+  function promptFormHtml(buttonAction) {
+    const S = h.simple();
+    return `<div class="field"><label for="eval-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
+      <textarea id="eval-prompt" rows="3" placeholder="What is the capital of France?"></textarea></div>
+      <div style="margin-top:10px">${h.button(state.busy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), buttonAction)} </div>
+      ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}`;
+  }
+
+  async function ask(runId, prompt) {
+    if (!runId || !prompt || !prompt.trim()) return;
+    state.busy = true;
+    state.error = '';
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    try {
+      const res = await api.askModel(runId, prompt.trim());
+      if (res.status === 200 && res.data) state.result = res.data;
+      else state.error = (res.data && res.data.error && res.data.error.message) || 'Asking failed. Try again.';
+    } catch (err) {
+      state.error = err && err.message ? err.message : 'Asking failed. Try again.';
+    }
+    state.busy = false;
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+  }
+
+  function guidedTryHtml(run) {
+    const S = h.simple();
+    if (!run) {
+      return `<section class="card span-12"><h1>${esc(S.tryTitle || 'Try it')}</h1>
+        <p class="muted">${esc(S.tryNoRun || 'Train a model first, then come back here to try it.')}</p>
+        ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}</section>`;
+    }
+    return `<section class="card span-12">
+      ${promptFormHtml('eval-ask-guided')}
+      ${compareHtml(state.result)}
+      ${state.result ? h.button(S.trySaveButton || 'Save my model', 'simple-goto-save', 'big-action') : ''}
+    </section>`;
+  }
+
+  function scoreCardHtml(split, label) {
+    const s = state.scores[split];
+    if (!s) return `<section class="card"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p>${h.button(`Check ${label.toLowerCase()}`, `eval-score-${split}`, 'ghost small')}</section>`;
+    const rows = (s.rows || []).slice(0, 8).map((r) => `<div class="project-row"><div><div class="item-title">${esc(r.instruction)}</div><div class="meta">Expected: ${esc(r.expected)}</div></div><div class="muted">Got: ${esc(r.got)}</div><span></span><span class="status ${r.pass ? 'complete' : ''}">${r.pass ? 'Matches' : 'Different'}</span></div>`).join('');
+    return `<section class="card span-12"><div class="card-head"><div><div class="label">${esc(label)}</div><h2>${Math.round((s.pass_rate || 0) * 100)}% passed</h2></div><span class="pill">${s.n} checked${s.already_scored ? ' · saved result' : ''}</span></div>
+      <div class="metric"><div class="row"><span>Average similarity</span><span>${Math.round((s.avg_f1 || 0) * 100)}%</span></div>${h.meter(Math.round((s.avg_f1 || 0) * 100), true, 'Average similarity')}</div>
+      ${split === 'held_out' ? '<p class="meta">Held-out examples are checked once, with the saved result shown after that.</p>' : ''}
+      ${rows}</section>`;
+  }
+
+  async function loadScores(runId) {
+    try {
+      const res = await api.evaluationScores(runId);
+      if (res.status === 200 && res.data) state.scores = res.data.scores || {};
+    } catch { /* scores stay empty */ }
+  }
+
+  async function renderScreen() {
+    const view = h.$('#view');
+    if (!view) return;
+    const generation = h.bumpGeneration();
+    const run = await completedRun();
+    if (h.isStale(generation)) return;
+    if (run) await loadScores(run.id);
+    if (h.isStale(generation)) return;
+    state.selectedRunId = run ? run.id : null;
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.')}
+      <div class="grid">
+        ${run ? `
+        <section class="card span-12"><div class="card-head"><div><div class="label">Run #${esc(run.id)} · ${esc(run.repo_id)}</div><h2>Ask both models</h2></div><span class="status complete">Trained</span></div>
+          ${promptFormHtml('eval-ask-advanced')}
+          ${compareHtml(state.result)}
+        </section>
+        ${scoreCardHtml('validation', 'Checking examples')}
+        ${scoreCardHtml('held_out', 'Held-out examples')}`
+        : `<section class="card span-12">${h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`}
+      </div>
+    </div>`;
+    h.finishRender(view);
+  }
+
+  async function score(runId, split) {
+    state.error = '';
+    try {
+      const res = await api.scoreRun(runId, split);
+      if (res.status === 200 && res.data) state.scores[split] = res.data;
+      else state.error = (res.data && res.data.error && res.data.error.message) || 'Checking failed. Try again.';
+    } catch (err) {
+      state.error = err && err.message ? err.message : 'Checking failed. Try again.';
+    }
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+  }
+
+  window.TS.evaluation = { state, guidedTryHtml, renderScreen, ask, score, completedRun };
+})();

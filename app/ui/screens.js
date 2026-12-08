@@ -1,10 +1,10 @@
 'use strict';
-/* screens.js — Projects home, Evaluation and Library.
+/* screens.js — Projects home and Library.
  * Projects uses the original markup (page-head, hero wordmark card, Next
  * step card, machine card, project rows) with real step state; the project
  * list itself is sample data (no projects backend yet) and is badged.
- * Evaluation and Library are unbuilt: original layout, sample content from
- * sample-data.js, visibly badged, controls disabled ("Coming soon").
+ * Evaluation lives in evaluation.js (real compare + scoring).
+ * Library is still unbuilt sample layout, visibly badged.
  */
 window.TS = window.TS || {};
 
@@ -104,23 +104,7 @@ window.TS = window.TS || {};
     h.finishRender(view);
   }
 
-  function renderEvaluation() {
-    const view = h.$('#view');
-    if (!view) return;
-    const ev = h.sample().evaluation || {};
-    view.innerHTML = `<div class="page">
-      ${h.pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.', h.comingSoonButton('Run test'))}
-      <div class="grid">
-        <section class="card span-12"><div class="card-head"><div><div class="label">Test prompt</div></div>${h.sampleBadge()}</div><div class="field"><label for="test-prompt">Test prompt</label><textarea id="test-prompt" disabled>${h.esc(ev.prompt || '')}</textarea></div></section>
-        <section class="card span-12"><div class="card-head"><div><div class="label">Sample comparison</div></div>${h.sampleBadge()}</div><div class="compare"><div><div class="label">Original model</div><div class="response" id="base-response">${h.esc(ev.baseResponse || '')}</div></div><div><div class="label">Trained model</div><div class="response" id="tuned-response">${h.esc(ev.tunedResponse || '')}</div></div></div></section>
-        <section class="card"><div class="label">Intent match</div><div class="big">${h.esc(ev.intentPct)}%</div>${h.meter(Number(ev.intentPct) || 0, true, 'Intent match (sample)')}</section>
-        <section class="card"><div class="label">Format consistency</div><div class="big">${h.esc(ev.formatPct)}%</div>${h.meter(Number(ev.formatPct) || 0, true, 'Format consistency (sample)')}</section>
-        <section class="card"><div class="label">Memorization risk</div><div class="big">${h.esc(ev.memorizationLabel)}</div>${h.meter(Number(ev.memorizationPct) || 0, false, 'Memorization risk (sample)')}<p class="takeaway">${h.esc(ev.memorizationCopy || '')}</p></section>
-      </div>
-      <p class="meta">Sample data — evaluation is not built yet. Scores above show the intended layout only.</p>
-    </div>`;
-    h.finishRender(view);
-  }
+  // Evaluation is rendered by evaluation.js (real compare + scoring).
 
   function renderLibrary() {
     const view = h.$('#view');
@@ -147,5 +131,5 @@ window.TS = window.TS || {};
     h.finishRender(view);
   }
 
-  window.TS.screens = { renderProjects, renderEvaluation, renderLibrary, nextStepState };
+  window.TS.screens = { renderProjects, renderLibrary, nextStepState };
 })();

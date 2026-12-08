@@ -215,6 +215,9 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/training/job', { method: 'GET', path: '/v1/system/training/job' }],
   ['POST /v1/system/training/stop', { method: 'POST', path: '/v1/system/training/stop' }],
   ['POST /v1/system/training/resume', { method: 'POST', path: '/v1/system/training/resume' }],
+  ['POST /v1/system/evaluation/ask', { method: 'POST', path: '/v1/system/evaluation/ask' }],
+  ['POST /v1/system/evaluation/score', { method: 'POST', path: '/v1/system/evaluation/score' }],
+  ['GET /v1/system/evaluation/scores', { method: 'GET', path: '/v1/system/evaluation/scores' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
@@ -235,7 +238,7 @@ ipcMain.handle('ts:request', async (_event, payload) => {
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
   // Spike training and dataset imports can legitimately take minutes.
-  const timeoutMs = route.path.endsWith('/spike-training')
+  const timeoutMs = route.path.endsWith('/spike-training') || route.path.includes('/evaluation/')
     ? 1800_000
     : route.path.includes('/datasets/') ? 120_000 : 30000;
   const resp = await fetch(url, {

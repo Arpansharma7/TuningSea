@@ -51,6 +51,9 @@ window.TS = window.TS || {};
     trainingJob(id) { const desktop = bridge(); return desktop ? desktop.trainingJob(id) : unavailable(); },
     stopTraining(jobId, pause) { const desktop = bridge(); return desktop ? desktop.stopTraining(jobId, pause) : unavailable(); },
     resumeTraining(jobId) { const desktop = bridge(); return desktop ? desktop.resumeTraining(jobId) : unavailable(); },
+    askModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.askModel(runId, prompt) : unavailable(); },
+    scoreRun(runId, split) { const desktop = bridge(); return desktop ? desktop.scoreRun(runId, split) : unavailable(); },
+    evaluationScores(runId) { const desktop = bridge(); return desktop ? desktop.evaluationScores(runId) : unavailable(); },
     restartBackend() { const desktop = bridge(); return desktop ? desktop.restartBackend() : unavailable(); },
     onEvent(callback) {
       const desktop = bridge();

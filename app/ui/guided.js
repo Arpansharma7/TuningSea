@@ -148,18 +148,16 @@ window.TS = window.TS || {};
     if (h.isStale(generation)) return;
     const job = window.TS.training.state.job;
     const completed = Boolean(job && job.status === 'completed');
+    if (completed) window.TS.evaluation.state.selectedRunId = job.id;
     view.innerHTML = pageWrap('try', 'Guided setup', S.tryTitle || 'Try it', '',
-      `<section class="card span-12">
-        <div class="label">${h.esc(stepLabels()[4] || 'Try it')}</div>
-        <h1>${h.esc(S.tryTitle || 'Try it')}</h1>
-        ${completed
-          ? `<p class="muted">${h.esc(S.trainDone || '')}</p>
-             <div class="metric"><div class="row"><span>Output</span><span>${h.esc(job.output_dir || '')}</span></div></div>
-             <p class="muted">Asking the trained model questions is not built yet — the trained adapter is saved in the folder above and listed in Runs.</p>
-             ${h.button('Open Runs', 'guided-goto-runs', 'big-action')}`
-          : `<p class="muted">${h.esc(S.tryBody || '')}</p>
-             ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}`}
-      </section>`);
+      completed
+        ? window.TS.evaluation.guidedTryHtml(job)
+        : `<section class="card span-12">
+            <div class="label">${h.esc(stepLabels()[4] || 'Try it')}</div>
+            <h1>${h.esc(S.tryTitle || 'Try it')}</h1>
+            <p class="muted">${h.esc(job ? (S.tryBody || '') : (S.tryNoRun || 'Train a model first, then come back here to try it.'))}</p>
+            ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}
+          </section>`);
     h.finishRender(view);
   }
 

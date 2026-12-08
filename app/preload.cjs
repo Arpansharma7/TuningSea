@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld('tuningSea', {
   trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${id}` }),
   stopTraining: (jobId, pause) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/stop', body: { job_id: jobId, pause } }),
   resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
+  // slice 5: compare base vs tuned, score validation / held-out splits
+  askModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/ask', body: { run_id: runId, prompt } }),
+  scoreRun: (runId, split) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/score', body: { run_id: runId, split } }),
+  evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${runId}` }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

@@ -120,6 +120,9 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   );
   assert.ok(app.includes('goal-download'), 'goal consent + model download wired');
   assert.ok(app.includes('renderScreen'), 'feature screens wired');
+  assert.ok(fs.existsSync(path.join(ui, 'evaluation.js')), 'evaluation module exists');
+  assert.ok(app.includes('eval-ask-guided') && app.includes('eval-score-held_out'), 'evaluation actions wired');
+  assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),
     'sleep prevention via powerSaveBlocker in main'
@@ -278,6 +281,8 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/training/start`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/training/jobs`, method: 'GET' },
       { path: `${base}/v1/system/training/stop`, method: 'POST', body: '{"job_id":1}' },
+      { path: `${base}/v1/system/evaluation/ask`, method: 'POST', body: '{"run_id":1,"prompt":"hi"}' },
+      { path: `${base}/v1/system/evaluation/score`, method: 'POST', body: '{"run_id":1,"split":"validation"}' },
     ];
     for (const route of protectedRoutes) {
       const res = await fetch(route.path, {
@@ -295,7 +300,7 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal(hwRes.status, 200);
     const hw = await hwRes.json();
     assert.ok(typeof hw.checked_at === 'string' && !Number.isNaN(Date.parse(hw.checked_at)));
-    assert.equal(hw.schema_version, 2);
+    assert.equal(hw.schema_version, 3);
     assert.ok(hw.ram.total_bytes > 0, 'RAM measured');
     assert.ok(hw.ram.available_bytes >= 0 && hw.ram.available_bytes <= hw.ram.total_bytes);
     assert.ok(hw.cpu.logical_cores >= 1, 'CPU cores measured');
@@ -492,6 +497,22 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     const preflightErr = (await noModelStart.json()).error;
     assert.equal(preflightErr.code, 'model_not_installed');
     assert.ok(Array.isArray(preflightErr.blockers) && preflightErr.blockers.length >= 1);
+
+    // evaluation (slice 5): unknown run + bad split are plain coded errors
+    const badAsk = await fetch(`${base}/v1/system/evaluation/ask`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 999999, prompt: 'hi?' }),
+    });
+    assert.equal(badAsk.status, 404);
+    assert.equal((await badAsk.json()).error.code, 'job_not_found');
+    const badScore = await fetch(`${base}/v1/system/evaluation/score`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 999999, split: 'train' }),
+    });
+    assert.equal(badScore.status, 422);
+    assert.equal((await badScore.json()).error.code, 'invalid_split');
   } finally {
     await stopBackend({ proc, dataDir });
   }

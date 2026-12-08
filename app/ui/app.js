@@ -36,7 +36,7 @@ window.TS = window.TS || {};
       case 'data': window.TS.data.renderScreen(); return;
       case 'models': window.TS.models.renderScreen(); return;
       case 'runs': window.TS.training.renderScreen(); return;
-      case 'evaluation': window.TS.screens.renderEvaluation(); return;
+      case 'evaluation': window.TS.evaluation.renderScreen(); return;
       case 'library': window.TS.screens.renderLibrary(); return;
       case 'settings': window.TS.settings.renderSettings(); return;
       default: window.TS.screens.renderProjects();
@@ -106,6 +106,18 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'token-save') { window.TS.settings.saveToken(); return; }
+    if (action === 'eval-ask-guided' || action === 'eval-ask-advanced') {
+      const prompt = (h.$('#eval-prompt') || {}).value || '';
+      const runId = window.TS.evaluation.state.selectedRunId || (window.TS.training.state.job && window.TS.training.state.job.id);
+      window.TS.evaluation.ask(runId, prompt);
+      return;
+    }
+    if (action === 'eval-score-validation' || action === 'eval-score-held_out') {
+      const split = action === 'eval-score-held_out' ? 'held_out' : 'validation';
+      window.TS.evaluation.score(window.TS.evaluation.state.selectedRunId, split);
+      return;
+    }
+    if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
     if (action === 'train-start') { window.TS.training.startFlow(); return; }
     if (action === 'train-start-advanced') {
       const repoId = (h.$('#train-repo') || {}).value || '';

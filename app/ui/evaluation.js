@@ -19,9 +19,16 @@ window.TS = window.TS || {};
     selectedRunId: null,
   };
 
+  let askSeq = 0;
+  let scoreSeq = 0;
+  let scoresSeq = 0;
+
   function selectRun(runId) {
     const next = runId == null ? null : Number(runId);
     if (state.selectedRunId !== next) {
+      askSeq += 1;
+      scoreSeq += 1;
+      scoresSeq += 1;
       state.selectedRunId = next;
       state.result = null;
       state.scores = {};
@@ -59,21 +66,27 @@ window.TS = window.TS || {};
   }
 
   async function ask(runId, prompt) {
-    if (!runId || !prompt || !prompt.trim()) return;
+    if (!runId || !prompt || !prompt.trim() || state.busy) return;
     selectRun(runId);
+    const id = Number(runId);
+    const seq = ++askSeq;
     state.prompt = prompt;
     state.busy = true;
     state.error = '';
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     try {
-      const res = await api.askModel(runId, prompt.trim());
+      const res = await api.askModel(id, prompt.trim());
+      if (seq !== askSeq || state.selectedRunId !== id) return;
       if (res.status === 200 && res.data) state.result = res.data;
       else state.error = (res.data && res.data.error && res.data.error.message) || 'Asking failed. Try again.';
     } catch (err) {
-      state.error = err && err.message ? err.message : 'Asking failed. Try again.';
+      if (seq === askSeq && state.selectedRunId === id) {
+        state.error = err && err.message ? err.message : 'Asking failed. Try again.';
+      }
+    } finally {
+      state.busy = false;
+      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     }
-    state.busy = false;
-    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
   }
 
   function guidedTryHtml(run) {
@@ -94,15 +107,18 @@ window.TS = window.TS || {};
     const s = state.scores[split];
     if (!s) return `<section class="card"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p>${h.button(`Check ${label.toLowerCase()}`, `eval-score-${split}`, 'ghost small', state.busy)}</section>`;
     const rows = (s.rows || []).slice(0, 8).map((r) => `<div class="project-row"><div><div class="item-title">${esc(r.instruction)}</div><div class="meta">Expected: ${esc(r.expected)}</div></div><div class="muted">Got: ${esc(r.got)}</div><span></span><span class="status ${r.pass ? 'complete' : ''}">${r.pass ? 'Matches' : 'Different'}</span></div>`).join('');
-    return `<section class="card span-12"><div class="card-head"><div><div class="label">${esc(label)}</div><h2>${Math.round((s.pass_rate || 0) * 100)}% passed</h2></div><span class="pill">${s.n} checked${s.already_scored ? ' · saved result' : ''}</span></div>
+    return `<section class="card span-12"><div class="card-head"><div><div class="label">${esc(label)}</div><h2>${Math.round((s.pass_rate || 0) * 100)}% passed</h2></div><span class="pill">${esc(s.n)} checked${s.already_scored ? ' · saved result' : ''}</span></div>
       <div class="metric"><div class="row"><span>Average similarity</span><span>${Math.round((s.avg_f1 || 0) * 100)}%</span></div>${h.meter(Math.round((s.avg_f1 || 0) * 100), true, 'Average similarity')}</div>
       ${split === 'held_out' ? '<p class="meta">Held-out examples are checked once, with the saved result shown after that.</p>' : ''}
       ${rows}</section>`;
   }
 
   async function loadScores(runId) {
+    const id = Number(runId);
+    const seq = ++scoresSeq;
     try {
-      const res = await api.evaluationScores(runId);
+      const res = await api.evaluationScores(id);
+      if (seq !== scoresSeq || state.selectedRunId !== id) return;
       if (res.status === 200 && res.data) state.scores = res.data.scores || {};
     } catch { /* scores stay empty */ }
   }
@@ -111,7 +127,18 @@ window.TS = window.TS || {};
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
-    const run = await completedRun();
+    // Honor a preselected completed run (e.g. Open in Evaluation from
+    // History) when it is still completed; otherwise fall back to newest.
+    let run = null;
+    const preselected = state.selectedRunId;
+    if (preselected != null) {
+      try {
+        const res = await api.trainingJob(preselected);
+        if (res.status === 200 && res.data && res.data.status === 'completed') run = res.data;
+      } catch { /* fall back below */ }
+      if (h.isStale(generation)) return;
+    }
+    if (!run) run = await completedRun();
     if (h.isStale(generation)) return;
     selectRun(run ? run.id : null);
     if (run) await loadScores(run.id);
@@ -135,18 +162,24 @@ window.TS = window.TS || {};
   async function score(runId, split) {
     if (!runId || state.busy) return;
     selectRun(runId);
+    const id = Number(runId);
+    const seq = ++scoreSeq;
     state.error = '';
     state.busy = true;
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     try {
-      const res = await api.scoreRun(runId, split);
+      const res = await api.scoreRun(id, split);
+      if (seq !== scoreSeq || state.selectedRunId !== id) return;
       if (res.status === 200 && res.data) state.scores[split] = res.data;
       else state.error = (res.data && res.data.error && res.data.error.message) || 'Checking failed. Try again.';
     } catch (err) {
-      state.error = err && err.message ? err.message : 'Checking failed. Try again.';
+      if (seq === scoreSeq && state.selectedRunId === id) {
+        state.error = err && err.message ? err.message : 'Checking failed. Try again.';
+      }
+    } finally {
+      state.busy = false;
+      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     }
-    state.busy = false;
-    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
   }
 
   window.TS.evaluation = { state, guidedTryHtml, renderScreen, ask, score, completedRun, selectRun };

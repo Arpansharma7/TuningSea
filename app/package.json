@@ -11,7 +11,7 @@
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check ui/strings.js && node --check ui/sample-data.js && node --check ui/api.js && node --check ui/helpers.js && node --check ui/runtime.js && node --check ui/machine.js && node --check ui/data.js && node --check ui/models.js && node --check ui/training.js && node --check ui/evaluation.js && node --check ui/library.js && node --check ui/settings.js && node --check ui/guided.js && node --check ui/screens.js && node --check ui/app.js",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check forge.config.cjs && node --check ui/strings.js && node --check ui/sample-data.js && node --check ui/api.js && node --check ui/helpers.js && node --check ui/runtime.js && node --check ui/machine.js && node --check ui/data.js && node --check ui/models.js && node --check ui/training.js && node --check ui/evaluation.js && node --check ui/library.js && node --check ui/history.js && node --check ui/settings.js && node --check ui/guided.js && node --check ui/screens.js && node --check ui/app.js",
     "test": "node --test tests/backend.test.cjs && uv run pytest -q",
     "test:node": "node --test tests/backend.test.cjs",
     "test:python": "uv run pytest -q",

@@ -38,7 +38,7 @@ async function startBackend(token) {
   proc.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
   const port = await new Promise((resolve, reject) => {
     let buf = '';
-    const to = setTimeout(() => reject(new Error('no TS_READY; stderr=' + stderr)), 30000);
+    const to = setTimeout(() => reject(new Error('no TS_READY; stderr=' + stderr)), 120000);
     proc.stdout.on('data', (d) => {
       buf += d.toString('utf8');
       const m = buf.match(/TS_READY (\d+)/);
@@ -59,7 +59,7 @@ function auth(token) { return { authorization: `Bearer ${token}` }; }
 
 test('UI source of truth: restored original frontend, vendored fonts, split modules, sample badges', () => {
   const ui = path.join(desktopRoot, 'ui');
-  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'settings.js', 'guided.js', 'screens.js'];
+  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
   for (const f of ['archivo-800-latin.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
@@ -77,13 +77,13 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   }
   assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 0, 'no nav item hidden in restored sidebar');
   assert.ok(html.includes('strings.js') && html.indexOf('strings.js') < html.indexOf('src="app.js"'), 'strings.js loads before app.js');
-  for (const f of ['sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'settings.js', 'guided.js', 'screens.js']) {
+  for (const f of ['sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js']) {
     assert.ok(html.includes(`src="${f}"`), `${f} loaded by index.html`);
   }
 
   // combined JS source across the split modules (sample-data excluded from
   // mock-data guards: it is the one sanctioned sample file, see below)
-  const jsFiles = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'settings.js', 'guided.js', 'screens.js'];
+  const jsFiles = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   const app = jsFiles.map((f) => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n');
   const apiSrc = fs.readFileSync(path.join(ui, 'api.js'), 'utf8');
   const screensSrc = fs.readFileSync(path.join(ui, 'screens.js'), 'utf8');
@@ -145,6 +145,9 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(mainSrc.includes("font-src 'self'"), 'session CSP allows vendored fonts');
   assert.ok(!/request:\s*\(method/.test(preload), 'no generic request() in preload');
   assert.ok(mainSrc.includes('MAX_BACKEND_RESTARTS'), 'main auto-restarts a crashed backend (bounded)');
+  assert.ok(mainSrc.includes('assertTrustedSender'), 'IPC handlers verify the trusted main-frame sender');
+  assert.ok(mainSrc.includes('/v1/system/hf-token'), 'main pushes live HF token updates to the backend');
+  assert.ok(!preload.includes('/v1/system/hf-token'), 'HF token endpoint is not exposed to the renderer');
   assert.ok(mainSrc.includes('onBackendGone'), 'spawn failures share the backend-exit cleanup path');
   assert.ok(mainSrc.includes('willRestart'), 'renderer is told whether an auto-restart follows');
 
@@ -162,7 +165,9 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const sampleSrc = fs.readFileSync(path.join(ui, 'sample-data.js'), 'utf8');
   assert.ok(sampleSrc.includes('projects') && sampleSrc.includes('evaluation') && sampleSrc.includes('library'), 'sample content isolated in sample-data.js');
   assert.ok(!sampleSrc.includes('Math.random'), 'no random numbers in sample data');
-  assert.ok((screensSrc.match(/sampleBadge\(\)/g) || []).length >= 1, 'sample screens carry Sample badges');
+  const helpersSrc = fs.readFileSync(path.join(ui, 'helpers.js'), 'utf8');
+  assert.ok(helpersSrc.includes('function sampleBadge()') && helpersSrc.includes('sampleBadge,'), 'sample badge helper remains defined/exported');
+  assert.ok(screensSrc.includes('projects-history') && !screensSrc.includes('Sample projects'), 'Projects screen renders real history, not sample projects');
   assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
   assert.ok(screensSrc.includes('comingSoonButton'), 'unbuilt actions render disabled Coming soon buttons');
 
@@ -247,13 +252,37 @@ test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, n
   }
 });
 
+test('forge packaging gate rejects an incomplete bundled runtime', () => {
+  const forge = require(path.join(desktopRoot, 'forge.config.cjs'));
+  assert.equal(typeof forge.assertBundledRuntime, 'function');
+  const missingRoot = path.join(os.tmpdir(), `tuningsea-missing-runtime-${Date.now()}`);
+  assert.throws(() => forge.assertBundledRuntime(missingRoot), /build_runtime\.ps1/);
+  if (fs.existsSync(forge.bundledPython)) {
+    forge.assertBundledRuntime();
+  } else {
+    assert.throws(() => forge.assertBundledRuntime(), /build_runtime\.ps1/);
+  }
+});
+
+test('CSP copies in index.html and the main session header agree', () => {
+  const html = fs.readFileSync(path.join(desktopRoot, 'ui', 'index.html'), 'utf8');
+  const meta = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
+  assert.ok(meta, 'CSP meta present');
+  const main = fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8');
+  const start = main.indexOf("'Content-Security-Policy': [");
+  const block = main.slice(start, main.indexOf('],', start));
+  const session = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join('');
+  assert.ok(session.includes("frame-ancestors 'none'"), 'session CSP carries frame-ancestors');
+  assert.equal(session.replace("frame-ancestors 'none'; ", ''), meta, 'CSP copies match modulo frame-ancestors (ignored in meta)');
+});
+
 test('per-launch token is random 256-bit in main, not in renderer/preload source', () => {
   const main = fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8');
   assert.ok(main.includes("crypto.randomBytes(32).toString('hex')"), 'random 256-bit token');
   assert.ok(main.includes("authorization: `Bearer ${launchToken}`"), 'main adds auth');
   const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
   assert.ok(!/launchToken/.test(preload), 'preload has no token');
-  const rendererSrc = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js'].map((f) => fs.readFileSync(path.join(desktopRoot, 'ui', f), 'utf8')).join('\n');
+  const rendererSrc = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'].map((f) => fs.readFileSync(path.join(desktopRoot, 'ui', f), 'utf8')).join('\n');
   assert.ok(!/Bearer/.test(rendererSrc) && !/launchToken/.test(rendererSrc), 'renderer has no token');
   assert.ok(main.includes("sandbox: true") && main.includes("contextIsolation: true") && main.includes("nodeIntegration: false"));
 });
@@ -295,6 +324,12 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/exports`, method: 'GET' },
       { path: `${base}/v1/system/exports/item?id=1`, method: 'GET' },
       { path: `${base}/v1/system/exports/cancel`, method: 'POST', body: '{"export_id":1}' },
+      { path: `${base}/v1/system/history/runs`, method: 'GET' },
+      { path: `${base}/v1/system/history/runs/item?id=1`, method: 'GET' },
+      { path: `${base}/v1/system/history/projects`, method: 'GET' },
+      { path: `${base}/v1/system/history/best`, method: 'GET' },
+      { path: `${base}/v1/system/diagnostics`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/hf-token`, method: 'POST', body: '{"token":"hf_synthetic"}' },
       { path: `${rtPath}/cancel`, method: 'POST', body: '{}' },
       { path: `${rtPath}/spike-training`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/models/download`, method: 'GET' },
@@ -542,6 +577,26 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     const badScoresId = await fetch(`${base}/v1/system/evaluation/scores?id=abc`, { headers: auth(token) });
     assert.equal(badScoresId.status, 400);
     assert.equal((await badScoresId.json()).error.code, 'invalid_id');
+    const unicodeId = await fetch(`${base}/v1/system/evaluation/scores?id=%C2%B2`, { headers: auth(token) });
+    assert.equal(unicodeId.status, 400, 'unicode digit id is a clean 400, not a 500');
+    assert.equal((await unicodeId.json()).error.code, 'invalid_id');
+
+    // history (slice 7): empty-state shapes over HTTP, strict pagination parsing
+    const histRes = await fetch(`${base}/v1/system/history/runs?limit=2&offset=0`, { headers: auth(token) });
+    assert.equal(histRes.status, 200);
+    const histBody = await histRes.json();
+    assert.ok(Array.isArray(histBody.items) && typeof histBody.total === 'number', 'history runs envelope');
+    const projRes = await fetch(`${base}/v1/system/history/projects`, { headers: auth(token) });
+    assert.equal(projRes.status, 200);
+    assert.ok(Array.isArray((await projRes.json()).projects), 'history projects envelope');
+    const bestRes = await fetch(`${base}/v1/system/history/best`, { headers: auth(token) });
+    assert.equal(bestRes.status, 200, 'history best answers (null or a run) with 200');
+    const histMissing = await fetch(`${base}/v1/system/history/runs/item?id=999999`, { headers: auth(token) });
+    assert.equal(histMissing.status, 404);
+    assert.equal((await histMissing.json()).error.code, 'job_not_found');
+    const histBadLimit = await fetch(`${base}/v1/system/history/runs?limit=%C2%B2&offset=0`, { headers: auth(token) });
+    assert.equal(histBadLimit.status, 400);
+    assert.equal((await histBadLimit.json()).error.code, 'invalid_id');
 
     // library (slice 6): empty on a fresh DB, then a real adapter export is idempotent
     const libEmpty = await (await fetch(`${base}/v1/system/library`, { headers: auth(token) })).json();

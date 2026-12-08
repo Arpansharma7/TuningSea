@@ -26,6 +26,7 @@ window.TS = window.TS || {};
   };
 
   const ACTIVE = ['queued', 'validating', 'running', 'verifying'];
+  let askSeq = 0;
 
   function esc(v) { return h.esc(v == null ? '' : v); }
 
@@ -91,9 +92,13 @@ window.TS = window.TS || {};
 
   function pollExports() {
     clearTimeout(state.timer);
+    state.pollGen = (state.pollGen || 0) + 1;
+    const epoch = state.pollGen;
     const tick = async () => {
+      if (epoch !== state.pollGen) return;
       try {
         const res = await api.exports();
+        if (epoch !== state.pollGen) return;
         if (api.ok(res) && res.data) state.exports = res.data.exports || [];
         refreshExportPanels();
         const active = state.exports.some((e) => ACTIVE.includes(String(e.status)));
@@ -101,11 +106,18 @@ window.TS = window.TS || {};
           state.timer = setTimeout(tick, 1500);
           return;
         }
-        // Terminal transition: refresh the whole screen once so destinations
-        // and artwork appear, preserving any typed chat prompt via state.
+        // Terminal transition: refresh the owning screen once so destinations
+        // appear, preserving any typed chat prompt via state. Never redraw an
+        // unrelated screen (that would discard unsaved input there).
         await ensureItems(true);
-        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
-      } catch { /* backend restarting: stop polling */ }
+        if (epoch !== state.pollGen) return;
+        const route = window.TS.shell && window.TS.shell.currentRoute();
+        if (route === 'library' || route === 'guided') window.TS.shell.render(window.TS.shell.currentRoute());
+      } catch {
+        if (epoch === state.pollGen && state.exports.some((e) => ACTIVE.includes(String(e.status)))) {
+          state.timer = setTimeout(tick, 1500);
+        }
+      }
     };
     if (state.exports.some((e) => ACTIVE.includes(String(e.status)))) {
       state.timer = setTimeout(tick, 1500);
@@ -157,20 +169,29 @@ window.TS = window.TS || {};
   }
 
   async function ask(runId, prompt) {
+    if (state.chatBusy) return;
     state.chatPrompt = prompt || '';
     if (!runId || !state.chatPrompt.trim()) return;
+    const id = Number(runId);
+    const seq = ++askSeq;
     state.chatBusy = true;
     state.error = '';
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     try {
-      const res = await api.chatModel(Number(runId), state.chatPrompt.trim());
+      const res = await api.chatModel(id, state.chatPrompt.trim());
+      if (seq !== askSeq || state.selectedRunId !== id) return;
       if (res.status === 200 && res.data) state.chatResult = res.data;
       else state.error = (res.data && res.data.error && res.data.error.message) || 'Asking failed. Try again.';
     } catch (err) {
-      state.error = err && err.message ? err.message : 'Asking failed. Try again.';
+      if (seq === askSeq && state.selectedRunId === id) {
+        state.error = err && err.message ? err.message : 'Asking failed. Try again.';
+      }
+    } finally {
+      if (seq === askSeq) {
+        state.chatBusy = false;
+        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      }
     }
-    state.chatBusy = false;
-    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
   }
 
   function selectedItem() {

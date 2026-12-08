@@ -60,6 +60,11 @@ window.TS = window.TS || {};
     exports(runId) { const desktop = bridge(); return desktop ? desktop.exports(runId) : unavailable(); },
     exportItem(id) { const desktop = bridge(); return desktop ? desktop.exportItem(id) : unavailable(); },
     cancelExport(exportId) { const desktop = bridge(); return desktop ? desktop.cancelExport(exportId) : unavailable(); },
+    historyRuns(params) { const desktop = bridge(); return desktop ? desktop.historyRuns(params) : unavailable(); },
+    historyRunDetail(id) { const desktop = bridge(); return desktop ? desktop.historyRunDetail(id) : unavailable(); },
+    historyProjects() { const desktop = bridge(); return desktop ? desktop.historyProjects() : unavailable(); },
+    historyBest() { const desktop = bridge(); return desktop ? desktop.historyBest() : unavailable(); },
+    saveDiagnostics() { const desktop = bridge(); return desktop ? desktop.saveDiagnostics() : unavailable(); },
     restartBackend() { const desktop = bridge(); return desktop ? desktop.restartBackend() : unavailable(); },
     onEvent(callback) {
       const desktop = bridge();

@@ -1,8 +1,9 @@
 'use strict';
 /* screens.js — Projects home.
  * Projects uses the original markup (page-head, hero wordmark card, Next
- * step card, machine card, project rows) with real step state; the project
- * list itself is sample data (no projects backend yet) and is badged.
+ * step card, machine card) with real step state; the project/run list below
+ * is real run history (slice 7, history.js) grouped by dataset. There is no
+ * projects backend entity, so "New project" stays a Coming soon control.
  * Evaluation lives in evaluation.js; Library lives in library.js.
  */
 window.TS = window.TS || {};
@@ -70,8 +71,6 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const ns = nextStepState();
     const stepsHtml = ns.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('');
-    const sample = h.sample();
-    const projects = sample.projects || [];
     view.innerHTML = `<div class="page">
       ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.comingSoonButton('New project'))}
       <div class="grid">
@@ -88,19 +87,33 @@ window.TS = window.TS || {};
           : `<section class="card"><div class="label">Your computer</div>
              <p class="muted">${hwError ? `Couldn't check this computer yet (${h.esc(hwError)}).` : 'Checking this computer…'}</p>
              ${hwError ? h.button('Restart local backend', 'backend-retry') : ''}</section>`}
-        <section class="card span-12">
-          <div class="card-head"><div><div class="label">Projects on this computer</div><h2>Sample projects</h2></div><span>${h.sampleBadge()} <span class="pill">Stored locally</span></span></div>
-          <p class="meta">Sample data — projects are not stored in TuningSea yet. The guided path above works with real data today.</p>
-          ${projects.map((p) => `<div class="project-row">
-            <div><div class="item-title">${h.esc(p.name)}</div><div class="muted">${h.esc(p.goal)}</div><div class="meta">${h.esc(p.model)} / ${h.esc(p.data)}</div></div>
-            <div><span class="status ${h.statusClass(p.status)}">${h.esc(h.statusText(p.status))}</span><div class="meta">Updated ${h.esc(String(p.updated).toLowerCase())}</div></div>
-            <div>${h.meter(p.status === 'COMPLETE' ? 100 : p.status === 'READY TO TRAIN' ? 72 : 38, true, `${p.name} progress`)}<div class="meta">${p.status === 'COMPLETE' ? 'Done · 100%' : p.status === 'READY TO TRAIN' ? 'Ready to train · 72%' : 'Review data · 38%'}</div></div>
-            ${h.comingSoonButton('Open', 'ghost small')}
-          </div>`).join('')}
+        <section class="card span-12" id="projects-history">
+          <div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div><span class="pill">Stored locally</span></div>
+          <p class="muted">Loading your project history…</p>
         </section>
       </div>
     </div>`;
     h.finishRender(view);
+    // Real history (slice 7): the hero / Next step / machine cards above are
+    // already painted; fill the history section once the backend answers.
+    const historyHost = h.$('#projects-history', view);
+    const hist = window.TS.history;
+    if (historyHost && hist && typeof hist.renderProjectsHistoryHtml === 'function'
+      && typeof hist.loadProjects === 'function' && typeof hist.loadRuns === 'function') {
+      historyHost.innerHTML = hist.renderProjectsHistoryHtml(historyHost);
+      const reloadHistory = () => {
+        if (h.isStale(generation)) return;
+        const el = h.$('#projects-history', view);
+        if (el) hist.renderProjectsHistoryHtml(el);
+      };
+      let loading;
+      try {
+        loading = typeof hist.loadAll === 'function' ? hist.loadAll() : Promise.all([hist.loadProjects(), hist.loadRuns()]);
+      } catch { loading = null; }
+      Promise.resolve(loading).then(reloadHistory, reloadHistory);
+    } else if (historyHost) {
+      historyHost.innerHTML = '<p class="muted">Project history is unavailable in this build.</p>';
+    }
   }
 
   // Evaluation is rendered by evaluation.js (real compare + scoring).

@@ -118,6 +118,24 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
+    if (action.startsWith('history-open:')) { window.TS.history.openProject(action.slice('history-open:'.length)); return; }
+    if (action === 'history-clear-filter') { window.TS.history.clearFilter(); return; }
+    if (action === 'history-refresh' || action === 'history-retry') { window.TS.history.refresh(); return; }
+    if (action === 'history-apply-filters') { window.TS.history.applyFiltersFromDom(); return; }
+    if (action === 'history-page-prev') { window.TS.history.prevPage(); return; }
+    if (action === 'history-page-next') { window.TS.history.nextPage(); return; }
+    if (action.startsWith('history-detail:')) { window.TS.history.openDetail(action.slice('history-detail:'.length)); return; }
+    if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
+    if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
+    if (action.startsWith('history-open-library:')) {
+      window.TS.history.openInLibrary(action.slice('history-open-library:'.length));
+      return;
+    }
+    if (action.startsWith('history-open-evaluation:')) {
+      window.TS.history.openInEvaluation(action.slice('history-open-evaluation:'.length));
+      return;
+    }
+    if (action === 'diagnostics-save') { window.TS.history.saveDiagnostics(); return; }
     if (action === 'guided-goto-projects') { navigate('projects'); return; }
     if (action.startsWith('library-select:')) {
       window.TS.library.state.selectedRunId = Number(action.slice('library-select:'.length));
@@ -143,6 +161,8 @@ window.TS = window.TS || {};
     }
     if (action === 'train-start') { window.TS.training.startFlow(); return; }
     if (action === 'train-start-advanced') {
+      if (window.TS.training.state.starting) return;
+      window.TS.training.state.starting = true;
       const repoId = (h.$('#train-repo') || {}).value || '';
       const stem = ((h.$('#train-stem') || {}).value || '').trim();
       const tier = (h.$('#train-tier') || {}).value || 'low';
@@ -159,7 +179,8 @@ window.TS = window.TS || {};
             const e2 = (res.data && res.data.error) || {};
             errEl.textContent = e2.message || 'Training could not start.';
           }
-        }).catch((err) => { if (errEl) errEl.textContent = String(err && err.message ? err.message : err); });
+        }).catch((err) => { if (errEl) errEl.textContent = String(err && err.message ? err.message : err); })
+        .finally(() => { window.TS.training.state.starting = false; });
       return;
     }
     if (action === 'train-pause') { window.TS.training.pause(); return; }
@@ -244,6 +265,13 @@ window.TS = window.TS || {};
         if (window.TS.models) { window.TS.models.state.download = null; window.TS.models.state.recommendation = null; }
         if (window.TS.data) { window.TS.data.state.result = null; window.TS.data.state.error = null; }
         if (window.TS.library) { window.TS.library.state.loaded = false; window.TS.library.state.items = []; window.TS.library.state.exports = []; }
+        if (window.TS.history) {
+          window.TS.history.state.projects = [];
+          window.TS.history.state.runs = [];
+          window.TS.history.state.detail = null;
+          window.TS.history.state.projectsLoaded = false;
+          window.TS.history.state.runsLoaded = false;
+        }
         if (window.TS.evaluation) {
           window.TS.evaluation.state.result = null;
           window.TS.evaluation.state.scores = {};

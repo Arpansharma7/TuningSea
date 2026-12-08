@@ -38,6 +38,30 @@ let restartTimer = null;
 const MAX_BACKEND_RESTARTS = 3;
 // Per-launch random token. Held ONLY in Electron main. Never sent to renderer.
 const launchToken = crypto.randomBytes(32).toString('hex');
+const indexUrl = pathToFileURL(path.join(desktopRoot, 'ui', 'index.html')).href;
+
+// Sleep prevention while training (renderer asks; main owns the blocker).
+let powerBlockerId = null;
+function stopPowerBlocker() {
+  try {
+    if (powerBlockerId !== null) {
+      powerSaveBlocker.stop(powerBlockerId);
+      powerBlockerId = null;
+    }
+  } catch { powerBlockerId = null; }
+}
+
+function assertTrustedSender(event) {
+  const trusted = Boolean(
+    mainWindow
+    && !mainWindow.isDestroyed()
+    && event
+    && event.sender === mainWindow.webContents
+    && event.senderFrame
+    && event.senderFrame.url === indexUrl,
+  );
+  if (!trusted) throw new Error('untrusted ipc sender');
+}
 
 function pythonPath() {
   if (process.env.TS_PYTHON) return process.env.TS_PYTHON;
@@ -117,6 +141,7 @@ function startBackend() {
     safeWrite(process.stderr, `[ts_backend] exited code=${code} signal=${signal}\n`);
     backendProc = null;
     backendPort = null;
+    stopPowerBlocker();
     // A backend that ran healthily for a while earns a fresh restart budget;
     // a ready-then-instantly-crashing loop does not (ready alone never resets).
     if (Date.now() - startedAt > 60000) restartAttempts = 0;
@@ -189,6 +214,56 @@ async function waitForBackend(timeoutMs = 15000) {
   throw new Error('backend not ready');
 }
 
+async function pushHfTokenToBackend(token) {
+  try { await waitForBackend(3000); } catch { return false; }
+  if (!backendPort) return false;
+  try {
+    const resp = await fetch(`http://127.0.0.1:${backendPort}/v1/system/hf-token`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${launchToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+      signal: AbortSignal.timeout(3000),
+    });
+    return resp.ok;
+  } catch { return false; }
+}
+
+const HISTORY_QUERY_KEYS = new Set(['limit', 'offset', 'status', 'tier', 'repo_id', 'dataset_stem', 'query']);
+const ID_QUERY_ROUTES = new Map([
+  ['GET /v1/system/training/job', 'id'],
+  ['GET /v1/system/evaluation/scores', 'id'],
+  ['GET /v1/system/exports/item', 'id'],
+  ['GET /v1/system/history/runs/item', 'id'],
+  ['GET /v1/system/exports', 'run_id'],
+]);
+
+function queryAllowed(route, query) {
+  if (query === undefined) return true;
+  if (!query || query.length > 1024) return false;
+  const entries = [];
+  for (const pair of query.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0 || pair.indexOf('=', eq + 1) !== -1) return false;
+    const key = pair.slice(0, eq);
+    const value = pair.slice(eq + 1);
+    if (!value || !/^[A-Za-z0-9_.\-+%]+$/.test(value)) return false;
+    entries.push([key, value]);
+  }
+  if (new Set(entries.map(([key]) => key)).size !== entries.length) return false;
+  const routeKey = `${route.method} ${route.path}`;
+  if (routeKey === 'GET /v1/system/history/runs') {
+    return entries.every(([key, value]) => {
+      if (!HISTORY_QUERY_KEYS.has(key)) return false;
+      if (key === 'limit') return /^\d{1,3}$/.test(value) && Number(value) <= 200;
+      if (key === 'offset') return /^\d{1,7}$/.test(value);
+      return true;
+    });
+  }
+  const idKey = ID_QUERY_ROUTES.get(routeKey);
+  if (idKey) return entries.length === 1 && entries[0][0] === idKey && /^\d+$/.test(entries[0][1]);
+  return false;
+}
+
 // Explicit route allowlist: the renderer can only ever reach these exact
 // method+path pairs. Shutdown is deliberately absent - only main calls it.
 // This is the enforcement point; preload exposes matching named helpers only.
@@ -224,14 +299,21 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/exports', { method: 'GET', path: '/v1/system/exports' }],
   ['GET /v1/system/exports/item', { method: 'GET', path: '/v1/system/exports/item' }],
   ['POST /v1/system/exports/cancel', { method: 'POST', path: '/v1/system/exports/cancel' }],
+  ['GET /v1/system/history/runs', { method: 'GET', path: '/v1/system/history/runs' }],
+  ['GET /v1/system/history/runs/item', { method: 'GET', path: '/v1/system/history/runs/item' }],
+  ['GET /v1/system/history/projects', { method: 'GET', path: '/v1/system/history/projects' }],
+  ['GET /v1/system/history/best', { method: 'GET', path: '/v1/system/history/best' }],
+  ['POST /v1/system/diagnostics', { method: 'POST', path: '/v1/system/diagnostics' }],
 ]);
 
-ipcMain.handle('ts:request', async (_event, payload) => {
+ipcMain.handle('ts:request', async (event, payload) => {
+  assertTrustedSender(event);
   const { method, path: apiPath, body } = payload || {};
   const [cleanPath, query] = typeof apiPath === 'string' ? apiPath.split('?') : [undefined, undefined];
   const route = cleanPath ? IPC_ROUTES.get(`${String(method || 'GET').toUpperCase()} ${cleanPath}`) : undefined;
   if (!route) throw new Error('api route not allowed');
-  if (query !== undefined && !/^(id|run_id)=\d+$/.test(query)) throw new Error('api route not allowed');
+  if (!queryAllowed(route, query)) throw new Error('api route not allowed');
+  if (route.method === 'GET' && body !== undefined) throw new Error('invalid request body');
   await waitForBackend();
   if (!backendPort) throw new Error('backend not ready');
   const url = `http://127.0.0.1:${backendPort}${route.path}${query ? `?${query}` : ''}`;
@@ -241,6 +323,7 @@ ipcMain.handle('ts:request', async (_event, payload) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid request body');
     headers['content-type'] = 'application/json';
     data = JSON.stringify(body);
+    if (data.length > 1_000_000) throw new Error('invalid request body');
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
   // Spike training and dataset imports can legitimately take minutes.
@@ -280,35 +363,38 @@ function loadHfTokenIntoEnv() {
   } catch { /* treat as no token */ }
 }
 
-ipcMain.handle('ts:saveToken', async (_event, token) => {
+ipcMain.handle('ts:saveToken', async (event, token) => {
+  assertTrustedSender(event);
   if (typeof token !== 'string' || !token.trim()) throw new Error('token required');
   if (!safeStorage.isEncryptionAvailable()) throw new Error('secure storage unavailable');
+  const trimmed = token.trim();
   fs.mkdirSync(path.dirname(hfTokenPath()), { recursive: true });
-  fs.writeFileSync(hfTokenPath(), safeStorage.encryptString(token.trim()));
-  process.env.TS_HF_TOKEN = token.trim();
-  return { saved: true };
+  fs.writeFileSync(hfTokenPath(), safeStorage.encryptString(trimmed));
+  process.env.TS_HF_TOKEN = trimmed;
+  const backendUpdated = await pushHfTokenToBackend(trimmed);
+  return { saved: true, backendUpdated };
 });
 
-ipcMain.handle('ts:hasToken', async () => {
+ipcMain.handle('ts:hasToken', async (event) => {
+  assertTrustedSender(event);
   try { return { hasToken: safeStorage.isEncryptionAvailable() && fs.existsSync(hfTokenPath()) }; }
   catch { return { hasToken: false }; }
 });
 
-// Sleep prevention while training (renderer asks; main owns the blocker).
-let powerBlockerId = null;
-ipcMain.handle('ts:setPowerSave', async (_event, active) => {
+ipcMain.handle('ts:setPowerSave', async (event, active) => {
+  assertTrustedSender(event);
   try {
     if (active && powerBlockerId === null) {
       powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
-    } else if (!active && powerBlockerId !== null) {
-      powerSaveBlocker.stop(powerBlockerId);
-      powerBlockerId = null;
+    } else if (!active) {
+      stopPowerBlocker();
     }
-  } catch { /* sleep prevention is best-effort */ }
+  } catch { stopPowerBlocker(); }
   return { active: powerBlockerId !== null };
 });
 
-ipcMain.handle('ts:battery', async () => {
+ipcMain.handle('ts:battery', async (event) => {
+  assertTrustedSender(event);
   try {
     const level = typeof powerMonitor.getBatteryLevel === 'function' ? powerMonitor.getBatteryLevel() : null;
     const onBattery = typeof powerMonitor.isOnBatteryPower === 'function' ? powerMonitor.isOnBatteryPower() : null;
@@ -318,7 +404,8 @@ ipcMain.handle('ts:battery', async () => {
   }
 });
 
-ipcMain.handle('ts:restartBackend', async () => {
+ipcMain.handle('ts:restartBackend', async (event) => {
+  assertTrustedSender(event);
   restartAttempts = 0;
   if (!backendProc) startBackend();
   await waitForBackend();
@@ -379,7 +466,6 @@ function createWindow() {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
   });
-  const indexUrl = pathToFileURL(path.join(desktopRoot, 'ui', 'index.html')).href;
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (url !== indexUrl) event.preventDefault();
   });

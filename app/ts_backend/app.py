@@ -23,8 +23,11 @@ from .exports.service import (
     start_export,
 )
 from .exports.service import ensure_worker as ensure_export_worker
+from .history.diagnostics import DiagnosticsError, build_diagnostics_bundle
+from .history.service import HistoryError, best_validation_run, projects_summary, run_detail, run_history
 from .models.catalog import get_model, public_models, recommend
 from .models.download import cancel as cancel_model_download
+from .models.download import set_hf_token
 from .models.download import start_download as start_model_download
 from .models.download import status as model_download_status
 from .observability.logging import get_logger
@@ -71,7 +74,7 @@ def _payload_int(payload: dict[str, Any], key: str) -> int | None:
 
 
 def _query_id(raw: str) -> int | None:
-    if not raw or not raw.isdigit():
+    if not raw or not raw.isascii() or not raw.isdigit():
         return None
     return int(raw)
 
@@ -165,6 +168,23 @@ def create_app(
         except ValueError as exc:
             # Validation failure with the standard error envelope (DESIGN §5).
             return _error(422, "invalid_settings", str(exc))
+
+    # Main-only live HF token update: Electron main pushes a newly saved token
+    # here so the already-running backend can use it without a restart. This
+    # route is deliberately NOT in main's IPC_ROUTES and has no preload helper.
+    @app.post("/v1/system/hf-token", response_model=None)
+    async def write_hf_token(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body, not a crash
+            payload = None
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        token = payload.get("token")
+        if not isinstance(token, str) or not token.strip() or len(token) > 4096:
+            return _error(422, "invalid_token", "Paste a Hugging Face token, then try again.")
+        set_hf_token(token)
+        return {"saved": True, "has_token": True}
 
     @app.get("/v1/system/runtime")
     def read_runtime() -> dict[str, Any]:
@@ -442,6 +462,58 @@ def create_app(
         except ExportError as exc:
             status = 404 if exc.code == "export_not_found" else 422
             return _error(status, exc.code, exc.message)
+
+    @app.get("/v1/system/history/runs", response_model=None)
+    def read_history_runs(
+        limit: str = "50",
+        offset: str = "0",
+        status: str = "",
+        tier: str = "",
+        repo_id: str = "",
+        dataset_stem: str = "",
+        query: str = "",
+    ) -> dict[str, Any] | JSONResponse:
+        parsed_limit = _query_id(limit)
+        parsed_offset = _query_id(offset)
+        if parsed_limit is None or parsed_offset is None:
+            return _error(400, "invalid_id", "Those history filters are invalid. Try again.")
+        try:
+            return run_history(
+                limit=parsed_limit,
+                offset=parsed_offset,
+                status=status or None,
+                tier=tier or None,
+                repo_id=repo_id or None,
+                dataset_stem=dataset_stem or None,
+                query=query or None,
+            )
+        except HistoryError as exc:
+            return _error(422, exc.code, exc.message)
+
+    @app.get("/v1/system/history/runs/item", response_model=None)
+    def read_history_run(id: str = "") -> dict[str, Any] | JSONResponse:
+        parsed = _query_id(id)
+        if parsed is None:
+            return _error(400, "invalid_id", "Choose a training run first, then try again.")
+        try:
+            return run_detail(parsed)
+        except HistoryError as exc:
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
+
+    @app.get("/v1/system/history/projects", response_model=None)
+    def read_history_projects() -> dict[str, Any]:
+        return {"projects": projects_summary()}
+
+    @app.get("/v1/system/history/best", response_model=None)
+    def read_history_best() -> dict[str, Any]:
+        return best_validation_run()
+
+    @app.post("/v1/system/diagnostics", response_model=None)
+    def save_diagnostics() -> dict[str, Any] | JSONResponse:
+        try:
+            return build_diagnostics_bundle()
+        except DiagnosticsError as exc:
+            return _error(500, exc.code, exc.message)
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

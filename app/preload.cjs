@@ -54,13 +54,13 @@ contextBridge.exposeInMainWorld('tuningSea', {
   // slice 4: training jobs (same API for Simple and Advanced runs screens)
   startTraining: (payload) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/start', body: payload }),
   trainingJobs: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/training/jobs' }),
-  trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${id}` }),
+  trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${encodeURIComponent(String(id))}` }),
   stopTraining: (jobId, pause) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/stop', body: { job_id: jobId, pause } }),
   resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
   // slice 5: compare base vs tuned, score validation / held-out splits
   askModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/ask', body: { run_id: runId, prompt } }),
   scoreRun: (runId, split) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/score', body: { run_id: runId, split } }),
-  evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${runId}` }),
+  evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${encodeURIComponent(String(runId))}` }),
   chatModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/chat', body: { run_id: runId, prompt } }),
   // slice 6: real library + adapter/merged exports
   library: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/library' }),
@@ -68,10 +68,23 @@ contextBridge.exposeInMainWorld('tuningSea', {
     method: 'POST', path: '/v1/system/exports/start', body: { run_id: runId, kind, idempotency_key: idempotencyKey },
   }),
   exports: (runId) => ipcRenderer.invoke('ts:request', {
-    method: 'GET', path: runId == null ? '/v1/system/exports' : `/v1/system/exports?run_id=${runId}`,
+    method: 'GET', path: runId == null ? '/v1/system/exports' : `/v1/system/exports?run_id=${encodeURIComponent(String(runId))}`,
   }),
-  exportItem: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/exports/item?id=${id}` }),
+  exportItem: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/exports/item?id=${encodeURIComponent(String(id))}` }),
   cancelExport: (exportId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/exports/cancel', body: { export_id: exportId } }),
+  // slice 7: run history + diagnostics bundle (privacy-safe, no secrets/datasets)
+  historyRuns: (params) => {
+    const qs = new URLSearchParams();
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== undefined && value !== null && value !== '') qs.set(key, String(value));
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/history/runs${suffix}` });
+  },
+  historyRunDetail: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/history/runs/item?id=${encodeURIComponent(String(id))}` }),
+  historyProjects: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/projects' }),
+  historyBest: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/best' }),
+  saveDiagnostics: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/diagnostics' }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

@@ -4,9 +4,10 @@ TuningSea is a local-first desktop workspace for preparing data, choosing a mode
 running fine-tuning jobs, comparing results, and managing saved models in one place.
 
 This repository is an early working prototype: the Electron shell, the local API,
-the Status screen (backend health + Machine Sense computer check) and the
-Settings screen (storage location) are wired end to end. The other product
-screens exist in the interface but stay hidden until their slice lands — see
+the Guided path (computer check → add data → pick goal → train → try it → save),
+and the Advanced screens (Projects, Data, Models, Runs, Evaluation, Library,
+Settings) are wired end to end with real backend data. The Projects list itself
+is still clearly badged sample data (no projects backend yet). See
 `docs/DESIGN.md` for the architecture and the slice plan.
 
 ## Requirements

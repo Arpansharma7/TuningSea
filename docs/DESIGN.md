@@ -20,22 +20,25 @@
 >   outside this repo at `D:\07_development\third_party\LlamaFactory` (clean at the pinned commit).
 > - The `TS_CAPTURE_PATH` screenshot instrumentation was removed from `app/main.cjs`; captures
 >   come from test tooling, not app source.
-> - **Slice status (§8): Slice 0 ✅ done; Slice 1 (computer check / Machine Sense) ✅ done**
->   on `feat/slice-1-computer-check` (`ce003f8` storage → `fa04e08` detection/tiers →
->   `80e7db1` `/v1/system/{hardware,preflight,settings}` API → `8a4fa77` Status screen).
->   **Slices 2–8 ⬜ not started** (data, goal+model, training, compare, export, history,
->   installer/first-run). Tier thresholds stay **unverified** (`unverified: true` in
->   `app/ts_backend/config/machine_sense.json`, shown as "Estimates unverified" in the UI)
->   until real training runs confirm them (§10).
+> - **Slice status (§8): Slices 0–5 ✅ done; Slice 6 (use & export) in progress on
+>   `feat/restore-original-frontend`.** Slice 1 landed as `ce003f8` → `fa04e08` →
+>   `80e7db1` → `8a4fa77`; Slices 2–5 (data, goal+model, train, compare) followed on
+>   the same line. **Slices 7–8 ⬜ not started** (history/diagnostics, installer
+>   hardening/clean-machine proof). Tier thresholds stay **unverified**
+>   (`unverified: true` in `app/ts_backend/config/machine_sense.json`, shown as
+>   "Estimates unverified" in the UI) until more measured runs confirm them (§10);
+>   one measured 0.5B run is recorded in that config without flipping the flag.
 > - **Next slice order (blocker first):** the **packaging/bundling spike comes FIRST**
 >   (§7): a packaged app that needs a separately installed Python is a **blocker for
 >   non-technical users**, so bundling the pinned Python + dependencies (or the first-run
 >   download path) must be proven on a clean machine before Slice 2 starts. Slice 2 (import
 >   data) and later slices follow only after that spike is reported.
 > - **Screens: the original design screens (Projects, Data, Models, Runs, Evaluation,
->   Library) and their CSS are still in git** in `app/ui/app.js` + `app/ui/styles.css`
->   (**frontend-merge commit `2598562`**). **Visible now:** Status, Settings. **Hidden in
->   the nav until their slice lands:** Projects, Data, Models, Runs, Evaluation, Library.
+>   Library) and their CSS are still in git**, restored on
+>   `feat/restore-original-frontend` (`4c81568` original markup/CSS/fonts, then split
+>   into per-feature modules). All nav items are visible; Guided is the step-by-step
+>   path and also reachable from Projects. Only the Projects list itself remains
+>   badged sample data (no projects backend yet).
 > - Repo organization pass: legacy pre-cleanup generations live **outside** the repo at
 >   `D:\07_development\TuningSea-archive\` (every file also recoverable from git history);
 >   `.gitignore` covers caches/`archive/`; Settings is wired end-to-end (preload → IPC
@@ -812,7 +815,22 @@ app restart" + pause/resume; persist `output_dir`, `resumed_from`, `state`, `pid
 `Artifact`, `Export`. **Slice 7 adds ONLY the history view** over data already persisted
 (settings/metrics/results/artifacts; restorable; "pick best on separate validation; score
 held-out once"); **it does not introduce the schema.** **Run history** = full settings +
-metrics + results + artifacts. **`Secret`** via OS keychain refs, never logged. 
+metrics + results + artifacts. **`Secret`** via OS keychain refs, never logged.
+
+**Storage-root decision (Slice 6, ratified): Option 1 — managed cache vs user artifacts.**
+Two roots with distinct ownership: (a) *managed cache* at `resolve_data_dir()`
+(`%LOCALAPPDATA%\TuningSea` or `TS_DATA_DIR`): SQLite DB, downloaded models,
+first-run runtime wheels — never moved by the `data_directory` setting;
+(b) *user artifacts* under the settings `data_directory`: datasets, **new**
+training run outputs/recovery points, and exports. Existing run rows store
+absolute `output_dir`s and keep resolving where they were written (no path
+rewrite migration); evaluation/export containment accepts either root's
+`runs/` tree. Exports publish by staging-then-rename inside the exports
+folder, preserving atomicity under either root. Disk preflights must measure
+the root each artifact actually lands on (training/exports → `data_directory`;
+model downloads → managed cache). The Settings copy states this split plainly.
+Moving the DB itself (single-root option) is rejected for Slice 6: it would
+require a data migration with rollback risk disproportionate to the benefit.
 
 ---
 

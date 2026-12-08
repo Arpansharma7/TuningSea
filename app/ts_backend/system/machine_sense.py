@@ -165,8 +165,8 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
             )
         else:
             verdict_copy = (
-                "The graphics processor was found, but no usable driver was reported, so GPU training is not available. "
-                "Very small models can still train on the CPU, which is slow."
+                "The graphics processor was found, but no usable driver was reported, so GPU training "
+                "is not available. Very small models can still train on the CPU, which is slow."
             )
     elif total is None:
         tier = "unsupported"

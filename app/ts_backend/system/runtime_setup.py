@@ -476,7 +476,10 @@ def _fetch_resumable(url: str, part: Path, pkg: dict[str, Any], name: str) -> No
             while True:
                 if _cancel.is_set():
                     raise _Cancelled()
-                chunk = response.read(CHUNK_BYTES)
+                # read1 returns after a single recv, so a stalled/trickling
+                # connection surfaces as a socket timeout instead of hanging
+                # forever waiting to fill a full buffer.
+                chunk = response.read1(CHUNK_BYTES) if hasattr(response, "read1") else response.read(CHUNK_BYTES)
                 if not chunk:
                     break
                 handle.write(chunk)

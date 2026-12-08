@@ -32,7 +32,7 @@ def test_initialize_creates_schema_app_row_and_wal(tmp_path):
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 
         migrations = conn.execute("SELECT version, sql FROM schema_migrations ORDER BY version").fetchall()
-        assert [m[0] for m in migrations] == [1]
+        assert [m[0] for m in migrations] == list(range(1, db.SCHEMA_VERSION + 1))
         assert "CREATE TABLE" in migrations[0][1]
 
         app_row = conn.execute("SELECT app_version, schema_version FROM app WHERE id = 1").fetchone()
@@ -51,7 +51,7 @@ def test_initialize_is_idempotent_and_tracks_app_version(tmp_path):
     conn = sqlite3.connect(tmp_path / "ts_backend.db")
     try:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
-        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == db.SCHEMA_VERSION
         assert conn.execute("SELECT app_version FROM app WHERE id = 1").fetchone()[0] == "0.2.0"
     finally:
         conn.close()

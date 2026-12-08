@@ -33,6 +33,8 @@ from .system.runtime_setup import ensure_runtime_path, run_spike_training
 from .system.runtime_setup import install as install_runtime
 from .system.runtime_setup import status as runtime_status
 from .system.settings import get_settings, update_settings
+from .training.jobs import JobError, detailed_job, list_jobs, request_stop, resume_job, start_job
+from .training.jobs import reconcile as reconcile_jobs
 
 logger = get_logger("ts_backend")
 
@@ -56,6 +58,7 @@ def create_app(
     # App/settings + HardwareSnapshot). Failure to init aborts boot (no silent skip).
     initialize(app_version=APP_VERSION)
     ensure_runtime_path()  # downloaded runtime from a previous launch, if any
+    reconcile_jobs()  # runs left "running" by a closed app become interrupted
     app = FastAPI(
         title="TuningSea backend",
         version=APP_VERSION,
@@ -231,6 +234,62 @@ def create_app(
     @app.post("/v1/system/models/download/cancel")
     def stop_model_download() -> dict[str, Any]:
         return cancel_model_download()
+
+    @app.post("/v1/system/training/start", response_model=None)
+    async def start_training(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        try:
+            return await run_in_threadpool(start_job, payload)
+        except JobError as exc:
+            return JSONResponse(
+                status_code=422,
+                content={"error": {"code": exc.code, "message": exc.message, "blockers": exc.blockers}},
+            )
+
+    @app.get("/v1/system/training/jobs")
+    def read_jobs() -> dict[str, Any]:
+        return {"jobs": list_jobs()}
+
+    @app.get("/v1/system/training/job", response_model=None)
+    def read_job(id: int) -> dict[str, Any] | JSONResponse:
+        job = detailed_job(id)
+        if job is None:
+            return _error(404, "job_not_found", "We couldn't find that training run.")
+        return job
+
+    @app.post("/v1/system/training/stop", response_model=None)
+    async def stop_training(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict) or not isinstance(payload.get("job_id"), int):
+            return _error(400, "bad_json", "Request body must include a numeric job_id.")
+        try:
+            return await run_in_threadpool(request_stop, payload["job_id"], bool(payload.get("pause")))
+        except JobError as exc:
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
+
+    @app.post("/v1/system/training/resume", response_model=None)
+    async def resume_training(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict) or not isinstance(payload.get("job_id"), int):
+            return _error(400, "bad_json", "Request body must include a numeric job_id.")
+        try:
+            return await run_in_threadpool(resume_job, payload["job_id"])
+        except JobError as exc:
+            return JSONResponse(
+                status_code=404 if exc.code == "job_not_found" else 422,
+                content={"error": {"code": exc.code, "message": exc.message, "blockers": exc.blockers}},
+            )
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

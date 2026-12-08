@@ -227,7 +227,7 @@ def _download_file(url: str, dest: Path, expected: int, token: str) -> None:
                     while True:
                         if _cancel.is_set():
                             raise _Cancelled()
-                        chunk = response.read(CHUNK_BYTES)
+                        chunk = response.read1(CHUNK_BYTES) if hasattr(response, "read1") else response.read(CHUNK_BYTES)
                         if not chunk:
                             break
                         handle.write(chunk)

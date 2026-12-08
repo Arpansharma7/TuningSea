@@ -18,7 +18,7 @@ from ..observability.logging import get_logger
 logger = get_logger("storage")
 
 # Highest version present in MIGRATIONS.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -46,6 +46,27 @@ MIGRATIONS: dict[int, str] = {
         verdict     TEXT NOT NULL,
         payload     TEXT NOT NULL
     );
+    """,
+    2: """
+    CREATE TABLE IF NOT EXISTS runs (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        status          TEXT NOT NULL,
+        repo_id         TEXT NOT NULL,
+        dataset_stem    TEXT NOT NULL,
+        tier            TEXT NOT NULL,
+        quantization    TEXT NOT NULL,
+        preset_json     TEXT NOT NULL,
+        output_dir      TEXT NOT NULL,
+        log_path        TEXT NOT NULL,
+        started_at      TEXT,
+        finished_at     TEXT,
+        exit_code       INTEGER,
+        error_code      TEXT,
+        error_plain     TEXT,
+        pause_requested INTEGER NOT NULL DEFAULT 0,
+        resume_of       INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
     """,
 }
 

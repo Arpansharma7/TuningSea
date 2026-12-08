@@ -12,6 +12,10 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from .datasets.import_data import DatasetImportError, import_example_data, import_file, template_csv
+from .models.catalog import get_model, public_models, recommend
+from .models.download import cancel as cancel_model_download
+from .models.download import start_download as start_model_download
+from .models.download import status as model_download_status
 from .observability.logging import get_logger
 from .security.auth import (
     UNAUTHENTICATED_PATHS,
@@ -185,6 +189,48 @@ def create_app(
     @app.get("/v1/system/datasets/template")
     def dataset_template() -> PlainTextResponse:
         return PlainTextResponse(template_csv(), media_type="text/csv")
+
+    @app.get("/v1/system/models")
+    def list_models() -> dict[str, Any]:
+        return {"models": public_models()}
+
+    @app.post("/v1/system/models/recommend", response_model=None)
+    async def recommend_model(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        vram = payload.get("vram_gb")
+        tier = payload.get("tier")
+        if vram is not None and (not isinstance(vram, (int, float)) or isinstance(vram, bool)):
+            return _error(422, "invalid_vram", "vram_gb must be a number or null.")
+        return recommend(float(vram) if vram is not None else None, tier if isinstance(tier, str) else None)
+
+    @app.post("/v1/system/models/download", response_model=None)
+    async def download_model(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        repo_id = payload.get("repo_id")
+        if not isinstance(repo_id, str) or get_model(repo_id) is None:
+            return _error(422, "unknown_model", "That model is not in the approved list.")
+        quantization = payload.get("quantization") or "4bit"
+        if quantization not in {"4bit", "8bit", "none"}:
+            return _error(422, "invalid_quantization", "Quantization must be 4bit, 8bit, or none.")
+        return await run_in_threadpool(start_model_download, repo_id, quantization)
+
+    @app.get("/v1/system/models/download")
+    def read_model_download() -> dict[str, Any]:
+        return model_download_status()
+
+    @app.post("/v1/system/models/download/cancel")
+    def stop_model_download() -> dict[str, Any]:
+        return cancel_model_download()
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

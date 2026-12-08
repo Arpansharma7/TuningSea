@@ -1,0 +1,246 @@
+{
+  "generated_by": "scripts/build_model_catalog.py",
+  "note": "Allowlist verified against LlamaFactory SUPPORTED_MODELS + HF API. Regenerate; tests fail on drift.",
+  "models": [
+    {
+      "id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "display_name": "Qwen2.5-0.5B-Instruct",
+      "params_b": 0.5,
+      "license": "apache-2.0",
+      "gated": false,
+      "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+      "template": "qwen",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "size_bytes": 1519
+        },
+        {
+          "path": "LICENSE",
+          "size_bytes": 11343
+        },
+        {
+          "path": "README.md",
+          "size_bytes": 4917
+        },
+        {
+          "path": "config.json",
+          "size_bytes": 659
+        },
+        {
+          "path": "generation_config.json",
+          "size_bytes": 242
+        },
+        {
+          "path": "merges.txt",
+          "size_bytes": 1671839
+        },
+        {
+          "path": "model.safetensors",
+          "size_bytes": 988097824
+        },
+        {
+          "path": "tokenizer.json",
+          "size_bytes": 7031645
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size_bytes": 7305
+        },
+        {
+          "path": "vocab.json",
+          "size_bytes": 2776833
+        }
+      ],
+      "size_bytes": 999604126,
+      "weights_bytes": 988097824,
+      "est_4bit_gb": 2.32
+    },
+    {
+      "id": "Qwen/Qwen2.5-1.5B-Instruct",
+      "display_name": "Qwen2.5-1.5B-Instruct",
+      "params_b": 1.5,
+      "license": "apache-2.0",
+      "gated": false,
+      "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      "template": "qwen",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "size_bytes": 1519
+        },
+        {
+          "path": "LICENSE",
+          "size_bytes": 11343
+        },
+        {
+          "path": "README.md",
+          "size_bytes": 4917
+        },
+        {
+          "path": "config.json",
+          "size_bytes": 660
+        },
+        {
+          "path": "generation_config.json",
+          "size_bytes": 242
+        },
+        {
+          "path": "merges.txt",
+          "size_bytes": 1671839
+        },
+        {
+          "path": "model.safetensors",
+          "size_bytes": 3087467144
+        },
+        {
+          "path": "tokenizer.json",
+          "size_bytes": 7031645
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size_bytes": 7305
+        },
+        {
+          "path": "vocab.json",
+          "size_bytes": 2776833
+        }
+      ],
+      "size_bytes": 3098973447,
+      "weights_bytes": 3087467144,
+      "est_4bit_gb": 3.01
+    },
+    {
+      "id": "Qwen/Qwen2.5-3B-Instruct",
+      "display_name": "Qwen2.5-3B-Instruct",
+      "params_b": 3,
+      "license": "other",
+      "gated": false,
+      "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+      "template": "qwen",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "size_bytes": 1519
+        },
+        {
+          "path": "LICENSE",
+          "size_bytes": 7388
+        },
+        {
+          "path": "README.md",
+          "size_bytes": 4930
+        },
+        {
+          "path": "config.json",
+          "size_bytes": 661
+        },
+        {
+          "path": "generation_config.json",
+          "size_bytes": 242
+        },
+        {
+          "path": "merges.txt",
+          "size_bytes": 1671839
+        },
+        {
+          "path": "model-00001-of-00002.safetensors",
+          "size_bytes": 3968658944
+        },
+        {
+          "path": "model-00002-of-00002.safetensors",
+          "size_bytes": 2203268048
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "size_bytes": 35581
+        },
+        {
+          "path": "tokenizer.json",
+          "size_bytes": 7031645
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size_bytes": 7305
+        },
+        {
+          "path": "vocab.json",
+          "size_bytes": 2776833
+        }
+      ],
+      "size_bytes": 6183464935,
+      "weights_bytes": 6171926992,
+      "est_4bit_gb": 4.01
+    },
+    {
+      "id": "Qwen/Qwen2.5-7B-Instruct",
+      "display_name": "Qwen2.5-7B-Instruct",
+      "params_b": 7,
+      "license": "apache-2.0",
+      "gated": false,
+      "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "template": "qwen",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "size_bytes": 1519
+        },
+        {
+          "path": "LICENSE",
+          "size_bytes": 11343
+        },
+        {
+          "path": "README.md",
+          "size_bytes": 6240
+        },
+        {
+          "path": "config.json",
+          "size_bytes": 663
+        },
+        {
+          "path": "generation_config.json",
+          "size_bytes": 243
+        },
+        {
+          "path": "merges.txt",
+          "size_bytes": 1671839
+        },
+        {
+          "path": "model-00001-of-00004.safetensors",
+          "size_bytes": 3945441440
+        },
+        {
+          "path": "model-00002-of-00004.safetensors",
+          "size_bytes": 3864726352
+        },
+        {
+          "path": "model-00003-of-00004.safetensors",
+          "size_bytes": 3864726424
+        },
+        {
+          "path": "model-00004-of-00004.safetensors",
+          "size_bytes": 3556377672
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "size_bytes": 27752
+        },
+        {
+          "path": "tokenizer.json",
+          "size_bytes": 7031645
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size_bytes": 7305
+        },
+        {
+          "path": "vocab.json",
+          "size_bytes": 2776833
+        }
+      ],
+      "size_bytes": 15242807270,
+      "weights_bytes": 15231271888,
+      "est_4bit_gb": 6.96
+    }
+  ]
+}

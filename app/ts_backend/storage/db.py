@@ -119,12 +119,6 @@ MIGRATIONS: dict[int, str] = {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_exports_single_flight
         ON exports(run_id, kind)
         WHERE status IN ('queued', 'validating', 'running', 'verifying');
-    CREATE TABLE IF NOT EXISTS active_slot (
-        slot       INTEGER PRIMARY KEY CHECK (slot = 1),
-        kind       TEXT NOT NULL,
-        entity_id  INTEGER NOT NULL,
-        claimed_at TEXT NOT NULL
-    );
     """,
 }
 

@@ -316,7 +316,8 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal(hwRes.status, 200);
     const hw = await hwRes.json();
     assert.ok(typeof hw.checked_at === 'string' && !Number.isNaN(Date.parse(hw.checked_at)));
-    assert.equal(hw.schema_version, 4);
+    const healthNow = await (await fetch(`${base}/v1/system/health`)).json();
+    assert.equal(hw.schema_version, healthNow.schema_version, 'hardware schema matches health (no hardcoded version)');
     assert.ok(hw.ram.total_bytes > 0, 'RAM measured');
     assert.ok(hw.ram.available_bytes >= 0 && hw.ram.available_bytes <= hw.ram.total_bytes);
     assert.ok(hw.cpu.logical_cores >= 1, 'CPU cores measured');

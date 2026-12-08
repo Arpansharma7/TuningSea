@@ -91,7 +91,7 @@ def test_upgrade_from_v3_preserves_rows(tmp_path):
         repo = conn.execute("SELECT repo_id FROM runs WHERE id = ?", (run_id,)).fetchone()[0]
         assert repo == "Qwen/Qwen2.5-0.5B-Instruct"
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"artifacts", "exports", "active_slot"} <= tables
+        assert {"artifacts", "exports"} <= tables
         columns = {r[1] for r in conn.execute("PRAGMA table_info(evaluation_scores)")}
         assert {"status", "split_fingerprint", "adapter_fingerprint"} <= columns
     finally:

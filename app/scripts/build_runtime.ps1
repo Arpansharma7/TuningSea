@@ -2,7 +2,9 @@
 #
 # The installer ships this folder as an extraResource; heavy pieces (torch,
 # bitsandbytes) are downloaded on first use into app data (runtime_setup.py).
-# Top-level pins match uv.lock; transitive versions are resolved by uv.
+# Light-dep versions below are DERIVED from uv.lock at build time (never
+# hand-pinned, so they cannot drift from the lock); transitive versions are
+# resolved by uv.
 #
 # Usage: cd app; powershell -ExecutionPolicy Bypass -File scripts\build_runtime.ps1
 $ErrorActionPreference = 'Stop'
@@ -33,9 +35,25 @@ if (Test-Path $lfSource) {
     Write-Warning "llamafactory not found in .venv - run uv sync first"
 }
 
+# Derive every light-dep version from uv.lock so this script cannot drift
+# from the locked stack. uv.lock lists each package as a [[package]] block
+# with consecutive name/version lines; a missing or duplicate entry fails
+# the build loudly instead of guessing a version.
+$lockFile = Join-Path $root 'uv.lock'
+$lockText = Get-Content -Raw -Path $lockFile
+$lightDeps = @('fastapi', 'uvicorn', 'psutil', 'openpyxl', 'et-xmlfile')
+$specs = foreach ($name in $lightDeps) {
+    $pattern = '(?m)^\[\[package\]\]\r?\nname = "' + [regex]::Escape($name) + '"\r?\nversion = "([^"]+)"'
+    $found = [regex]::Matches($lockText, $pattern)
+    if ($found.Count -ne 1) {
+        throw "expected exactly one uv.lock [[package]] entry for '$name', found $($found.Count) - update scripts/build_runtime.ps1"
+    }
+    "$name==$($found[0].Groups[1].Value)"
+}
+Write-Host "light deps from uv.lock: $($specs -join ' ')"
 uv pip install --python (Join-Path $root '.venv\Scripts\python.exe') `
     --target (Join-Path $runtime 'site-packages') `
-    fastapi==0.165.0 uvicorn==0.55.0 psutil==7.2.2 openpyxl==3.1.5 et-xmlfile==2.0.0
+    $specs
 
 # Bytecode caches are not shipped.
 Get-ChildItem -Path $runtime -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |

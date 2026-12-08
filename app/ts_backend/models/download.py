@@ -3,7 +3,10 @@
 Only allowlist repo ids (catalog.py) can be downloaded, at the pinned
 revision. Downloads run on a background thread with progress, HTTP Range
 resume, retries, a disk check and an offline message; files already present
-at the right size are skipped (offline cache). `trust_remote_code` is never
+at the right size are skipped (offline cache). Files with a recorded sha256
+(catalog, from HF LFS) are hash-verified after download, when skipping a
+present file, and in installed_models(); size alone suffices only for
+legacy catalog entries without a hash. `trust_remote_code` is never
 used: model files are data, executed by transformers/llamafactory loaders
 only. Gated models need a token (TS_HF_TOKEN, set by Electron main from the
 OS secure store); without one the state explains how to get access.
@@ -11,6 +14,7 @@ OS secure store); without one the state explains how to get access.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import threading
@@ -31,6 +35,11 @@ HF_BASE_URL = "https://huggingface.co"
 MIN_FREE_MARGIN_BYTES = 2 * 1024**3
 MAX_ATTEMPTS = 3
 CHUNK_BYTES = 1024 * 1024
+
+# Actual per-file digests, keyed by path -> (size, mtime_ns, sha256). Caching
+# by (size, mtime) keeps repeat status polls / preflight checks from
+# re-hashing multi-GB weights; a rewritten file changes mtime and re-hashes.
+_hash_cache: dict[str, tuple[int, int, str]] = {}
 
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
@@ -68,6 +77,47 @@ def _gb(value: int | float) -> str:
     return f"{value / 1024**3:.1f} GB"
 
 
+def _sha256_of(path: Path) -> str:
+    """Hex sha256 of a file's actual bytes (cached by path/size/mtime)."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    key = str(path)
+    cached = _hash_cache.get(key)
+    if cached is not None and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+        return cached[2]
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(CHUNK_BYTES), b""):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
+    _hash_cache[key] = (stat.st_size, stat.st_mtime_ns, digest)
+    return digest
+
+
+def _expected_sha256(file_info: dict[str, Any]) -> str | None:
+    sha = str(file_info.get("sha256") or "").strip().lower()
+    return sha or None
+
+
+def _file_matches(dest: Path, file_info: dict[str, Any]) -> bool:
+    """Present at the catalogued size and, when a sha256 is recorded, by hash.
+
+    Size alone is sufficient only for legacy entries without a recorded
+    hash; a same-size corrupt file never passes when a hash is known.
+    """
+    try:
+        if not dest.exists() or dest.stat().st_size != int(file_info["size_bytes"]):
+            return False
+    except OSError:
+        return False
+    expected_sha = _expected_sha256(file_info)
+    if expected_sha is None:
+        return True
+    return _sha256_of(dest) == expected_sha
+
+
 def _set_state(**changes: Any) -> None:
     with _lock:
         _state.update(changes)
@@ -87,10 +137,7 @@ def installed_models() -> dict[str, Any]:
         model = get_model(repo_id)
         if not model:
             continue
-        complete = all(
-            (model_dir / f["path"]).exists() and (model_dir / f["path"]).stat().st_size == f["size_bytes"]
-            for f in model["files"]
-        )
+        complete = all(_file_matches(model_dir / f["path"], f) for f in model["files"])
         out[repo_id] = {"downloaded": complete, "path": str(model_dir)}
     return out
 
@@ -187,11 +234,11 @@ def _run(model: dict[str, Any], token: str) -> None:
             dest = dest_root / file_info["path"]
             dest.parent.mkdir(parents=True, exist_ok=True)
             expected = int(file_info["size_bytes"])
-            if dest.exists() and dest.stat().st_size == expected:
+            if _file_matches(dest, file_info):
                 _add_progress(expected)
                 continue
             url = f"{HF_BASE_URL}/{model['id']}/resolve/{model['revision']}/{file_info['path']}"
-            _download_file(url, dest, expected, token)
+            _download_file(url, dest, expected, token, _expected_sha256(file_info))
             _set_state(message=f"Downloading {model['display_name']}… {file_info['path']}")
     except _Cancelled:
         _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
@@ -203,7 +250,9 @@ def _run(model: dict[str, Any], token: str) -> None:
     _set_state(state="ready", message=f"{model['display_name']} is ready to use.", percent=100)
 
 
-def _download_file(url: str, dest: Path, expected: int, token: str) -> None:
+def _download_file(
+    url: str, dest: Path, expected: int, token: str, expected_sha256: str | None = None
+) -> None:
     part = dest.with_suffix(dest.suffix + ".part")
     if part.exists():
         _add_progress(min(part.stat().st_size, expected))
@@ -247,12 +296,25 @@ def _download_file(url: str, dest: Path, expected: int, token: str) -> None:
         if part.stat().st_size > expected:
             part.unlink(missing_ok=True)
             raise RuntimeError("downloaded file is larger than expected; retry")
+        if expected_sha256 is not None:
+            # Hash-recorded file arrived short: keep the partial prefix for
+            # resume, but never install it as if it were complete.
+            raise RuntimeError("downloaded file is incomplete; retry resumes the download")
     part.replace(dest)
+    if expected_sha256 is not None and _sha256_of(dest) != expected_sha256:
+        # Same-size corruption (bit flip, wrong bytes, padded-truncated
+        # body): do not leave the bad file masquerading as installed.
+        dest.unlink(missing_ok=True)
+        _hash_cache.pop(str(dest), None)
+        raise RuntimeError(
+            f"sha256 mismatch for {dest.name}: downloaded file does not match the catalog hash; retry"
+        )
 
 
 def _reset_for_tests() -> None:
     global _worker
     _cancel.clear()
+    _hash_cache.clear()
     with _lock:
         _worker = None
         _state.clear()

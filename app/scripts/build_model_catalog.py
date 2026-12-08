@@ -3,8 +3,9 @@
 Allowlist entries are verified, never invented:
 - the repo id must appear in llamafactory's SUPPORTED_MODELS (DEFAULT source)
   at the pinned commit, with its DEFAULT_TEMPLATE;
-- license, gated status, per-file sizes and the revision sha come live from
-  the Hugging Face API (https://huggingface.co/api/models/<id>?blobs=true).
+- license, gated status, per-file sizes, per-file LFS sha256 (where HF
+  provides one) and the revision sha come live from the Hugging Face API
+  (https://huggingface.co/api/models/<id>?blobs=true).
 
 Usage:
     cd app
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -35,6 +37,35 @@ CANDIDATES = [
     ("Qwen2.5-7B-Instruct", 7),
     ("Mistral-7B-Instruct-v0.3", 7),
 ]
+
+
+_SHARD_RE = re.compile(r"^model-\d+-of-\d+\.safetensors$")
+
+
+def build_files(siblings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Catalog file entries from HF siblings (path, size, LFS sha256 if any).
+
+    Some repos (Mistral) are served with BOTH a consolidated.safetensors and
+    the sharded model-*.safetensors files (+ index) that transformers actually
+    loads. Counting both would double-count the weights (~2x size_bytes and
+    est_4bit_gb), so the consolidated duplicate is dropped when shards are
+    present; a repo with only the consolidated file keeps it. The sha256 is
+    the HF LFS blob hash, present only for LFS-tracked files; entries without
+    one omit the key (download.py falls back to size-only for those).
+    """
+    entries = [f for f in siblings if f.get("size")]
+    has_shards = any(_SHARD_RE.match(str(f.get("rfilename", "")).rsplit("/", 1)[-1]) for f in entries)
+    files: list[dict[str, Any]] = []
+    for sibling in entries:
+        path = str(sibling["rfilename"])
+        if has_shards and path.rsplit("/", 1)[-1] == "consolidated.safetensors":
+            continue
+        entry: dict[str, Any] = {"path": path, "size_bytes": int(sibling.get("size") or 0)}
+        sha256 = (sibling.get("lfs") or {}).get("sha256")
+        if sha256:
+            entry["sha256"] = str(sha256)
+        files.append(entry)
+    return files
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
@@ -61,11 +92,7 @@ def collect() -> dict[str, Any]:
 
         info = _fetch_json(f"{HF_API}/{repo_id}?blobs=true")
         siblings = info.get("siblings") or []
-        files = [
-            {"path": f["rfilename"], "size_bytes": int(f.get("size") or 0)}
-            for f in siblings
-            if f.get("size")
-        ]
+        files = build_files(siblings)
         license_id = (info.get("cardData") or {}).get("license")
         if not license_id:
             tags = [t for t in info.get("tags", []) if t.startswith("license:")]

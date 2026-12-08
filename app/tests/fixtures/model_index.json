@@ -35,7 +35,8 @@
         },
         {
           "path": "model.safetensors",
-          "size_bytes": 988097824
+          "size_bytes": 988097824,
+          "sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
         },
         {
           "path": "tokenizer.json",
@@ -89,7 +90,8 @@
         },
         {
           "path": "model.safetensors",
-          "size_bytes": 3087467144
+          "size_bytes": 3087467144,
+          "sha256": "dd924a11b4c220f385b51ffa522daea7c9f3d850e31b162bb5661df483c6d3ee"
         },
         {
           "path": "tokenizer.json",
@@ -143,11 +145,13 @@
         },
         {
           "path": "model-00001-of-00002.safetensors",
-          "size_bytes": 3968658944
+          "size_bytes": 3968658944,
+          "sha256": "67347b23fb4165b652eb6611f5e1f2a06dfcddba8e909df1b2b0b1857bee06c2"
         },
         {
           "path": "model-00002-of-00002.safetensors",
-          "size_bytes": 2203268048
+          "size_bytes": 2203268048,
+          "sha256": "a40d941d0e7e0b966ad8b62bb6d6b7c88cce1299197b599d9d0a4ce59aabfc1d"
         },
         {
           "path": "model.safetensors.index.json",
@@ -205,19 +209,23 @@
         },
         {
           "path": "model-00001-of-00004.safetensors",
-          "size_bytes": 3945441440
+          "size_bytes": 3945441440,
+          "sha256": "a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7"
         },
         {
           "path": "model-00002-of-00004.safetensors",
-          "size_bytes": 3864726352
+          "size_bytes": 3864726352,
+          "sha256": "f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185"
         },
         {
           "path": "model-00003-of-00004.safetensors",
-          "size_bytes": 3864726424
+          "size_bytes": 3864726424,
+          "sha256": "8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5"
         },
         {
           "path": "model-00004-of-00004.safetensors",
-          "size_bytes": 3556377672
+          "size_bytes": 3556377672,
+          "sha256": "1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd"
         },
         {
           "path": "model.safetensors.index.json",
@@ -262,24 +270,23 @@
           "size_bytes": 601
         },
         {
-          "path": "consolidated.safetensors",
-          "size_bytes": 14496078512
-        },
-        {
           "path": "generation_config.json",
           "size_bytes": 116
         },
         {
           "path": "model-00001-of-00003.safetensors",
-          "size_bytes": 4949453792
+          "size_bytes": 4949453792,
+          "sha256": "ce6fb6f6f4d0183f4813cbf4ece24109da629a08d4210da46f77e1d8b0bd5c19"
         },
         {
           "path": "model-00002-of-00003.safetensors",
-          "size_bytes": 4999819336
+          "size_bytes": 4999819336,
+          "sha256": "8c0e72f148366b6a3709e002a98706a33d31aec8515090c856c95b2044f92ae0"
         },
         {
           "path": "model-00003-of-00003.safetensors",
-          "size_bytes": 4546807800
+          "size_bytes": 4546807800,
+          "sha256": "905dd405363e43d95779c1c1155a2dbfd36155914ae95dbd934e12e490cfb4ca"
         },
         {
           "path": "model.safetensors.index.json",
@@ -299,7 +306,8 @@
         },
         {
           "path": "tokenizer.model",
-          "size_bytes": 587404
+          "size_bytes": 587404,
+          "sha256": "37f00374dea48658ee8f5d0f21895b9bc55cb0103939607c8185bfd1c6ca1f89"
         },
         {
           "path": "tokenizer.model.v3",
@@ -310,9 +318,9 @@
           "size_bytes": 140874
         }
       ],
-      "size_bytes": 28995471365,
-      "weights_bytes": 28992159440,
-      "est_4bit_gb": 11.45
+      "size_bytes": 14499392853,
+      "weights_bytes": 14496080928,
+      "est_4bit_gb": 6.73
     }
   ]
 }

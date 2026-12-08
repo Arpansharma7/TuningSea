@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -192,6 +192,11 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/datasets/import', { method: 'POST', path: '/v1/system/datasets/import' }],
   ['POST /v1/system/datasets/example', { method: 'POST', path: '/v1/system/datasets/example' }],
   ['GET /v1/system/datasets/template', { method: 'GET', path: '/v1/system/datasets/template' }],
+  ['GET /v1/system/models', { method: 'GET', path: '/v1/system/models' }],
+  ['POST /v1/system/models/recommend', { method: 'POST', path: '/v1/system/models/recommend' }],
+  ['POST /v1/system/models/download', { method: 'POST', path: '/v1/system/models/download' }],
+  ['GET /v1/system/models/download', { method: 'GET', path: '/v1/system/models/download' }],
+  ['POST /v1/system/models/download/cancel', { method: 'POST', path: '/v1/system/models/download/cancel' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
@@ -232,6 +237,36 @@ ipcMain.handle('ts:request', async (_event, payload) => {
 
 // Renderer "Restart local backend" action (after auto-restarts are exhausted):
 // reset the restart budget and bring the backend back if it is down.
+// Hugging Face tokens are encrypted with the OS secure store (safeStorage)
+// and handed to the backend via its environment at spawn. The token itself
+// never reaches the renderer again and is never logged.
+function hfTokenPath() {
+  return path.join(app.getPath('userData'), 'hf-token.bin');
+}
+
+function loadHfTokenIntoEnv() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return;
+    const file = hfTokenPath();
+    if (!fs.existsSync(file)) return;
+    process.env.TS_HF_TOKEN = safeStorage.decryptString(fs.readFileSync(file));
+  } catch { /* treat as no token */ }
+}
+
+ipcMain.handle('ts:saveToken', async (_event, token) => {
+  if (typeof token !== 'string' || !token.trim()) throw new Error('token required');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('secure storage unavailable');
+  fs.mkdirSync(path.dirname(hfTokenPath()), { recursive: true });
+  fs.writeFileSync(hfTokenPath(), safeStorage.encryptString(token.trim()));
+  process.env.TS_HF_TOKEN = token.trim();
+  return { saved: true };
+});
+
+ipcMain.handle('ts:hasToken', async () => {
+  try { return { hasToken: safeStorage.isEncryptionAvailable() && fs.existsSync(hfTokenPath()) }; }
+  catch { return { hasToken: false }; }
+});
+
 ipcMain.handle('ts:restartBackend', async () => {
   restartAttempts = 0;
   if (!backendProc) startBackend();
@@ -302,6 +337,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   applyCsp();
+  loadHfTokenIntoEnv();
   startBackend();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

@@ -457,18 +457,180 @@ function renderSimpleData() {
   hasRendered = true;
 }
 
-function renderSimpleGoal() {
+let modelState = null;
+let goalConsent = false;
+let goalRecommendation = null;
+let modelQuantization = '4bit';
+
+function modelPanelHtml() {
+  const s = modelState || {};
+  if (goalConsent && s.state !== 'downloading') {
+    const size = goalRecommendation && goalRecommendation.model ? `${(goalRecommendation.model.size_bytes / GB).toFixed(1)} GB` : '';
+    return `<div class="found-box" role="status"><p>${esc((SIMPLE.modelConsent || '').replace('{size}', size))}</p>
+      <div class="row"><span></span><span>${button(SIMPLE.downloadModel || 'Download', 'goal-download', 'small')} ${button(SIMPLE.modelCancel || 'Cancel download', 'goal-cancel-consent', 'ghost small')}</span></div></div>`;
+  }
+  if (s.state === 'downloading') {
+    return `<div class="found-box" role="status"><p>${esc((SIMPLE.downloadingModel || 'Downloading…').replace('{percent}', String(s.percent || 0)))}</p>
+      ${meter(s.percent || 0, true, `Download progress: ${s.percent || 0}%`)}
+      <div class="row"><span class="meta">${esc(s.message || '')}</span>${button(SIMPLE.modelCancel || 'Cancel download', 'model-cancel', 'ghost small')}</div></div>`;
+  }
+  if (s.state === 'ready') return `<div class="found-box" role="status"><p><strong>${esc(SIMPLE.modelReady || '')}</strong></p></div>`;
+  if (s.state) return `<div class="found-box" role="alert"><p><strong>${esc(SIMPLE.errorsTitle || 'Something went wrong')}</strong></p><p>${esc(s.message || '')}</p>${button(SIMPLE.errorRetry || 'Try again', 'goal-continue')}</div>`;
+  return '';
+}
+
+function updateModelPanels() {
+  $$('#model-panel, #goal-model-panel').forEach((el) => { el.innerHTML = modelPanelHtml(); });
+}
+
+function pollModelDownload() {
+  clearTimeout(pollModelDownload.timer);
+  const tick = async () => {
+    try {
+      const res = await window.tuningSea.modelDownloadStatus();
+      modelState = res.data;
+      updateModelPanels();
+      if (modelState && ['downloading'].includes(modelState.state)) {
+        pollModelDownload.timer = setTimeout(tick, 1000);
+        return;
+      }
+      if (modelState && modelState.state === 'ready') {
+        goalConsent = false;
+        if (currentRoute === 'models') render(currentRoute);
+      }
+    } catch { /* backend restarting */ }
+  };
+  pollModelDownload.timer = setTimeout(tick, 1000);
+}
+
+async function startModelDownload(repoId) {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  try {
+    const res = await desktop.downloadModel(repoId, modelQuantization);
+    modelState = res.data;
+    goalConsent = false;
+    updateModelPanels();
+    pollModelDownload();
+  } catch (err) {
+    toast(`Couldn't start the download: ${err && err.message ? err.message : 'unknown error'}`);
+  }
+}
+
+async function renderSimpleGoal() {
   const view = $('#view');
+  const desktop = window.tuningSea;
   if (!view) return;
+  const generation = renderGeneration;
+  if (desktop && !hardwareCache) {
+    try {
+      const hwRes = await desktop.hardware();
+      if (generation !== renderGeneration) return;
+      if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) hardwareCache = hwRes.data;
+    } catch { /* recommendation stays empty; screen explains below */ }
+  }
+  if (!goalRecommendation && desktop && hardwareCache) {
+    try {
+      const ms = hardwareCache.machine_sense;
+      const vramGb = hardwareCache.gpu && hardwareCache.gpu.vram_total_bytes != null
+        ? hardwareCache.gpu.vram_total_bytes / GB : null;
+      const res = await desktop.recommendModels(ms.tier, vramGb);
+      if (generation !== renderGeneration) return;
+      if (res.status === 200 && res.data) goalRecommendation = res.data;
+    } catch { /* ignore */ }
+  }
+  if (generation !== renderGeneration) return;
   const goals = SIMPLE.goals || [];
+  const rec = goalRecommendation;
+  const modelLine = rec && rec.model
+    ? `<p>${esc((SIMPLE.goalModelLine || '').replace('{params}', String(rec.model.params_b)))}</p>
+       ${rec.estimated ? `<p class="meta">${esc(SIMPLE.goalEstimated || '')}</p>` : ''}`
+    : `<p>${esc(SIMPLE.evenSmallestNeedsCard || '')}</p>`;
   view.innerHTML = `<div class="simple-screen">${stepBar('Pick goal')}
     <section class="card">
       <div class="label">${esc(SIMPLE.steps[2] || 'Pick goal')}</div>
       <h1>${esc(SIMPLE.goalTitle || '')}</h1>
       ${goals.map((g, i) => `<button class="goal-option ${i === selectedGoal ? 'sel' : ''}" data-action="simple-goal" data-goal="${i}" aria-pressed="${i === selectedGoal}" type="button">${esc(g)}</button>`).join('')}
       <p class="muted">${esc(SIMPLE.goalNote || '')}</p>
-      <button class="button big-action" type="button" disabled>${esc(SIMPLE.continueButton || 'Continue')}</button>
-      <p class="meta">${esc(SIMPLE.goalLater || '')}</p>
+      ${modelLine}
+      <div id="goal-model-panel">${modelPanelHtml()}</div>
+      ${rec && rec.model ? button(SIMPLE.continueButton || 'Continue', 'goal-continue', 'big-action') : `<button class="button big-action" type="button" disabled>${esc(SIMPLE.continueButton || 'Continue')}</button>`}
+      ${modelState && modelState.state === 'ready' ? `<p class="meta">${esc(SIMPLE.goalLater || '')}</p>` : ''}
+    </section></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+async function renderAdvancedModels() {
+  const view = $('#view');
+  const desktop = window.tuningSea;
+  if (!view) return;
+  if (!desktop) {
+    view.innerHTML = messageScreen('Desktop bridge unavailable', '<p class="muted">This build must run inside the TuningSea desktop app.</p>');
+    return;
+  }
+  const generation = renderGeneration;
+  let catalog = [];
+  try {
+    const res = await desktop.models();
+    if (generation !== renderGeneration) return;
+    if (res.status === 200 && res.data) catalog = res.data.models || [];
+  } catch { /* rows stay empty with the note below */ }
+  if (!hardwareCache) {
+    try {
+      const hwRes = await desktop.hardware();
+      if (generation !== renderGeneration) return;
+      if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) hardwareCache = hwRes.data;
+    } catch { /* fits unknown */ }
+  }
+  if (!goalRecommendation && hardwareCache) {
+    try {
+      const ms = hardwareCache.machine_sense;
+      const vramGb = hardwareCache.gpu && hardwareCache.gpu.vram_total_bytes != null
+        ? hardwareCache.gpu.vram_total_bytes / GB : null;
+      const res = await desktop.recommendModels(ms.tier, vramGb);
+      if (generation !== renderGeneration) return;
+      if (res.status === 200 && res.data) goalRecommendation = res.data;
+    } catch { /* ignore */ }
+  }
+  if (generation !== renderGeneration) return;
+  const fits = goalRecommendation ? goalRecommendation.fits : {};
+  const rows = catalog.map((m) => `<div class="model-row">
+      <div><div class="item-title">${esc(m.display_name)}</div><div class="meta">${esc(m.id)}</div><div class="muted">${m.params_b}B · ${(m.size_bytes / GB).toFixed(1)} GB · ~${m.est_4bit_gb} GB at 4-bit</div></div>
+      <div><span class="label">License</span><div>${esc(m.license)}</div><div class="meta">template ${esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
+      <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
+      ${button('Download', `model-download:${m.id}`, 'small')}
+    </div>`).join('');
+  view.innerHTML = `<div class="page">
+    ${pageHead('Choose a base model', 'Models', 'Only approved models are listed. Fit is estimated from measured hardware and stays estimated until a real run confirms it.')}
+    <div class="grid">
+      <section class="card span-12">
+        <div class="card-head"><div><div class="label">Approved models</div><h2>${catalog.length} models</h2></div><span class="pill">Stored locally</span></div>
+        <div class="field" style="max-width:320px;margin-bottom:12px"><label for="model-quant">Quantization (applies when training starts)</label>
+          <select id="model-quant">
+            <option value="4bit" ${modelQuantization === '4bit' ? 'selected' : ''}>4-bit (memory-saving, recommended)</option>
+            <option value="8bit" ${modelQuantization === '8bit' ? 'selected' : ''}>8-bit (needs about twice the graphics memory)</option>
+            <option value="none" ${modelQuantization === 'none' ? 'selected' : ''}>None (full precision, needs the most memory)</option>
+          </select></div>
+        <div class="meta">Warning: the download always fetches the original weights; quantization is applied when training loads the model. 8-bit and full precision need much more graphics memory than the estimates above.</div>
+        <div id="model-panel">${modelPanelHtml()}</div>
+        ${rows || '<p class="muted">No models available. Check the local backend.</p>'}
+        <div class="meta">Downloads are resumable and verified against the catalog. Gated models need a Hugging Face token (Settings → Hugging Face token); the token is stored in the OS secure store and never logged.</div>
+      </section>
+    </div></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function renderSimpleTrain() {
+  const view = $('#view');
+  if (!view) return;
+  const downloading = modelState && modelState.state === 'downloading';
+  view.innerHTML = `<div class="simple-screen">${stepBar('Train')}
+    <section class="card"><div class="label">Train</div><h1>${esc(SIMPLE.trainTitle || 'Train')}</h1>
+    <p class="muted">${esc(SIMPLE.trainBody || '')}</p>
+    <div id="model-panel">${modelPanelHtml()}</div>
+    ${downloading ? '' : button(SIMPLE.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}
     </section></div>`;
   if (hasRendered) view.focus({ preventScroll: true });
   hasRendered = true;
@@ -707,6 +869,10 @@ function settingsScreen(s) {
           <span class="muted">Simple is the guided path. Advanced shows every screen and setting.${mode === 'advanced' ? ' Changing advanced settings is safe: Simple keeps working with your choices.' : ''}</span>
           <span>${button('Simple', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
         </div>
+        <div class="label" style="margin-top:14px">Hugging Face token</div>
+        <div class="meta">Some models need permission from Hugging Face. Create a free token at huggingface.co/settings/tokens and paste it here. It is stored encrypted in this computer's secure store, never shown again, and never written to logs.</div>
+        <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${button('Save token', 'token-save', 'small')}</span></div>
+        <div class="meta" id="token-status"></div>
         <div class="label" style="margin-top:14px">Storage location</div>
         <div class="field" style="margin-top:10px">
           <label for="data-directory">Folder for datasets, training outputs and recovery points</label>
@@ -956,12 +1122,13 @@ function render(route = currentRoute) {
     if (currentRoute === 'status') { renderSimpleStatus(); return; }
     if (currentRoute === 'data') { renderSimpleData(); return; }
     if (currentRoute === 'models') { renderSimpleGoal(); return; }
-    if (currentRoute === 'runs') { renderSimpleNote('Train', SIMPLE.trainTitle || 'Train', SIMPLE.trainBody || ''); return; }
+    if (currentRoute === 'runs') { renderSimpleTrain(); return; }
     if (currentRoute === 'evaluation') { renderSimpleNote('Try it', SIMPLE.tryTitle || 'Try it', SIMPLE.tryBody || ''); return; }
     if (currentRoute === 'library') { renderSimpleSave(); return; }
   }
   if (currentRoute === 'status') { renderHealth(); return; }
   if (currentRoute === 'data') { renderAdvancedData(); return; }
+  if (currentRoute === 'models') { renderAdvancedModels(); return; }
   if (currentRoute === 'settings') { renderSettings(); return; }
   const view = $('#view');
   if (!view) return;
@@ -1001,6 +1168,41 @@ document.addEventListener('click', (e) => {
   if (goalBtn) {
     selectedGoal = Number(goalBtn.dataset.goal || 0);
     render(currentRoute);
+    return;
+  }
+  if (e.target.closest('[data-action="goal-continue"]')) {
+    if (modelState && modelState.state === 'ready') navigate('runs');
+    else { goalConsent = true; render(currentRoute); }
+    return;
+  }
+  if (e.target.closest('[data-action="goal-download"]')) {
+    if (goalRecommendation && goalRecommendation.model) startModelDownload(goalRecommendation.model.id);
+    return;
+  }
+  if (e.target.closest('[data-action="goal-cancel-consent"]')) {
+    goalConsent = false;
+    render(currentRoute);
+    return;
+  }
+  if (e.target.closest('[data-action="model-cancel"]')) {
+    window.tuningSea.cancelModelDownload().then((r) => { modelState = r.data; updateModelPanels(); }).catch(() => {});
+    return;
+  }
+  const modelDl = e.target.closest('[data-action^="model-download:"]');
+  if (modelDl) {
+    startModelDownload(modelDl.dataset.action.slice('model-download:'.length));
+    return;
+  }
+  if (e.target.closest('[data-action="token-save"]')) {
+    const input = $('#hf-token');
+    const statusEl = $('#token-status');
+    const desktop = window.tuningSea;
+    if (!input || !desktop) return;
+    desktop.saveToken(input.value).then(() => {
+      input.value = '';
+      if (statusEl) statusEl.textContent = 'Token saved securely on this computer. It is never shown again.';
+      toast('Hugging Face token saved.');
+    }).catch(() => { if (statusEl) statusEl.textContent = 'Could not save the token on this computer.'; });
     return;
   }
   if (e.target.closest('[data-action="data-import"]')) {
@@ -1073,6 +1275,10 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'model-quant') {
+    modelQuantization = e.target.value;
+    return;
+  }
   if (e.target.id !== 'data-file') return;
   const file = e.target.files && e.target.files[0];
   const desktop = window.tuningSea;

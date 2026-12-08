@@ -100,6 +100,13 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   assert.ok(html.includes('id="mode-toggle"'), 'mode toggle present in the titlebar');
   assert.ok(app.includes('renderSimpleStatus') && app.includes('renderSimpleData') && app.includes('initMode'), 'Simple screens wired');
   assert.ok(preload.includes('setMode') && preload.includes('pathForFile'), 'preload exposes mode + file path');
+  assert.ok(preload.includes('/v1/system/models/download'), 'preload exposes model download');
+  assert.ok(preload.includes('saveToken'), 'preload exposes token saving');
+  assert.ok(
+    fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('safeStorage.encryptString'),
+    'token encrypted with OS secure store in main'
+  );
+  assert.ok(app.includes('renderAdvancedModels') && app.includes('goal-download'), 'goal consent + advanced models wired');
   assert.ok(preload.includes('/v1/system/datasets/import'), 'preload exposes dataset import');
   assert.ok(preload.includes('/v1/system/runtime'), 'preload exposes the runtime installer');
   assert.ok(app.includes('runtime-install'), '4-bit install button is wired in the UI');
@@ -235,6 +242,9 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/datasets/import`, method: 'POST', body: '{"path":"x"}' },
       { path: `${base}/v1/system/datasets/example`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/datasets/template`, method: 'GET' },
+      { path: `${base}/v1/system/models`, method: 'GET' },
+      { path: `${base}/v1/system/models/recommend`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/models/download`, method: 'POST', body: '{"repo_id":"x"}' },
     ];
     for (const route of protectedRoutes) {
       const res = await fetch(route.path, {
@@ -396,6 +406,35 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     });
     assert.equal(badImport.status, 422);
     assert.equal((await badImport.json()).error.code, 'file_not_found');
+
+    // models (slice 3): curated catalog, estimated recommendation, allowlist enforced
+    const catRes = await fetch(`${base}/v1/system/models`, { headers: auth(token) });
+    assert.equal(catRes.status, 200);
+    const catalog = (await catRes.json()).models;
+    assert.ok(catalog.length >= 3, 'catalog has entries');
+    for (const m of catalog) {
+      assert.ok(m.id && m.license && m.template && m.size_bytes > 0 && typeof m.gated === 'boolean', `catalog entry complete: ${m.id}`);
+      assert.ok(!('files' in m), 'list view omits per-file manifest');
+    }
+    assert.ok(catalog.some((m) => m.id === 'Qwen/Qwen2.5-1.5B-Instruct'), 'verified Qwen entry present');
+    const recRes = await fetch(`${base}/v1/system/models/recommend`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ tier: 'low', vram_gb: 4 }),
+    });
+    assert.equal(recRes.status, 200);
+    const rec = await recRes.json();
+    assert.equal(rec.recommended_id, 'Qwen/Qwen2.5-1.5B-Instruct', 'largest estimated fit for 4 GB');
+    assert.equal(rec.estimated, true, 'fit stays estimated while tiers are unverified');
+    const unknownDl = await fetch(`${base}/v1/system/models/download`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ repo_id: 'Evil/not-approved' }),
+    });
+    assert.equal(unknownDl.status, 422);
+    assert.equal((await unknownDl.json()).error.code, 'unknown_model', 'only allowlist models download');
+    const dlStatus = await (await fetch(`${base}/v1/system/models/download`, { headers: auth(token) })).json();
+    assert.equal(typeof dlStatus.state, 'string');
   } finally {
     await stopBackend({ proc, dataDir });
   }

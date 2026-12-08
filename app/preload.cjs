@@ -37,6 +37,18 @@ contextBridge.exposeInMainWorld('tuningSea', {
   datasetTemplate: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/datasets/template' }),
   // Absolute filesystem path for a dropped/chosen File (never sent by the renderer itself).
   pathForFile: (file) => webUtils.getPathForFile(file),
+  // slice 3: model catalog, recommendation, downloads, HF token (secure store in main)
+  models: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/models' }),
+  recommendModels: (tier, vramGb) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/models/recommend', body: { tier, vram_gb: vramGb },
+  }),
+  downloadModel: (repoId, quantization) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/models/download', body: { repo_id: repoId, quantization },
+  }),
+  modelDownloadStatus: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/models/download' }),
+  cancelModelDownload: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/models/download/cancel' }),
+  saveToken: (token) => ipcRenderer.invoke('ts:saveToken', token),
+  hasToken: () => ipcRenderer.invoke('ts:hasToken'),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

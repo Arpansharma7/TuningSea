@@ -59,7 +59,16 @@ def test_csv_import_cleans_splits_and_leaves_original(data_dir: Path, tmp_path: 
     assert summary["conflicting"] == 1
     splits = summary["splits"]
     assert splits["train"] + splits["validation"] + splits["held_out"] == 10
-    assert splits["held_out"] == 1 and splits["validation"] == 1 and splits["train"] == 8
+    # 10 usable examples -> small-set rule (70/15/15): bands of 2
+    assert splits["held_out"] == 2 and splits["validation"] == 2 and splits["train"] == 6
+    assert summary["small_data"] is True
+    assert "70%" in summary["split_rule"]
+    # duplicate-question rule: first answer wins, the conflict is reported
+    assert summary["conflict_example"] == {
+        "question": "Q3?",
+        "kept_answer": "A3",
+        "skipped_answer": "different",
+    }
 
     out_jsonl = Path(summary["output_path"])
     rows = [json.loads(line) for line in out_jsonl.read_text(encoding="utf-8").splitlines()]
@@ -139,6 +148,61 @@ def test_bad_inputs_report_plain_codes(data_dir: Path, tmp_path: Path) -> None:
     with pytest.raises(imp.DatasetImportError) as exc:
         imp.import_file(str(unusable))
     assert exc.value.code == "no_usable_examples"
+
+
+def test_file_size_limit(data_dir: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(imp, "MAX_FILE_BYTES", 64)
+    source = write(tmp_path / "big.csv", "question,answer\n" + "Q?,A\n" * 40)
+    with pytest.raises(imp.DatasetImportError) as exc:
+        imp.import_file(str(source))
+    assert exc.value.code == "file_too_large"
+    assert "MB limit" in exc.value.message or "limit" in exc.value.message
+
+
+def test_row_limit_streams_and_stops(data_dir: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(imp, "MAX_ROWS", 5)
+    source = write(tmp_path / "many.csv", "question,answer\n" + "".join(f"Q{i}?,A{i}\n" for i in range(50)))
+    with pytest.raises(imp.DatasetImportError) as exc:
+        imp.import_file(str(source))
+    assert exc.value.code == "too_many_rows"
+
+
+def test_excel_zip_bomb_is_rejected_before_open(data_dir: Path, tmp_path: Path) -> None:
+    import zipfile
+
+    source = tmp_path / "bomb.xlsx"
+    with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("xl/worksheets/sheet1.xml", "<x>" + "A" * 5_000_000 + "</x>")
+    with pytest.raises(imp.DatasetImportError) as exc:
+        imp.import_file(str(source))
+    assert exc.value.code in {"excel_too_large", "invalid_file"}
+
+
+def test_excel_row_limit(data_dir: Path, tmp_path: Path, monkeypatch) -> None:
+    openpyxl = pytest.importorskip("openpyxl")
+    monkeypatch.setattr(imp, "MAX_EXCEL_ROWS", 2)
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["question", "answer"])
+    for i in range(10):
+        sheet.append([f"Q{i}?", f"A{i}"])
+    source = tmp_path / "many.xlsx"
+    workbook.save(source)
+    with pytest.raises(imp.DatasetImportError) as exc:
+        imp.import_file(str(source))
+    assert exc.value.code == "too_many_rows"
+
+
+def test_split_rule_by_size() -> None:
+    rows = [{"instruction": f"Q{i}", "output": "A"} for i in range(6)]
+    splits, rule = imp.split_rows(rows)
+    assert len(splits["train"]) == 6 and splits["validation"] == [] and splits["held_out"] == []
+    assert "too few" in rule
+
+    rows = [{"instruction": f"Q{i}", "output": "A"} for i in range(100)]
+    splits, rule = imp.split_rows(rows)
+    assert (len(splits["train"]), len(splits["validation"]), len(splits["held_out"])) == (80, 10, 10)
+    assert rule.startswith("80%")
 
 
 def test_template_and_example_data(data_dir: Path) -> None:

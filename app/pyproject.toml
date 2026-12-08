@@ -26,6 +26,7 @@ dependencies = [
     "torchvision==0.26.0",
     "torchaudio==2.11.0",
     "openpyxl>=3.1.5",
+    "bitsandbytes==0.50.2",
 ]
 
 [dependency-groups]

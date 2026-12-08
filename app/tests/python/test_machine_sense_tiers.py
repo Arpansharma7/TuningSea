@@ -35,6 +35,7 @@ def profile(vram_gb: float | None, *, present: bool = True) -> dict:
     ("profile_vram_gb", "present", "expected_tier"),
     [
         pytest.param(None, False, "unsupported", id="no-gpu"),
+        pytest.param(2, True, "unsupported", id="2gb"),
         pytest.param(4, True, "low", id="4gb"),
         pytest.param(8, True, "medium", id="8gb"),
         pytest.param(12, True, "medium", id="12gb"),

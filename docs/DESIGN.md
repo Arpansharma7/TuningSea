@@ -534,17 +534,17 @@ one sentence + one light, details hidden behind "Show technical details":
 |---|---|
 | 🟢 Green | "Your computer can train small models." (high/medium tier, estimated to fit) |
 | 🟡 Yellow | "Your computer can train, but it will be slow." (low tier) |
-| 🔴 Red | "This computer can't train models yet. You can still look around." (unsupported) |
+| 🔴 Red | "This computer can't train models yet." + one sentence offering the largest model that fits: "The biggest model that fits here is (model name) — it will be slow, but it can learn from your examples." You can still look around. |
 
 **The guided path (one main button per step, progress bar across the top):**
 
 | # | Step | Screen text (headline · body) | Main button (choices) | The app decides |
 |---|---|---|---|---|
-| 1 | **Add data** | "Add your examples" · "Drop a file here — questions and answers, a table, or text. Your original file is never changed." After analysis: "We found 1,200 examples. 14 had problems; we fixed 12." | **Continue** (1) | Format detection, column mapping, cleaning/dedupe, the train/validation/held-out split (slice 2) |
+| 1 | **Add data** | "Add your examples" · "Drop a file here — questions and answers, a table, or text. Your original file is never changed." After analysis: "We found 1,200 examples. 14 had problems; we fixed 12." Includes **"Try with example data"** (secondary button: imports a small built-in example file so the user can see the flow immediately) and **"Download a starter template"** (CSV with `question,answer` columns). Next to the template, the good-examples note: "Good examples are clear question-and-answer pairs. Write answers the way you want your model to speak. A few dozen good examples beat thousands of messy ones." | **Continue** (1 primary; "Try with example data" + template download are secondary) | Format detection, column mapping, cleaning/dedupe, the train/validation/held-out split (slice 2). The filled template becomes the dataset (slice 2) |
 | 2 | **Pick goal** | "What should your model do?" · 3–5 plain options, no settings shown | **Continue** (3–5 options, one picked) | Goal→task mapping, model choice (fits this computer), amount of training (slice 3) |
 | 3 | **Train** | "Training your model" · "About 35 minutes left." + one line: "Your model is learning from your examples." No charts, no logs | **Pause** (secondary: Stop) | Batch size, speed, when to save progress (~every few minutes) (slice 4) |
 | 4 | **Try it** | "Try your model" · "Ask it a question. Compare the starting model and yours side by side." | **Save my model** (1) | Test prompts, before/after pairing (slice 5) |
-| 5 | **Save** | "Saved on this computer" · "Your model is ready to use. You can train again any time." | **Done** (1) | Where it is stored, export defaults (slice 6) |
+| 5 | **Save** | "Saved on this computer" · "Your model is saved in (folder path, shown on screen — the user's chosen storage folder). To use it, open **Try it** from the steps above, or find it any time under **Library** in Advanced mode." | **Done** (1) | Where it is stored, export defaults (slice 6) |
 
 Downloads (first-run runtime, §7) appear inside this path as one friendly
 step — "Preparing your computer · about 15 minutes · you can look around

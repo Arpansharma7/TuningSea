@@ -10,6 +10,19 @@ const { pathToFileURL } = require('node:url');
 const isWin = process.platform === 'win32';
 const desktopRoot = __dirname;
 
+// If the launching terminal/script closes our stdout pipe (common in dev
+// harnesses), writes to it raise EPIPE. Swallow EPIPE on both streams so it
+// can never crash the main process with a JavaScript error dialog.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err) => {
+    if (!err || err.code !== 'EPIPE') throw err;
+  });
+}
+
+function safeWrite(stream, text) {
+  try { stream.write(text); } catch { /* pipe closed: logging stops silently */ }
+}
+
 // In dev the backend package sits next to main.cjs. Packaged, __dirname is
 // inside app.asar (not a real directory), so the backend is shipped as an
 // extraResource under resources/ instead (see forge.config.cjs).
@@ -85,12 +98,12 @@ function startBackend() {
 
   backendProc.stdout.on('data', (chunk) => {
     const text = chunk.toString('utf8');
-    process.stdout.write(`[ts_backend] ${text}`);
+    safeWrite(process.stdout, `[ts_backend] ${text}`);
     const m = text.match(/TS_READY (\d+)/);
     if (m) backendPort = Number(m[1]);
   });
   backendProc.stderr.on('data', (chunk) => {
-    process.stderr.write(`[ts_backend:err] ${chunk.toString('utf8')}`);
+    safeWrite(process.stderr, `[ts_backend:err] ${chunk.toString('utf8')}`);
   });
   // Cleanup + restart scheduling runs once, on whichever terminal event
   // comes first. `error` (spawn failure, e.g. no Python found) emits NO
@@ -101,7 +114,7 @@ function startBackend() {
   const onBackendGone = (code, signal) => {
     if (goneHandled) return;
     goneHandled = true;
-    process.stderr.write(`[ts_backend] exited code=${code} signal=${signal}\n`);
+    safeWrite(process.stderr, `[ts_backend] exited code=${code} signal=${signal}\n`);
     backendProc = null;
     backendPort = null;
     // A backend that ran healthily for a while earns a fresh restart budget;
@@ -117,7 +130,7 @@ function startBackend() {
     }
   };
   backendProc.on('error', (err) => {
-    process.stderr.write(`[ts_backend] spawn error: ${err.message}\n`);
+    safeWrite(process.stderr, `[ts_backend] spawn error: ${err.message}\n`);
     onBackendGone(null, null);
   });
   backendProc.on('close', (code, signal) => onBackendGone(code, signal));

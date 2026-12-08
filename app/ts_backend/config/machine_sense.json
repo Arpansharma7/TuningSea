@@ -63,5 +63,21 @@
   "preflight": {
     "block_below_disk_free_gb": 10.0,
     "basis": "Checkpoints and outputs are written during training; below 10 GB free a run is likely to fail mid-way."
-  }
+  },
+  "measured_runs": [
+    {
+      "date": "2026-12-08",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "vram_gb": 4,
+      "quantization_bit": 4,
+      "dataset_rows": 240,
+      "steps": 48,
+      "train_seconds": 113,
+      "resumed_from_checkpoint_step": 10,
+      "final_loss": 0.24,
+      "peak_vram_sampled_mb": 889,
+      "adapter_bytes": 17640136,
+      "note": "One measured run on one machine; thresholds stay unverified until more runs confirm them."
+    }
+  ]
 }

@@ -241,6 +241,80 @@
       "size_bytes": 15242807270,
       "weights_bytes": 15231271888,
       "est_4bit_gb": 6.96
+    },
+    {
+      "id": "mistralai/Mistral-7B-Instruct-v0.3",
+      "display_name": "Mistral-7B-Instruct-v0.3",
+      "params_b": 7,
+      "license": "apache-2.0",
+      "gated": false,
+      "revision": "c170c708c41dac9275d15a8fff4eca08d52bab71",
+      "template": "mistral",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "size_bytes": 1519
+        },
+        {
+          "path": "README.md",
+          "size_bytes": 7893
+        },
+        {
+          "path": "config.json",
+          "size_bytes": 601
+        },
+        {
+          "path": "consolidated.safetensors",
+          "size_bytes": 14496078512
+        },
+        {
+          "path": "generation_config.json",
+          "size_bytes": 116
+        },
+        {
+          "path": "model-00001-of-00003.safetensors",
+          "size_bytes": 4949453792
+        },
+        {
+          "path": "model-00002-of-00003.safetensors",
+          "size_bytes": 4999819336
+        },
+        {
+          "path": "model-00003-of-00003.safetensors",
+          "size_bytes": 4546807800
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "size_bytes": 23950
+        },
+        {
+          "path": "params.json",
+          "size_bytes": 202
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size_bytes": 414
+        },
+        {
+          "path": "tokenizer.json",
+          "size_bytes": 1961548
+        },
+        {
+          "path": "tokenizer.model",
+          "size_bytes": 587404
+        },
+        {
+          "path": "tokenizer.model.v3",
+          "size_bytes": 587404
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size_bytes": 140874
+        }
+      ],
+      "size_bytes": 28995471365,
+      "weights_bytes": 28992159440,
+      "est_4bit_gb": 11.45
     }
   ]
 }

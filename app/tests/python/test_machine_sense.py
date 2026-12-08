@@ -97,6 +97,19 @@ def test_no_gpu_is_unsupported_with_plain_cpu_note():
     assert "No usable graphics processor" in result["verdict_copy"]
 
 
+def test_no_torch_installed_still_classifies_by_smi_gpu():
+    # Packaged first run: nvidia-smi sees the GPU, torch is not downloaded yet.
+    # Tier comes from measured VRAM; needs_runtime flags the pending setup.
+    p = profile(4)
+    p["gpu"]["torch_available"] = False
+    p["gpu"]["torch_cuda_available"] = False
+    result = ms.classify(p)
+    assert result["tier"] == "low"
+    assert result["needs_runtime"] is True
+    assert result["torch_available"] is False
+    assert any("not installed" in r for r in result["reasons"])
+
+
 def test_torch_cpu_build_is_unsupported():
     # GPU visible but torch is a CPU-only build: {torch+cpu} from the design list
     result = ms.classify(profile(cuda=False))

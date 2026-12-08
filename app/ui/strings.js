@@ -11,6 +11,8 @@ window.STRINGS = {
     modeToggleToSimple: 'Simple',
     steps: ['Your computer', 'Add data', 'Pick goal', 'Train', 'Try it', 'Save'],
     checkTitle: 'Your computer',
+    gettingReadyTitle: 'Getting your computer ready',
+    gettingReadyBody: 'One quick setup download is needed before training can start. You can cancel any time.',
     sentenceFit: 'Your computer can train small models.',
     sentenceSlow: 'Your computer can train, but it will be slow.',
     sentenceCannot: "This computer can't train models yet.",

@@ -124,7 +124,11 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
     """Classify a measured hardware profile.
 
     Expected profile keys:
-      gpu: {present, vram_total_bytes, vram_free_bytes, cuda_available}
+      gpu: {present, vram_total_bytes, vram_free_bytes, cuda_available,
+            torch_available, torch_cuda_available}
+      (cuda_available is hardware capability from nvidia-smi/driver and must
+      not depend on torch being installed; torch_available reports whether
+      the training runtime itself is present yet.)
       ram: {total_bytes, available_bytes}
       bitsandbytes: {available, reason}
     """
@@ -135,6 +139,9 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
 
     present = bool(gpu.get("present"))
     cuda_ok = bool(gpu.get("cuda_available"))
+    # Missing keys mean "unknown" (older callers/tests): assume torch present.
+    torch_available = gpu.get("torch_available", True) is not False
+    torch_cuda = gpu.get("torch_cuda_available", cuda_ok)
     total = gpu.get("vram_total_bytes")
     free = gpu.get("vram_free_bytes")
     ram_total = ram.get("total_bytes")
@@ -151,10 +158,16 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
         )
     elif not cuda_ok:
         tier = "unsupported"
-        verdict_copy = (
-            "The graphics processor can't be used for training by this build of PyTorch (CPU-only build). "
-            "Very small models can still train on the CPU, which is slow."
-        )
+        if torch_available and not torch_cuda:
+            verdict_copy = (
+                "The graphics processor can't be used for training by this build of PyTorch (CPU-only build). "
+                "Very small models can still train on the CPU, which is slow."
+            )
+        else:
+            verdict_copy = (
+                "The graphics processor was found, but no usable driver was reported, so GPU training is not available. "
+                "Very small models can still train on the CPU, which is slow."
+            )
     elif total is None:
         tier = "unsupported"
         verdict_copy = (
@@ -184,6 +197,8 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
         ram_free_text = "unknown" if ram_free is None else f"{_gb(ram_free)} GB free right now"
         reasons.append(f"Memory (RAM): {_gb(ram_total)} GB total, {ram_free_text}.")
     reasons.append(f"Memory-saving 4-bit training: {bnb.get('reason', 'unknown state')}.")
+    if not torch_available:
+        reasons.append("PyTorch is not installed yet — the first-run setup will add it.")
 
     free_now_cfg = config["free_memory"]
     if tier != "unsupported" and free is not None and free < free_now_cfg["min_free_vram_gb"] * _GB:
@@ -246,6 +261,8 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
                 else "The GPU path is available; CPU training would be much slower."
             )
         },
+        "torch_available": torch_available,
+        "needs_runtime": not torch_available,
         "fit": fit,
     }
     if free is not None:

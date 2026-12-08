@@ -33,6 +33,7 @@ CANDIDATES = [
     ("Qwen2.5-1.5B-Instruct", 1.5),
     ("Qwen2.5-3B-Instruct", 3),
     ("Qwen2.5-7B-Instruct", 7),
+    ("Mistral-7B-Instruct-v0.3", 7),
 ]
 
 

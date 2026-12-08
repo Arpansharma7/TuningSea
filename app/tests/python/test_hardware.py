@@ -107,6 +107,39 @@ def test_collect_ram_cpu_os_are_measured():
     assert os_info["system"] == platform.system()
 
 
+def test_collect_gpu_without_torch_uses_nvidia_smi(monkeypatch):
+    # Hardware detection must work with no torch installed (packaged app,
+    # first run): nvidia-smi alone proves the GPU and its VRAM.
+    hardware.collect_torch.cache_clear()
+    monkeypatch.setattr(
+        hardware,
+        "query_nvidia_smi",
+        lambda: {
+            "available": True,
+            "detail": "ok",
+            "gpus": [
+                {
+                    "name": "NVIDIA GeForce RTX 2050",
+                    "vram_total_mib": 4096,
+                    "vram_free_mib": 3500,
+                    "driver_version": "616.92",
+                }
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        hardware,
+        "collect_torch",
+        lambda: {"importable": False, "cuda_build": False, "cuda_available": False, "detail": "no torch"},
+    )
+    gpu = hardware.collect_gpu()
+    assert gpu["present"] is True
+    assert gpu["vram_total_bytes"] == 4096 * 1024**2
+    assert gpu["cuda_available"] is True  # from nvidia-smi + driver
+    assert gpu["torch_available"] is False  # runtime simply not installed yet
+    assert gpu["torch_cuda_available"] is False
+
+
 def test_collect_disk_reports_path_and_usage(tmp_path):
     disk = hardware.collect_disk(str(tmp_path / "not created yet"))
     entry = disk["data_directory"]

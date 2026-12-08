@@ -282,6 +282,11 @@ def collect_gpu() -> dict[str, Any]:
     torch_info = collect_torch()
     gpus = smi.get("gpus", [])
     device_count = int(torch_info.get("device_count", 0) or 0)
+    # CUDA capability must not depend on torch being installed (the packaged
+    # app detects hardware before the first-run runtime download): a GPU
+    # reported by nvidia-smi with a driver version is CUDA-capable hardware,
+    # while torch availability is reported separately.
+    smi_usable = bool(gpus) and bool(gpus[0].get("driver_version"))
     result: dict[str, Any] = {
         "present": bool(gpus) or device_count > 0,
         "name": None,
@@ -290,7 +295,9 @@ def collect_gpu() -> dict[str, Any]:
         "driver_version": None,
         "nvidia_smi": bool(smi.get("available")),
         "nvidia_smi_detail": smi.get("detail"),
-        "cuda_available": bool(torch_info.get("cuda_available")),
+        "cuda_available": smi_usable or bool(torch_info.get("cuda_available")),
+        "torch_available": bool(torch_info.get("importable")),
+        "torch_cuda_available": bool(torch_info.get("cuda_available")),
         "torch": {
             key: torch_info.get(key)
             for key in (
@@ -341,6 +348,8 @@ def collect_hardware() -> dict[str, Any]:
                 "vram_total_bytes": gpu["vram_total_bytes"],
                 "vram_free_bytes": gpu["vram_free_bytes"],
                 "cuda_available": gpu["cuda_available"],
+                "torch_available": gpu.get("torch_available", True),
+                "torch_cuda_available": gpu.get("torch_cuda_available", gpu["cuda_available"]),
             },
             "ram": {"total_bytes": ram["total_bytes"], "available_bytes": ram["available_bytes"]},
             "bitsandbytes": {"available": bnb["available"], "reason": bnb["reason"]},

@@ -415,6 +415,25 @@ async function renderSimpleStatus() {
         ? (largest ? (SIMPLE.biggestThatFits || '').replace('{name}', cleanName(largest.label)) : (SIMPLE.evenSmallestNeedsCard || ''))
         : '';
       const specs = `${SIMPLE.graphicsMemory || 'Graphics memory'} ${gpu.present ? `${gb(gpu.vram_total_bytes)} GB` : 'n/a'} · ${SIMPLE.memory || 'Memory'} ${gb(ram.total_bytes)} GB · ${SIMPLE.freeStorage || 'Free storage'} ${gb(disk.free_bytes)} GB`;
+      if (gpu.torch_available === false) {
+        // No torch yet (packaged first run): this is setup, not a verdict.
+        view.innerHTML = `<div class="simple-screen">${stepBar('Your computer')}
+        <section class="card message-screen">
+          <div class="label">${esc(SIMPLE.checkTitle || 'Your computer')}</div>
+          <h1 class="simple-verdict"><span class="light-dot light-yellow" aria-hidden="true"></span>${esc(SIMPLE.gettingReadyTitle || 'Getting your computer ready')}</h1>
+          <p>${esc(SIMPLE.gettingReadyBody || '')}</p>
+          <p class="muted">${esc(specs)}</p>
+          <div id="runtime-panel">${runtimePanel()}</div>
+          <details class="details"><summary>${esc(SIMPLE.showDetails || 'Show technical details')}</summary>
+            <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
+            <div class="metric"><div class="row"><span>OS</span><span>${esc(h.platform)}</span></div></div>
+            <div class="metric"><div class="row"><span>Python</span><span>${esc(h.python)}</span></div></div>
+          </details>
+        </section></div>`;
+        if (hasRendered) view.focus({ preventScroll: true });
+        hasRendered = true;
+        return;
+      }
       view.innerHTML = `<div class="simple-screen">${stepBar('Your computer')}
         <section class="card message-screen">
           <div class="label">${esc(SIMPLE.checkTitle || 'Your computer')}</div>
@@ -856,7 +875,7 @@ function machineSense(hw, preflight) {
 
 let settingsCache = null;
 
-function settingsScreen(s) {
+function settingsScreen(s, hasGatedModel = false) {
   const updated = s.updated_at
     ? `<div class="meta">Last saved ${esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
     : '<div class="meta">Using the default location.</div>';
@@ -869,10 +888,10 @@ function settingsScreen(s) {
           <span class="muted">Simple is the guided path. Advanced shows every screen and setting.${mode === 'advanced' ? ' Changing advanced settings is safe: Simple keeps working with your choices.' : ''}</span>
           <span>${button('Simple', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
         </div>
-        <div class="label" style="margin-top:14px">Hugging Face token</div>
+        ${hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
         <div class="meta">Some models need permission from Hugging Face. Create a free token at huggingface.co/settings/tokens and paste it here. It is stored encrypted in this computer's secure store, never shown again, and never written to logs.</div>
         <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${button('Save token', 'token-save', 'small')}</span></div>
-        <div class="meta" id="token-status"></div>
+        <div class="meta" id="token-status"></div>` : ''}
         <div class="label" style="margin-top:14px">Storage location</div>
         <div class="field" style="margin-top:10px">
           <label for="data-directory">Folder for datasets, training outputs and recovery points</label>
@@ -922,7 +941,14 @@ async function renderSettings() {
       }
     }
     if (stale()) return;
-    view.innerHTML = settingsScreen(settingsCache);
+    // Token UI only appears when a gated model is actually in the catalog.
+    let hasGatedModel = false;
+    try {
+      const cat = await desktop.models();
+      if (cat.status === 200 && cat.data) hasGatedModel = (cat.data.models || []).some((m) => m.gated);
+    } catch { /* no gated models assumed */ }
+    if (stale()) return;
+    view.innerHTML = settingsScreen(settingsCache, hasGatedModel);
   } catch (err) {
     if (stale()) return;
     const msg = err && err.message ? String(err.message) : 'unknown error';

@@ -256,6 +256,283 @@ async function retryBackend() {
   }
 }
 
+// --- Modes (DESIGN 1.2): Simple guided path + Advanced workspace, same API ---
+// All Simple wording comes from strings.js (window.STRINGS.simple). Both modes
+// call the same bridge methods and share every cache below; switching mode
+// only changes presentation, never data.
+
+const SIMPLE = (window.STRINGS && window.STRINGS.simple) || {};
+let mode = 'simple';
+let importResult = null;
+let importError = null;
+let selectedGoal = 0;
+
+function stepBar(current) {
+  const steps = SIMPLE.steps || [];
+  const idx = steps.indexOf(current);
+  return `<div class="stepbar" aria-label="Steps">${steps.map((label, i) => `<span class="${i === idx ? 'cur' : i < idx ? 'done' : ''}">${esc(label)}</span>`).join('')}</div>`;
+}
+
+function applyMode(next) {
+  mode = next === 'advanced' ? 'advanced' : 'simple';
+  document.body.dataset.mode = mode;
+  const toggle = $('#mode-toggle');
+  if (toggle) {
+    toggle.textContent = mode === 'simple' ? (SIMPLE.modeToggleToAdvanced || 'Advanced') : (SIMPLE.modeToggleToSimple || 'Simple');
+    toggle.setAttribute('aria-pressed', String(mode === 'advanced'));
+    toggle.setAttribute('aria-label', mode === 'simple' ? 'Switch to Advanced mode' : 'Switch to Simple mode');
+  }
+}
+
+async function setMode(next) {
+  const target = next === 'advanced' ? 'advanced' : 'simple';
+  applyMode(target);
+  const desktop = window.tuningSea;
+  if (desktop && typeof desktop.setMode === 'function') {
+    try { await desktop.setMode(target); } catch { /* keep the mode for this session */ }
+  }
+  render(currentRoute);
+}
+
+async function initMode() {
+  const desktop = window.tuningSea;
+  if (desktop && typeof desktop.getSettings === 'function') {
+    try {
+      const res = await desktop.getSettings();
+      if (res && res.status === 200 && res.data && res.data.mode) applyMode(res.data.mode);
+      else applyMode('simple');
+      return;
+    } catch { /* bridge unavailable: default Simple, screens explain */ }
+  }
+  applyMode('simple');
+}
+
+function simpleErrorHtml() {
+  if (!importError) return '';
+  const text = (SIMPLE.errors && SIMPLE.errors[importError.code]) || SIMPLE.errorsTitle || 'Something went wrong';
+  return `<div class="error-card" role="alert"><h2>${esc(SIMPLE.errorsTitle || 'Something went wrong')}</h2><p>${esc(text)}</p>${button(SIMPLE.errorRetry || 'Try again', 'data-retry')}</div>`;
+}
+
+function importSummaryHtml() {
+  if (!importResult) return '';
+  const r = importResult;
+  const line = (tpl, vars) => Object.entries(vars).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), tpl);
+  return `<div class="found-box" role="status">
+    <p><strong>${esc(line(SIMPLE.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong></p>
+    <p>${esc(line(SIMPLE.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
+    <p>${esc(line(SIMPLE.readyLine || '{usable} examples are ready to use.', { usable: r.usable }))}</p>
+  </div>
+  ${button(SIMPLE.continueButton || 'Continue', 'simple-data-continue', 'big-action')}`;
+}
+
+async function runImport(path) {
+  const desktop = window.tuningSea;
+  if (!desktop || !path) return;
+  importError = null;
+  try {
+    const res = await desktop.importDataset(path);
+    if (res.status === 200 && res.data) { importResult = res.data; }
+    else { importError = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
+  } catch { importError = { code: 'invalid_file' }; }
+  render(currentRoute);
+}
+
+async function runExampleImport(busyBtn) {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  if (busyBtn) { busyBtn.disabled = true; busyBtn.textContent = SIMPLE.checking || 'Checking…'; }
+  importError = null;
+  try {
+    const res = await desktop.exampleDataset();
+    if (res.status === 200 && res.data) { importResult = res.data; }
+    else { importError = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
+  } catch { importError = { code: 'invalid_file' }; }
+  render(currentRoute);
+}
+
+async function downloadTemplate() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  try {
+    const res = await desktop.datasetTemplate();
+    if (res.status !== 200 || typeof res.data !== 'string') { toast('Could not prepare the template. Try again.'); return; }
+    const blob = new Blob([res.data], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'tuningsea-template.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch { toast('Could not prepare the template. Try again.'); }
+}
+
+function importControlsHtml() {
+  return `<div class="dropzone simple-drop" id="dropzone" tabindex="0" role="button" aria-label="${esc(SIMPLE.dataDrop || '')}">
+      ${esc(SIMPLE.dataDrop || '')}<br><span class="meta">${esc(SIMPLE.orBrowse || '')}</span>
+    </div>
+    <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
+    <div class="field"><label for="data-path">${esc(SIMPLE.filePathLabel || 'File path')}</label><input id="data-path" type="text" placeholder="C:\\Users\\you\\questions.csv" autocomplete="off" spellcheck="false"></div>
+    <div class="row" style="margin-top:12px"><span></span><span>${button(SIMPLE.checkFile || 'Check my file', 'data-import')} ${button(SIMPLE.exampleButton || 'Try with example data', 'data-example', 'ghost')}</span></div>
+    <div style="margin-top:10px"><div class="meta">${esc(SIMPLE.goodExamples || '')}</div><div style="margin-top:8px">${button(SIMPLE.templateButton || 'Download a starter template', 'data-template', 'ghost small')}</div></div>`;
+}
+
+async function renderSimpleStatus() {
+  const view = $('#view');
+  const desktop = window.tuningSea;
+  if (!view) return;
+  if (!desktop) {
+    view.innerHTML = `<div class="simple-screen">${stepBar('Your computer')}${messageScreen('Desktop bridge unavailable', '<p class="muted">This build must run inside the TuningSea desktop app.</p>')}</div>`;
+    return;
+  }
+  const generation = renderGeneration;
+  try {
+    const res = await desktop.health();
+    if (generation !== renderGeneration) return;
+    if (res.status !== 200 || !res.data || res.data.status !== 'ok') throw new Error('backend not ready');
+    const h = res.data;
+    if (!hardwareCache) {
+      const hwRes = await desktop.hardware();
+      if (generation !== renderGeneration) return;
+      if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) hardwareCache = hwRes.data;
+    }
+    if (!hardwareCache) {
+      view.innerHTML = `<div class="simple-screen">${stepBar('Your computer')}<section class="card message-screen"><div class="label">${esc(SIMPLE.checkTitle || '')}</div><h1>${esc(SIMPLE.errorsTitle || 'Something went wrong')}</h1><p class="muted">${esc(SIMPLE.sentenceCannot || '')}</p>${button(SIMPLE.errorRetry || 'Try again', 'backend-retry')}</section></div>`;
+    } else {
+      const ms = hardwareCache.machine_sense;
+      const gpu = hardwareCache.gpu;
+      const ram = hardwareCache.ram;
+      const disk = hardwareCache.disk.data_directory;
+      const fitRows = ms.fit || [];
+      const fitting = fitRows.filter((f) => f.fits);
+      const largest = fitting[fitting.length - 1];
+      const cleanName = (label) => String(label || '').replace(/\s*\(.*\)\s*$/, '').trim();
+      let color = 'green';
+      let sentence = SIMPLE.sentenceFit || '';
+      if (ms.tier === 'low') { color = 'yellow'; sentence = SIMPLE.sentenceSlow || ''; }
+      if (ms.tier === 'unsupported') { color = 'red'; sentence = SIMPLE.sentenceCannot || ''; }
+      const offer = ms.tier === 'unsupported'
+        ? (largest ? (SIMPLE.biggestThatFits || '').replace('{name}', cleanName(largest.label)) : (SIMPLE.evenSmallestNeedsCard || ''))
+        : '';
+      const specs = `${SIMPLE.graphicsMemory || 'Graphics memory'} ${gpu.present ? `${gb(gpu.vram_total_bytes)} GB` : 'n/a'} · ${SIMPLE.memory || 'Memory'} ${gb(ram.total_bytes)} GB · ${SIMPLE.freeStorage || 'Free storage'} ${gb(disk.free_bytes)} GB`;
+      view.innerHTML = `<div class="simple-screen">${stepBar('Your computer')}
+        <section class="card message-screen">
+          <div class="label">${esc(SIMPLE.checkTitle || 'Your computer')}</div>
+          <h1 class="simple-verdict"><span class="light-dot light-${color}" aria-hidden="true"></span>${esc(sentence)}</h1>
+          ${offer ? `<p>${esc(offer)}</p>` : ''}
+          <p class="muted">${esc(specs)}</p>
+          ${ms.qlora && !ms.qlora.available ? `<div id="runtime-panel">${runtimePanel()}</div>` : ''}
+          <details class="details"><summary>${esc(SIMPLE.showDetails || 'Show technical details')}</summary>
+            <div class="metric"><div class="row"><span>PID</span><span>${esc(h.pid)}</span></div></div>
+            <div class="metric"><div class="row"><span>Uptime</span><span>${esc(h.uptime_seconds)}s</span></div></div>
+            <div class="metric"><div class="row"><span>Schema</span><span>${esc(h.schema_version)}</span></div></div>
+            <div class="metric"><div class="row"><span>Bind</span><span>${esc(h.bind.host)}</span></div></div>
+            <div class="metric"><div class="row"><span>OS</span><span>${esc(h.platform)}</span></div></div>
+            <div class="metric"><div class="row"><span>Python</span><span>${esc(h.python)}</span></div></div>
+          </details>
+          ${button(SIMPLE.start || 'Start', 'simple-start', 'big-action')}
+        </section></div>`;
+    }
+  } catch {
+    if (generation !== renderGeneration) return;
+    view.innerHTML = `<div class="simple-screen">${stepBar('Your computer')}${messageScreen("Can't reach local backend", `<p class="muted">${esc(SIMPLE.errorsTitle || 'Something went wrong')}</p>${button(SIMPLE.errorRetry || 'Try again', 'backend-retry')}`)}</div>`;
+  }
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function renderSimpleData() {
+  const view = $('#view');
+  if (!view) return;
+  view.innerHTML = `<div class="simple-screen">${stepBar('Add data')}
+    <section class="card">
+      <div class="label">${esc(SIMPLE.steps[1] || 'Add data')}</div>
+      <h1>${esc(SIMPLE.dataTitle || '')}</h1>
+      <p class="muted">${esc(SIMPLE.dataBody || '')}</p>
+      ${importControlsHtml()}
+      ${simpleErrorHtml()}
+      ${importSummaryHtml()}
+    </section></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function renderSimpleGoal() {
+  const view = $('#view');
+  if (!view) return;
+  const goals = SIMPLE.goals || [];
+  view.innerHTML = `<div class="simple-screen">${stepBar('Pick goal')}
+    <section class="card">
+      <div class="label">${esc(SIMPLE.steps[2] || 'Pick goal')}</div>
+      <h1>${esc(SIMPLE.goalTitle || '')}</h1>
+      ${goals.map((g, i) => `<button class="goal-option ${i === selectedGoal ? 'sel' : ''}" data-action="simple-goal" data-goal="${i}" aria-pressed="${i === selectedGoal}" type="button">${esc(g)}</button>`).join('')}
+      <p class="muted">${esc(SIMPLE.goalNote || '')}</p>
+      <button class="button big-action" type="button" disabled>${esc(SIMPLE.continueButton || 'Continue')}</button>
+      <p class="meta">${esc(SIMPLE.goalLater || '')}</p>
+    </section></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function renderSimpleNote(step, title, body) {
+  const view = $('#view');
+  if (!view) return;
+  view.innerHTML = `<div class="simple-screen">${stepBar(step)}
+    <section class="card"><div class="label">${esc(step)}</div><h1>${esc(title)}</h1><p class="muted">${esc(body)}</p>
+    ${button(SIMPLE.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}</section></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+async function renderSimpleSave() {
+  const view = $('#view');
+  if (!view) return;
+  let where = 'your storage folder';
+  try {
+    if (!settingsCache) {
+      const res = await window.tuningSea.getSettings();
+      if (res.status === 200 && res.data) settingsCache = { data_directory: res.data.data_directory, updated_at: res.data.updated_at || null };
+    }
+    if (settingsCache) where = settingsCache.data_directory;
+  } catch { /* keep the generic wording */ }
+  view.innerHTML = `<div class="simple-screen">${stepBar('Save')}
+    <section class="card"><div class="label">${esc(SIMPLE.steps[5] || 'Save')}</div><h1>${esc(SIMPLE.saveTitle || '')}</h1>
+    <p class="muted">${esc(SIMPLE.saveBody || '')}</p><p class="meta">${esc(where)}</p>
+    ${button(SIMPLE.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}</section></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function renderAdvancedData() {
+  const view = $('#view');
+  if (!view) return;
+  const r = importResult;
+  const preview = r && r.preview && r.preview.length
+    ? `<section class="card span-12"><div class="label">Preview</div>${r.preview.map((p) => `<div class="project-row"><div><div class="item-title">${esc(p.question)}</div></div><div class="muted">${esc(p.answer)}</div><span></span><span></span></div>`).join('')}</section>`
+    : '';
+  const summary = r ? `<section class="card span-12">
+      <div class="card-head"><div><div class="label">Imported</div><h2>${esc(r.file_name)}</h2></div><span class="pill">${r.usable} ready</span></div>
+      <div class="metric"><div class="row"><span>Examples found</span><span>${r.total_examples}</span></div></div>
+      <div class="metric"><div class="row"><span>Problems</span><span>${r.problems} (empty ${r.empty_skipped} · duplicates removed ${r.duplicates_removed} · conflicting ${r.conflicting})</span></div></div>
+      <div class="metric"><div class="row"><span>Columns</span><span>${esc(r.columns.question)} → ${esc(r.columns.answer)}</span></div></div>
+      <div class="metric"><div class="row"><span>Splits</span><span>train ${r.splits.train} · validation ${r.splits.validation} · held-out ${r.splits.held_out}</span></div></div>
+      <div class="metric"><div class="row"><span>Encoding</span><span>${esc(r.encoding)}</span></div></div>
+      <div class="meta">Saved to ${esc(r.output_path)} · registered in ${esc(r.info_path)}. Your original file is untouched.</div>
+    </section>` : '';
+  view.innerHTML = `<div class="page">
+    ${pageHead('Training data', 'Data', 'Add examples for the behavior you want your model to learn. TuningSea checks each file before making changes.')}
+    <div class="grid">
+      <section class="card span-8"><div class="label">Import a file</div>
+        ${importControlsHtml()}
+        ${simpleErrorHtml()}
+        <div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div>
+      </section>
+      ${summary}
+      ${preview}
+    </div></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
 // --- Runtime install (packaging spike): heavy parts download on first use ---
 // Real progress from GET /v1/system/runtime; no fake percentages.
 
@@ -421,7 +698,12 @@ function settingsScreen(s) {
     ${pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
     <div class="grid">
       <section class="card span-8">
-        <div class="label">Storage location</div>
+        <div class="label">Mode</div>
+        <div class="row" style="margin:10px 0">
+          <span class="muted">Simple is the guided path. Advanced shows every screen and setting.${mode === 'advanced' ? ' Changing advanced settings is safe: Simple keeps working with your choices.' : ''}</span>
+          <span>${button('Simple', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
+        </div>
+        <div class="label" style="margin-top:14px">Storage location</div>
         <div class="field" style="margin-top:10px">
           <label for="data-directory">Folder for datasets, training outputs and recovery points</label>
           <input id="data-directory" type="text" value="${esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
@@ -548,31 +830,7 @@ const views = {
     </div>`;
   },
 
-  data(data = {}) {
-    const sets = data.datasets || [];
-    return `<div class="page">
-      ${pageHead('Training data', 'Data', 'Add examples for the behavior you want your model to learn. TuningSea checks each file before making changes.', button('Import data', 'import-data'))}
-      <div class="grid">
-        <section class="card span-8">
-          <div class="card-head"><div><div class="label">Datasets</div><h2>Files on this computer</h2></div><span class="pill">${sets.length} file${sets.length === 1 ? '' : 's'}</span></div>
-          ${sets.length ? sets.map((s) => `<div class="data-row">
-            <div><div class="item-title">${esc(s.name)}</div><div class="meta">Your original file is kept untouched</div></div>
-            <div>${esc(s.examples)}</div>
-            <div>${esc(s.tokens)} ${info('tokens', 'Tokens are small pieces of text that models process while training.')}</div>
-            <span class="status ${s.status === 'CLEAN' || s.status === 'READY' ? 'complete' : ''}">${esc(statusText(s.status))}</span>
-          </div>`).join('') : emptyState('No datasets yet', 'Import a file to get started. Your original file is kept untouched.', button('Import data', 'import-data'))}
-        </section>
-        ${data.quality ? `<section class="card">
-          <div class="label">Data quality</div><div class="big">${esc(data.quality.score)} / 100</div><p class="muted">${esc(data.quality.copy)}</p>
-          <div class="metric"><div class="row"><span>Usable examples</span><span>${esc(data.quality.usablePct)}%</span></div>${meter(data.quality.usablePct, false, `Usable examples: ${esc(data.quality.usablePct)}%`)}</div>
-          <div class="metric"><div class="row"><span>Possible duplicates</span><span>${esc(data.quality.duplicatePct)}%</span></div>${meter(data.quality.duplicatePct, false, `Possible duplicates: ${esc(data.quality.duplicatePct)}%`)}</div>
-          <div class="metric"><div class="row"><span>Unusually long examples</span><span>${esc(data.quality.longPct)}%</span></div>${meter(data.quality.longPct, false, `Unusually long examples: ${esc(data.quality.longPct)}%`)}</div>
-          ${data.quality.reviewCount ? button(`Review ${data.quality.reviewCount} possible issues`, 'review-data', 'ghost full') : ''}
-        </section>` : ''}
-        ${data.lengthHistogram ? `<section class="card span-12"><div class="label">Example length</div>${chart(data.lengthHistogram.values, { x: 'Length in tokens', y: 'Examples', takeaway: data.lengthHistogram.takeaway })}</section>` : ''}
-      </div>
-    </div>`;
-  },
+  // data is rendered by renderSimpleData()/renderAdvancedData() (real import API).
 
   models(data = {}) {
     const models = data.models || [];
@@ -690,7 +948,16 @@ function render(route = currentRoute) {
   currentRoute = routes.includes(route) ? route : 'status';
   renderGeneration += 1;
   markNav();
+  if (mode === 'simple') {
+    if (currentRoute === 'status') { renderSimpleStatus(); return; }
+    if (currentRoute === 'data') { renderSimpleData(); return; }
+    if (currentRoute === 'models') { renderSimpleGoal(); return; }
+    if (currentRoute === 'runs') { renderSimpleNote('Train', SIMPLE.trainTitle || 'Train', SIMPLE.trainBody || ''); return; }
+    if (currentRoute === 'evaluation') { renderSimpleNote('Try it', SIMPLE.tryTitle || 'Try it', SIMPLE.tryBody || ''); return; }
+    if (currentRoute === 'library') { renderSimpleSave(); return; }
+  }
   if (currentRoute === 'status') { renderHealth(); return; }
+  if (currentRoute === 'data') { renderAdvancedData(); return; }
   if (currentRoute === 'settings') { renderSettings(); return; }
   const view = $('#view');
   if (!view) return;
@@ -710,12 +977,65 @@ document.addEventListener('click', (e) => {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
     return;
   }
+  if (e.target.closest('#mode-toggle')) {
+    setMode(mode === 'simple' ? 'advanced' : 'simple');
+    return;
+  }
+  if (e.target.closest('[data-action="simple-start"]')) {
+    navigate('data');
+    return;
+  }
+  if (e.target.closest('[data-action="simple-data-continue"]')) {
+    navigate('models');
+    return;
+  }
+  if (e.target.closest('[data-action="simple-back-data"]')) {
+    navigate('data');
+    return;
+  }
+  const goalBtn = e.target.closest('[data-action="simple-goal"]');
+  if (goalBtn) {
+    selectedGoal = Number(goalBtn.dataset.goal || 0);
+    render(currentRoute);
+    return;
+  }
+  if (e.target.closest('[data-action="data-import"]')) {
+    const path = ($('#data-path') || {}).value || '';
+    runImport(path.trim());
+    return;
+  }
+  if (e.target.closest('[data-action="data-example"]')) {
+    runExampleImport(e.target.closest('[data-action="data-example"]'));
+    return;
+  }
+  if (e.target.closest('[data-action="data-template"]')) {
+    downloadTemplate();
+    return;
+  }
+  if (e.target.closest('[data-action="data-retry"]')) {
+    importError = null;
+    render(currentRoute);
+    return;
+  }
+  if (e.target.closest('#dropzone')) {
+    const input = $('#data-file');
+    if (input) input.click();
+    return;
+  }
   if (e.target.closest('[data-action="preflight-check"]')) {
     runPreflight();
     return;
   }
   if (e.target.closest('[data-action="settings-save"]')) {
     saveSettings();
+    return;
+  }
+  if (e.target.closest('[data-action="mode-simple"]')) {
+    setMode('simple');
+    return;
+  }
+  if (e.target.closest('[data-action="mode-advanced"]')) {
+    setMode('advanced');
     return;
   }
   if (e.target.closest('[data-action="runtime-install"]')) {
@@ -748,6 +1068,38 @@ document.addEventListener('click', (e) => {
   if (route) navigate(route);
 });
 
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'data-file') return;
+  const file = e.target.files && e.target.files[0];
+  const desktop = window.tuningSea;
+  if (!file || !desktop || typeof desktop.pathForFile !== 'function') return;
+  const path = desktop.pathForFile(file);
+  const input = $('#data-path');
+  if (input) input.value = path;
+  runImport(path);
+});
+
+document.addEventListener('dragover', (e) => { e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  if (!e.target.closest('#dropzone')) return;
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  const desktop = window.tuningSea;
+  if (!file || !desktop || typeof desktop.pathForFile !== 'function') return;
+  const path = desktop.pathForFile(file);
+  const input = $('#data-path');
+  if (input) input.value = path;
+  runImport(path);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('#dropzone') && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    const input = $('#data-file');
+    if (input) input.click();
+  }
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   let saved = 'dark';
   try { saved = localStorage.getItem('tuningsea-theme') || 'dark'; } catch { /* ignore */ }
@@ -769,5 +1121,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
-  render('status');
+  applyMode('simple');
+  initMode().then(() => render('status'));
 });

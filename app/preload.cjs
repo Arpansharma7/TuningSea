@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // Sandboxed preload. Named helpers only, matching main's route allowlist.
 // NO token, NO generic request(): the renderer cannot reach arbitrary
@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld('tuningSea', {
     path: '/v1/system/settings',
     body: { data_directory: dataDirectory },
   }),
+  setMode: (mode) => ipcRenderer.invoke('ts:request', {
+    method: 'PUT',
+    path: '/v1/system/settings',
+    body: { mode },
+  }),
   // Packaging spike: heavy first-run runtime (torch, 4-bit support).
   runtime: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/runtime' }),
   installRuntime: (packages) => ipcRenderer.invoke('ts:request', {
@@ -26,6 +31,12 @@ contextBridge.exposeInMainWorld('tuningSea', {
   }),
   cancelRuntime: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/cancel' }),
   spikeTraining: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/spike-training' }),
+  // slice 2: dataset import (same API for Simple and Advanced data screens)
+  importDataset: (path) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/datasets/import', body: { path } }),
+  exampleDataset: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/datasets/example' }),
+  datasetTemplate: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/datasets/template' }),
+  // Absolute filesystem path for a dropped/chosen File (never sent by the renderer itself).
+  pathForFile: (file) => webUtils.getPathForFile(file),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

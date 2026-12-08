@@ -68,7 +68,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .status-dot { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--active); }
 .clock-wrap { display: grid; gap: 1px; color: var(--mut); font-size: 12px; }
 .clock { min-width: 104px; color: var(--fg); font-size: 14px; letter-spacing: .03em; }
-.theme-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 7px 11px; border: 1px solid var(--outline); border-radius: var(--r-control); background: transparent; color: var(--fg); cursor: pointer; font-size: 12px; }
+.theme-toggle, .mode-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 7px 11px; border: 1px solid var(--outline); border-radius: var(--r-control); background: transparent; color: var(--fg); cursor: pointer; font-size: 12px; }
+.mode-toggle { font-weight: 700; }
 .theme-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .moon-icon { display: none; }
 [data-theme="light"] .sun-icon { display: none; }
@@ -200,6 +201,29 @@ main { min-width: 0; min-height: 0; }
 /* Full-width message screens (status/errors): never clip long content, and
    start at the top (centering left a large empty gap above the heading). */
 .message-screen { display: flex; flex-direction: column; justify-content: flex-start; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+/* Simple mode (DESIGN 1.2): guided single column, step bar, large targets. */
+body[data-mode="simple"] .sidebar { display: none; }
+body[data-mode="simple"] .workspace { grid-template-columns: minmax(0, 1fr); }
+body[data-mode="simple"] main { font-size: 16px; }
+body[data-mode="simple"] .card h1 { font-size: clamp(26px, 3vw, 36px); }
+.simple-screen { max-width: 780px; margin: 0 auto; }
+.stepbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
+.stepbar span { padding: 8px 14px; border: 1px solid var(--outline); border-radius: 99px; font-size: 13px; color: var(--mut); }
+.stepbar span.done { color: var(--fg); border-color: var(--hi); }
+.stepbar span.cur { background: var(--active); border-color: var(--active); color: var(--on-active); font-weight: 700; }
+.big-action { width: 100%; min-height: 56px; font-size: 18px; margin-top: 16px; }
+.simple-verdict { display: flex; align-items: flex-start; gap: 12px; }
+.light-dot { margin-top: 7px; }
+.light-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--outline); }
+.light-green { background: #2f9e5f; }
+.light-yellow { background: #e3b341; }
+.light-red { background: #e5534b; }
+.simple-drop { margin: 16px 0; cursor: pointer; }
+.found-box { background: var(--inset); border: 1px solid var(--line); border-radius: var(--r-control); padding: 14px 16px; margin-top: 16px; }
+.found-box p { margin: 4px 0; }
+.error-card { border: 1px solid var(--outline); border-radius: var(--r-card); padding: 16px; margin-top: 16px; }
+.goal-option { display: block; width: 100%; text-align: left; min-height: 52px; margin: 8px 0; padding: 12px 16px; font-size: 17px; border: 1px solid var(--outline); border-radius: var(--r-control); background: var(--inset); color: var(--fg); cursor: pointer; }
+.goal-option.sel { border-color: var(--hi); background: var(--panel); font-weight: 700; color: var(--hi); }
 .details { margin-top: 10px; }
 .details summary { cursor: pointer; color: var(--mut); font-size: 12px; }
 .details summary:hover { color: var(--fg); }
@@ -208,6 +232,7 @@ main { min-width: 0; min-height: 0; }
 [data-theme="light"] .button { background: var(--sea-deep); color: #fff; }
 [data-theme="light"] .button:hover { background: #0b2d37; }
 [data-theme="light"] .button.ghost, [data-theme="light"] .button.danger { background: transparent; color: var(--fg); }
+[data-theme="light"] .theme-toggle, [data-theme="light"] .mode-toggle { background: transparent; color: var(--fg); }
 [data-theme="light"] .status-dot { background: var(--sea); }
 [data-theme="light"] .visual-index { background: #111c; border-color: #ffffff66; color: #fff; }
 [data-theme="light"] .meter > i { background: var(--sea); }

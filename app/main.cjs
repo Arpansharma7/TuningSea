@@ -29,19 +29,32 @@ const launchToken = crypto.randomBytes(32).toString('hex');
 function pythonPath() {
   if (process.env.TS_PYTHON) return process.env.TS_PYTHON;
   const root = backendRoot();
-  const candidates = [
-    // Bundled embeddable CPython (the installer ships it; never system Python).
-    path.join(root, 'runtime', 'python', 'python.exe'),
+  // Packaged: the bundled embeddable CPython is THE interpreter (never system
+  // Python). Dev: the .venv wins (full training stack); the bundled copy in
+  // app/runtime is only a fallback and must not shadow the venv's torch.
+  const bundled = path.join(root, 'runtime', 'python', 'python.exe');
+  const venvCandidates = [
     path.join(root, '.venv', 'Scripts', 'python.exe'),
     path.join(root, '.venv', 'bin', 'python'),
-    // dev fallback (packaged runs resolve the venv the same way when present)
     path.join(desktopRoot, '.venv', 'Scripts', 'python.exe'),
     path.join(desktopRoot, '.venv', 'bin', 'python'),
   ];
+  const candidates = app.isPackaged ? [bundled, ...venvCandidates] : [...venvCandidates, bundled];
   for (const c of candidates) {
     try { if (fs.existsSync(c)) return c; } catch { /* ignore */ }
   }
   return isWin ? 'python' : 'python3';
+}
+
+// The bundled embeddable interpreter finds ts_backend via its _pth file and
+// runs isolated (-I). A venv/system interpreter has no such _pth: -I would
+// also strip the cwd from sys.path and `import ts_backend` would fail, so it
+// gets an explicit PYTHONPATH to the backend root instead.
+function pythonInvocation() {
+  const cmd = pythonPath();
+  const isBundled = app.isPackaged || cmd === path.join(backendRoot(), 'runtime', 'python', 'python.exe');
+  if (isBundled) return { cmd, args: ['-I', '-X', 'utf8', '-m', 'ts_backend'], isolated: true };
+  return { cmd, args: ['-X', 'utf8', '-m', 'ts_backend'], isolated: false };
 }
 
 function startBackend() {
@@ -52,15 +65,17 @@ function startBackend() {
   for (const key of Object.keys(env)) {
     if (key.toUpperCase().startsWith('PYTHON')) delete env[key];
   }
+  const invocation = pythonInvocation();
   Object.assign(env, {
     TS_TOKEN: launchToken,
     TS_PORT: process.env.TS_PORT || '0',
     // Do not inherit anything that could weaken isolation.
     NODE_OPTIONS: '',
   });
+  if (!invocation.isolated) env.PYTHONPATH = backendRoot();
   // NOTE: no shell. spawn python -m ts_backend directly (not a .exe shim).
-  // -I: isolated mode (ignores PYTHON* env vars and user site-packages).
-  backendProc = spawn(pythonPath(), ['-I', '-X', 'utf8', '-m', 'ts_backend'], {
+  // Bundled interpreter: -I isolated mode (PYTHON* env vars already stripped).
+  backendProc = spawn(invocation.cmd, invocation.args, {
     cwd: backendRoot(),
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -174,6 +189,9 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/runtime/install', { method: 'POST', path: '/v1/system/runtime/install' }],
   ['POST /v1/system/runtime/cancel', { method: 'POST', path: '/v1/system/runtime/cancel' }],
   ['POST /v1/system/runtime/spike-training', { method: 'POST', path: '/v1/system/runtime/spike-training' }],
+  ['POST /v1/system/datasets/import', { method: 'POST', path: '/v1/system/datasets/import' }],
+  ['POST /v1/system/datasets/example', { method: 'POST', path: '/v1/system/datasets/example' }],
+  ['GET /v1/system/datasets/template', { method: 'GET', path: '/v1/system/datasets/template' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
@@ -193,8 +211,10 @@ ipcMain.handle('ts:request', async (_event, payload) => {
     data = JSON.stringify(body);
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
-  // The spike-training route runs a real (tiny) training job synchronously.
-  const timeoutMs = route.path.endsWith('/spike-training') ? 1800_000 : 30000;
+  // Spike training and dataset imports can legitimately take minutes.
+  const timeoutMs = route.path.endsWith('/spike-training')
+    ? 1800_000
+    : route.path.includes('/datasets/') ? 120_000 : 30000;
   const resp = await fetch(url, {
     method: route.method,
     headers,

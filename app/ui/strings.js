@@ -1,0 +1,66 @@
+'use strict';
+/* All Simple-mode wording lives here, in one place, so it can be edited and
+ * translated later without touching logic. Advanced screens keep their own
+ * technical wording in app.js. The SIMPLE section is scanned by tests: it
+ * must never contain jargon (see the banned list in backend.test.cjs). */
+
+// SIMPLE:BEGIN
+window.STRINGS = {
+  simple: {
+    modeToggleToAdvanced: 'Advanced',
+    modeToggleToSimple: 'Simple',
+    steps: ['Your computer', 'Add data', 'Pick goal', 'Train', 'Try it', 'Save'],
+    checkTitle: 'Your computer',
+    sentenceFit: 'Your computer can train small models.',
+    sentenceSlow: 'Your computer can train, but it will be slow.',
+    sentenceCannot: "This computer can't train models yet.",
+    biggestThatFits: 'The biggest model that fits here is {name} — it will be slow, but it can learn from your examples.',
+    evenSmallestNeedsCard: 'Even the smallest model needs a graphics card this computer does not have.',
+    graphicsMemory: 'Graphics memory',
+    memory: 'Memory',
+    freeStorage: 'Free storage',
+    start: 'Start',
+    showDetails: 'Show technical details',
+    details: 'Details',
+    dataTitle: 'Add your examples',
+    dataBody: 'Drop a file here — questions and answers, a table, or text. Your original file is never changed.',
+    dataDrop: 'Drop a file here',
+    orBrowse: 'or press Enter to browse',
+    exampleButton: 'Try with example data',
+    templateButton: 'Download a starter template',
+    goodExamples: 'Good examples are clear question-and-answer pairs. Write answers the way you want your model to speak. A few dozen good examples beat thousands of messy ones.',
+    filePathLabel: 'Or type the file path',
+    checkFile: 'Check my file',
+    checking: 'Checking…',
+    foundExamples: 'We found {total} examples.',
+    problemsLine: '{problems} had problems; we fixed {fixed}.',
+    readyLine: '{usable} examples are ready to use.',
+    continueButton: 'Continue',
+    goalTitle: 'What should your model do?',
+    goals: ['Answer questions', 'Write in my style', 'Extract info into a table', 'Summarize long text'],
+    goalNote: 'We choose the model and the amounts that fit your computer.',
+    goalLater: 'Your examples are saved and ready. The training steps arrive in the next slice.',
+    trainTitle: 'Training arrives in the next slice',
+    trainBody: 'Your examples are saved and ready. When training arrives, this step will show progress only — no charts, no logs.',
+    tryTitle: 'Try it arrives with training',
+    tryBody: 'Once your model is trained, you can ask it a question here and compare it with the starting model.',
+    saveTitle: 'Saved on this computer',
+    saveBody: 'Your model will be saved in your storage folder, and you can use it from the Try it step or from Library in Advanced mode.',
+    backToData: 'Back to your examples',
+    errorsTitle: 'Something went wrong',
+    errors: {
+      empty_file: 'This file is empty. Add at least one question and answer, then try again.',
+      bad_columns: 'We could not find question and answer columns. Use the starter template, then try again.',
+      invalid_file: "This file doesn't look like a valid data file. Try a CSV, JSON, or Excel file.",
+      unsupported_file: 'We can read CSV, JSON, and Excel files. Convert this one to CSV and try again.',
+      file_not_found: "We couldn't find that file. Choose it again and try again.",
+      invalid_path: 'Choose a file first, then try again.',
+      no_usable_examples: 'We found examples but none were usable. Each one needs a question and an answer.',
+      bad_json: 'Something went wrong sending that. Try again.',
+    },
+    errorRetry: 'Try again',
+    downloadPreparing: 'Preparing your computer',
+    downloadSize: 'About {size} to download. You can look around meanwhile.',
+  },
+};
+// SIMPLE:END

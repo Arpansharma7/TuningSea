@@ -90,6 +90,17 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   // slice 1 settings: real data_directory form through the bridge; the old
   // fake toggles (localOnly/telemetry/...) are gone
   assert.ok(preload.includes('/v1/system/settings'), 'preload exposes settings');
+  // Simple mode (DESIGN 1.2): wording in one file, no jargon in Simple strings
+  const stringsSrc = fs.readFileSync(path.join(ui, 'strings.js'), 'utf8');
+  const simpleSection = stringsSrc.split('// SIMPLE:BEGIN')[1].split('// SIMPLE:END')[0];
+  for (const word of ['VRAM', 'LoRA', 'QLoRA', 'epoch', 'loss', 'dataset', 'checkpoint', 'quantization', 'bitsandbytes', 'inference']) {
+    assert.ok(!new RegExp(word, 'i').test(simpleSection), `Simple strings must not contain "${word}"`);
+  }
+  assert.ok(html.includes('strings.js') && html.indexOf('strings.js') < html.indexOf('src="app.js"'), 'strings.js loads before app.js');
+  assert.ok(html.includes('id="mode-toggle"'), 'mode toggle present in the titlebar');
+  assert.ok(app.includes('renderSimpleStatus') && app.includes('renderSimpleData') && app.includes('initMode'), 'Simple screens wired');
+  assert.ok(preload.includes('setMode') && preload.includes('pathForFile'), 'preload exposes mode + file path');
+  assert.ok(preload.includes('/v1/system/datasets/import'), 'preload exposes dataset import');
   assert.ok(preload.includes('/v1/system/runtime'), 'preload exposes the runtime installer');
   assert.ok(app.includes('runtime-install'), '4-bit install button is wired in the UI');
   assert.ok(app.includes('desktop.getSettings()'), 'settings loaded through the bridge');
@@ -221,6 +232,9 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: stPath, method: 'PUT', body: '{}' },
       { path: rtPath, method: 'GET' },
       { path: `${rtPath}/install`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/datasets/import`, method: 'POST', body: '{"path":"x"}' },
+      { path: `${base}/v1/system/datasets/example`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/datasets/template`, method: 'GET' },
     ];
     for (const route of protectedRoutes) {
       const res = await fetch(route.path, {
@@ -339,6 +353,49 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     });
     assert.equal(badPkg.status, 422);
     assert.equal((await badPkg.json()).error.code, 'invalid_packages');
+
+    // mode setting (DESIGN 1.2): defaults to simple, persists when switched
+    const modeDefault = await (await fetch(stPath, { headers: auth(token) })).json();
+    assert.equal(modeDefault.mode, 'simple', 'mode defaults to simple');
+    const modePut = await fetch(stPath, {
+      method: 'PUT',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'advanced' }),
+    });
+    assert.equal(modePut.status, 200);
+    assert.equal((await modePut.json()).mode, 'advanced');
+    const modeBad = await fetch(stPath, {
+      method: 'PUT',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'everything' }),
+    });
+    assert.equal(modeBad.status, 422);
+    assert.equal((await modeBad.json()).error.code, 'invalid_settings');
+    // restore simple for the rest of the run: switching loses no other setting
+    await fetch(stPath, {
+      method: 'PUT',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'simple' }),
+    });
+    const afterMode = await (await fetch(stPath, { headers: auth(token) })).json();
+    assert.equal(afterMode.data_directory, newDir, 'mode switch keeps data_directory');
+
+    // datasets (slice 2): template, example import, plain error codes
+    const tpl = await fetch(`${base}/v1/system/datasets/template`, { headers: auth(token) });
+    assert.equal(tpl.status, 200);
+    assert.ok((await tpl.text()).startsWith('question,answer'), 'template starts with question,answer');
+    const exRes = await fetch(`${base}/v1/system/datasets/example`, { method: 'POST', headers: auth(token) });
+    assert.equal(exRes.status, 200);
+    const ex = await exRes.json();
+    assert.ok(ex.usable >= 8, 'example data imports');
+    assert.ok(fs.existsSync(ex.output_path), 'normalized example file written');
+    const badImport = await fetch(`${base}/v1/system/datasets/import`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ path: path.join(dataDir, 'does-not-exist.csv') }),
+    });
+    assert.equal(badImport.status, 422);
+    assert.equal((await badImport.json()).error.code, 'file_not_found');
   } finally {
     await stopBackend({ proc, dataDir });
   }

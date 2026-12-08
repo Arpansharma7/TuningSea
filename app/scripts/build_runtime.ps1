@@ -35,7 +35,7 @@ if (Test-Path $lfSource) {
 
 uv pip install --python (Join-Path $root '.venv\Scripts\python.exe') `
     --target (Join-Path $runtime 'site-packages') `
-    fastapi==0.165.0 uvicorn==0.55.0 psutil==7.2.2
+    fastapi==0.165.0 uvicorn==0.55.0 psutil==7.2.2 openpyxl==3.1.5 et-xmlfile==2.0.0
 
 # Bytecode caches are not shipped.
 Get-ChildItem -Path $runtime -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |

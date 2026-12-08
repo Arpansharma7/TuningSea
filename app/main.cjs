@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, safeStorage, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, shell, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -197,17 +197,22 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/models/download', { method: 'POST', path: '/v1/system/models/download' }],
   ['GET /v1/system/models/download', { method: 'GET', path: '/v1/system/models/download' }],
   ['POST /v1/system/models/download/cancel', { method: 'POST', path: '/v1/system/models/download/cancel' }],
+  ['POST /v1/system/training/start', { method: 'POST', path: '/v1/system/training/start' }],
+  ['GET /v1/system/training/jobs', { method: 'GET', path: '/v1/system/training/jobs' }],
+  ['GET /v1/system/training/job', { method: 'GET', path: '/v1/system/training/job' }],
+  ['POST /v1/system/training/stop', { method: 'POST', path: '/v1/system/training/stop' }],
+  ['POST /v1/system/training/resume', { method: 'POST', path: '/v1/system/training/resume' }],
 ]);
 
 ipcMain.handle('ts:request', async (_event, payload) => {
   const { method, path: apiPath, body } = payload || {};
-  const route = typeof apiPath === 'string'
-    ? IPC_ROUTES.get(`${String(method || 'GET').toUpperCase()} ${apiPath}`)
-    : undefined;
+  const [cleanPath, query] = typeof apiPath === 'string' ? apiPath.split('?') : [undefined, undefined];
+  const route = cleanPath ? IPC_ROUTES.get(`${String(method || 'GET').toUpperCase()} ${cleanPath}`) : undefined;
   if (!route) throw new Error('api route not allowed');
+  if (query !== undefined && !/^id=\d+$/.test(query)) throw new Error('api route not allowed');
   await waitForBackend();
   if (!backendPort) throw new Error('backend not ready');
-  const url = `http://127.0.0.1:${backendPort}${route.path}`;
+  const url = `http://127.0.0.1:${backendPort}${route.path}${query ? `?${query}` : ''}`;
   const headers = { authorization: `Bearer ${launchToken}` };
   let data;
   if (body !== undefined) {
@@ -265,6 +270,30 @@ ipcMain.handle('ts:saveToken', async (_event, token) => {
 ipcMain.handle('ts:hasToken', async () => {
   try { return { hasToken: safeStorage.isEncryptionAvailable() && fs.existsSync(hfTokenPath()) }; }
   catch { return { hasToken: false }; }
+});
+
+// Sleep prevention while training (renderer asks; main owns the blocker).
+let powerBlockerId = null;
+ipcMain.handle('ts:setPowerSave', async (_event, active) => {
+  try {
+    if (active && powerBlockerId === null) {
+      powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    } else if (!active && powerBlockerId !== null) {
+      powerSaveBlocker.stop(powerBlockerId);
+      powerBlockerId = null;
+    }
+  } catch { /* sleep prevention is best-effort */ }
+  return { active: powerBlockerId !== null };
+});
+
+ipcMain.handle('ts:battery', async () => {
+  try {
+    const level = typeof powerMonitor.getBatteryLevel === 'function' ? powerMonitor.getBatteryLevel() : null;
+    const onBattery = typeof powerMonitor.isOnBatteryPower === 'function' ? powerMonitor.isOnBatteryPower() : null;
+    return { level, onBattery };
+  } catch {
+    return { level: null, onBattery: null };
+  }
 });
 
 ipcMain.handle('ts:restartBackend', async () => {

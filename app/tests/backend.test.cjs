@@ -107,6 +107,12 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
     'token encrypted with OS secure store in main'
   );
   assert.ok(app.includes('renderAdvancedModels') && app.includes('goal-download'), 'goal consent + advanced models wired');
+  assert.ok(app.includes('renderAdvancedRuns'), 'advanced runs wired');
+  assert.ok(
+    fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),
+    'sleep prevention via powerSaveBlocker in main'
+  );
+  assert.ok(preload.includes('setPowerSave'), 'preload exposes power-save control');
   assert.ok(preload.includes('/v1/system/datasets/import'), 'preload exposes dataset import');
   assert.ok(preload.includes('/v1/system/runtime'), 'preload exposes the runtime installer');
   assert.ok(app.includes('runtime-install'), '4-bit install button is wired in the UI');
@@ -245,6 +251,9 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/models`, method: 'GET' },
       { path: `${base}/v1/system/models/recommend`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/models/download`, method: 'POST', body: '{"repo_id":"x"}' },
+      { path: `${base}/v1/system/training/start`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/training/jobs`, method: 'GET' },
+      { path: `${base}/v1/system/training/stop`, method: 'POST', body: '{"job_id":1}' },
     ];
     for (const route of protectedRoutes) {
       const res = await fetch(route.path, {
@@ -262,7 +271,7 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal(hwRes.status, 200);
     const hw = await hwRes.json();
     assert.ok(typeof hw.checked_at === 'string' && !Number.isNaN(Date.parse(hw.checked_at)));
-    assert.equal(hw.schema_version, 1);
+    assert.equal(hw.schema_version, 2);
     assert.ok(hw.ram.total_bytes > 0, 'RAM measured');
     assert.ok(hw.ram.available_bytes >= 0 && hw.ram.available_bytes <= hw.ram.total_bytes);
     assert.ok(hw.cpu.logical_cores >= 1, 'CPU cores measured');
@@ -435,6 +444,30 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal((await unknownDl.json()).error.code, 'unknown_model', 'only allowlist models download');
     const dlStatus = await (await fetch(`${base}/v1/system/models/download`, { headers: auth(token) })).json();
     assert.equal(typeof dlStatus.state, 'string');
+
+    // training (slice 4): jobs list shape, allowlist + preflight failures are plain
+    const jobsRes = await fetch(`${base}/v1/system/training/jobs`, { headers: auth(token) });
+    assert.equal(jobsRes.status, 200);
+    assert.ok(Array.isArray((await jobsRes.json()).jobs));
+    const badJob = await fetch(`${base}/v1/system/training/job?id=999999`, { headers: auth(token) });
+    assert.equal(badJob.status, 404);
+    assert.equal((await badJob.json()).error.code, 'job_not_found');
+    const badStart = await fetch(`${base}/v1/system/training/start`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ repo_id: 'Evil/not-approved', dataset_stem: 'x', tier: 'low' }),
+    });
+    assert.equal(badStart.status, 422);
+    assert.equal((await badStart.json()).error.code, 'unknown_model');
+    const noModelStart = await fetch(`${base}/v1/system/training/start`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ repo_id: 'Qwen/Qwen2.5-0.5B-Instruct', dataset_stem: 'example-questions', tier: 'low' }),
+    });
+    assert.equal(noModelStart.status, 422, 'preflight blocks training without the downloaded model');
+    const preflightErr = (await noModelStart.json()).error;
+    assert.equal(preflightErr.code, 'model_not_installed');
+    assert.ok(Array.isArray(preflightErr.blockers) && preflightErr.blockers.length >= 1);
   } finally {
     await stopBackend({ proc, dataDir });
   }

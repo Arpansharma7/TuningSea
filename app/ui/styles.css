@@ -131,6 +131,7 @@ main { min-width: 0; min-height: 0; }
 .button.danger { border: 1px solid var(--fg); background: transparent; color: var(--fg); }
 .button.small { min-height: 44px; padding: 8px 12px; font-size: 12px; }
 .button.full { width: 100%; }
+.button:disabled { opacity: .45; cursor: not-allowed; }
 .stack { display: grid; gap: 10px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .project-row, .data-row, .model-row, .run-row, .library-row { display: grid; grid-template-columns: minmax(220px, 1.6fr) minmax(130px, .7fr) minmax(150px, .8fr) auto; align-items: center; gap: 18px; padding: 16px 0; border-top: 1px solid var(--line); }

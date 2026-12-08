@@ -48,7 +48,15 @@ contextBridge.exposeInMainWorld('tuningSea', {
   modelDownloadStatus: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/models/download' }),
   cancelModelDownload: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/models/download/cancel' }),
   saveToken: (token) => ipcRenderer.invoke('ts:saveToken', token),
+  setPowerSave: (active) => ipcRenderer.invoke('ts:setPowerSave', Boolean(active)),
+  battery: () => ipcRenderer.invoke('ts:battery'),
   hasToken: () => ipcRenderer.invoke('ts:hasToken'),
+  // slice 4: training jobs (same API for Simple and Advanced runs screens)
+  startTraining: (payload) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/start', body: payload }),
+  trainingJobs: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/training/jobs' }),
+  trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${id}` }),
+  stopTraining: (jobId, pause) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/stop', body: { job_id: jobId, pause } }),
+  resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),
 

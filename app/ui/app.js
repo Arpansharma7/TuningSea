@@ -641,18 +641,129 @@ async function renderAdvancedModels() {
   hasRendered = true;
 }
 
-function renderSimpleTrain() {
+let trainJob = null;
+let trainTimer = null;
+let trainBatteryNote = '';
+
+function trainPanelHtml() {
+  const job = trainJob;
+  if (!job) return '';
+  if (job.status === 'running' || job.status === 'starting') {
+    const pct = job.total_steps ? Math.round((job.current_step || 0) * 100 / job.total_steps) : 0;
+    const eta = job.eta_minutes != null ? (SIMPLE.trainMinutesLeft || '').replace('{n}', String(Math.ceil(job.eta_minutes))) : (SIMPLE.trainWorking || '');
+    return `<div class="found-box" role="status">
+      <p><strong>${esc(eta)}</strong></p><p>${esc(SIMPLE.trainWorking || '')}</p>
+      ${meter(pct, true, `Learning progress: ${pct}%`)}
+      ${trainBatteryNote ? `<p class="meta"><strong>${esc(trainBatteryNote)}</strong></p>` : ''}
+      <div class="row"><span></span>${button(SIMPLE.trainPause || 'Pause', 'train-pause', 'small')}</div></div>`;
+  }
+  if (job.status === 'paused' || job.status === 'interrupted' || job.status === 'stopped') {
+    return `<div class="found-box" role="status"><p>${esc(job.error_plain || SIMPLE.trainWorking || '')}</p>
+      ${button(SIMPLE.trainResume || 'Continue training', 'train-resume', 'big-action')}</div>`;
+  }
+  if (job.status === 'failed') {
+    return `<div class="error-card" role="alert"><h2>${esc(SIMPLE.errorsTitle || 'Something went wrong')}</h2>
+      <p>${esc(job.error_plain || '')}</p>${button(SIMPLE.errorRetry || 'Try again', 'train-start', 'big-action')}</div>`;
+  }
+  if (job.status === 'completed') {
+    return `<div class="found-box" role="status"><p><strong>${esc(SIMPLE.trainDone || '')}</strong></p>
+      ${button(SIMPLE.trainTryIt || 'Try it', 'simple-goto-try', 'big-action')}</div>`;
+  }
+  return '';
+}
+
+function pollTrain() {
+  clearTimeout(trainTimer);
+  const tick = async () => {
+    try {
+      const res = await window.tuningSea.trainingJobs();
+      const jobs = (res.data && res.data.jobs) || [];
+      if (jobs.length) {
+        const fresh = await window.tuningSea.trainingJob(jobs[0].id);
+        if (fresh.status === 200 && fresh.data) trainJob = fresh.data;
+      }
+      const panel = $('#train-panel');
+      if (panel) panel.innerHTML = trainPanelHtml();
+      const advPanel = $('#adv-train-panel');
+      if (advPanel && trainJob) advPanel.innerHTML = advancedJobHtml(trainJob);
+      const terminal = trainJob && ['completed', 'failed', 'paused', 'stopped', 'interrupted'].includes(trainJob.status);
+      if (terminal) window.tuningSea.setPowerSave(false).catch(() => {});
+      if (trainJob && ['running', 'starting'].includes(trainJob.status)) {
+        trainTimer = setTimeout(tick, 2000);
+      }
+    } catch { /* backend restarting: stop polling */ }
+  };
+  trainTimer = setTimeout(tick, 1500);
+}
+
+async function startTrainingFlow() {
+  const desktop = window.tuningSea;
+  if (!desktop) return;
+  const errEl = $('#train-error');
+  try {
+    const statusRes = await desktop.modelDownloadStatus();
+    const installed = (statusRes.data && statusRes.data.installed) || {};
+    const repoId = Object.keys(installed).find((k) => installed[k].downloaded);
+    if (!repoId) { if (errEl) errEl.innerHTML = `<p>${esc(SIMPLE.trainNeedModel || '')}</p>`; return; }
+    const stem = importResult ? String(importResult.file_name || '').replace(/\.[^.]+$/, '') : '';
+    if (!stem) { if (errEl) errEl.innerHTML = `<p>${esc(SIMPLE.trainNeedData || '')}</p>`; return; }
+    const tier = hardwareCache && hardwareCache.machine_sense ? hardwareCache.machine_sense.tier : 'low';
+    const res = await desktop.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: {} });
+    if (res.status !== 200) {
+      const msg = (res.data && res.data.error && res.data.error.message) || SIMPLE.errorsTitle || 'Something went wrong';
+      if (errEl) errEl.innerHTML = `<p><strong>${esc(SIMPLE.errorsTitle || '')}</strong> ${esc(msg)}</p>`;
+      return;
+    }
+    trainJob = res.data;
+    desktop.setPowerSave(true).catch(() => {});
+    try {
+      const bat = await desktop.battery();
+      trainBatteryNote = bat && bat.level != null && bat.level < 0.3 && bat.onBattery ? (SIMPLE.batteryWarning || '') : '';
+    } catch { trainBatteryNote = ''; }
+    render(currentRoute);
+    pollTrain();
+  } catch (err) {
+    if (errEl) errEl.innerHTML = `<p><strong>${esc(SIMPLE.errorsTitle || '')}</strong> ${esc(err && err.message ? err.message : '')}</p>`;
+  }
+}
+
+async function renderSimpleTrain() {
   const view = $('#view');
+  const desktop = window.tuningSea;
   if (!view) return;
+  let downloadedRepo = null;
+  if (desktop) {
+    try {
+      const st = await desktop.modelDownloadStatus();
+      const installed = (st.data && st.data.installed) || {};
+      downloadedRepo = Object.keys(installed).find((k) => installed[k].downloaded) || null;
+      if (!trainJob) {
+        const jobsRes = await desktop.trainingJobs();
+        const jobs = (jobsRes.data && jobsRes.data.jobs) || [];
+        if (jobs.length) {
+          const fresh = await desktop.trainingJob(jobs[0].id);
+          if (fresh.status === 200) trainJob = fresh.data;
+        }
+      }
+    } catch { /* backend restarting */ }
+  }
   const downloading = modelState && modelState.state === 'downloading';
+  const running = trainJob && ['running', 'starting'].includes(trainJob.status);
+  const canStart = downloadedRepo && importResult && !running && !(trainJob && trainJob.status === 'completed');
   view.innerHTML = `<div class="simple-screen">${stepBar('Train')}
-    <section class="card"><div class="label">Train</div><h1>${esc(SIMPLE.trainTitle || 'Train')}</h1>
-    <p class="muted">${esc(SIMPLE.trainBody || '')}</p>
-    <div id="model-panel">${modelPanelHtml()}</div>
-    ${downloading ? '' : button(SIMPLE.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}
+    <section class="card"><div class="label">Train</div><h1>${esc(SIMPLE.trainHeading || 'Train your model')}</h1>
+    <div id="train-panel">${trainPanelHtml()}</div>
+    <div id="train-error"></div>
+    ${downloading ? `<div id="model-panel">${modelPanelHtml()}</div>` : ''}
+    ${!trainJob || ['failed'].includes(trainJob && trainJob.status) ? `
+      ${downloadedRepo && importResult ? `<p class="muted">${esc(SIMPLE.trainReadyNote || '')}</p>` : ''}
+      ${!downloadedRepo ? `<p>${esc(SIMPLE.trainNeedModel || '')}</p>` : ''}
+      ${!importResult ? `<p>${esc(SIMPLE.trainNeedData || '')}</p>` : ''}
+      <button class="button big-action" data-action="train-start" type="button" ${canStart ? '' : 'disabled'}>${esc(SIMPLE.trainStart || 'Start training')}</button>` : ''}
     </section></div>`;
   if (hasRendered) view.focus({ preventScroll: true });
   hasRendered = true;
+  if (running) pollTrain();
 }
 
 function renderSimpleNote(step, title, body) {
@@ -680,6 +791,105 @@ async function renderSimpleSave() {
     <section class="card"><div class="label">${esc(SIMPLE.steps[5] || 'Save')}</div><h1>${esc(SIMPLE.saveTitle || '')}</h1>
     <p class="muted">${esc(SIMPLE.saveBody || '')}</p><p class="meta">${esc(where)}</p>
     ${button(SIMPLE.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}</section></div>`;
+  if (hasRendered) view.focus({ preventScroll: true });
+  hasRendered = true;
+}
+
+function advancedJobHtml(job) {
+  if (!job) return '<p class="muted">No training runs yet.</p>';
+  const losses = (job.losses || []).map((l) => Number(l.loss)).filter((v) => Number.isFinite(v));
+  const pct = job.total_steps ? Math.round((job.current_step || 0) * 100 / job.total_steps) : 0;
+  const controls = [];
+  if (['running', 'starting'].includes(job.status)) {
+    controls.push(button('Pause', 'train-pause', 'ghost small'), button('Stop', 'train-stop', 'danger small'));
+  }
+  if (['paused', 'stopped', 'interrupted', 'failed'].includes(job.status)) {
+    controls.push(button('Resume from saved progress', 'train-resume', 'small'));
+  }
+  const gpu = hardwareCache && hardwareCache.gpu ? hardwareCache.gpu : null;
+  return `<div class="card-head"><div><div class="label">Run #${esc(job.id)} · ${esc(job.status)}</div><h2>${esc(job.repo_id)}</h2></div><div class="big">${pct}%</div></div>
+    <div class="label">Training · step ${esc(job.current_step || 0)} of ${esc(job.total_steps || 0)}${job.eta_minutes != null ? ` · about ${esc(job.eta_minutes)} min left` : ''}</div>
+    ${meter(pct, true, `Training progress: ${pct}%`)}
+    <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${esc(job.status)}</span><span>${controls.join(' ')}</span></div>
+    ${job.error_plain ? `<p class="meta"><strong>${esc(job.error_code || 'failed')}:</strong> ${esc(job.error_plain)}</p>` : ''}
+    <div class="metric"><div class="row"><span>Dataset</span><span>${esc(job.dataset_stem)}</span></div></div>
+    <div class="metric"><div class="row"><span>Preset</span><span>${esc(job.quantization)} · cutoff ${esc(job.preset.cutoff_len)} · lr ${esc(job.preset.learning_rate)} · epochs ${esc(job.preset.epochs)}</span></div></div>
+    ${gpu ? `<div class="metric"><div class="row"><span>Graphics memory (VRAM)</span><span>${gpu.vram_free_bytes != null ? `${gb(gpu.vram_total_bytes - gpu.vram_free_bytes)} / ${gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>` : ''}
+    ${losses.length > 1 ? `<div class="label" style="margin-top:10px">Training loss</div>${chart(losses, { x: 'Training updates', y: 'Loss' })}` : ''}
+    <details class="details"><summary>Logs</summary><pre class="log">${esc((job.log_tail || []).join('\n'))}</pre></details>
+    <div class="meta">Output: ${esc(job.output_dir)} · Resume uses the latest checkpoint in this folder.</div>`;
+}
+
+async function renderAdvancedRuns() {
+  const view = $('#view');
+  const desktop = window.tuningSea;
+  if (!view) return;
+  if (!desktop) {
+    view.innerHTML = messageScreen('Desktop bridge unavailable', '<p class="muted">This build must run inside the TuningSea desktop app.</p>');
+    return;
+  }
+  const generation = renderGeneration;
+  let catalog = [];
+  let jobs = [];
+  try {
+    const catRes = await desktop.models();
+    if (generation !== renderGeneration) return;
+    if (catRes.status === 200 && catRes.data) catalog = catRes.data.models || [];
+    const jobsRes = await desktop.trainingJobs();
+    if (generation !== renderGeneration) return;
+    jobs = (jobsRes.data && jobsRes.data.jobs) || [];
+    if (jobs.length && (!trainJob || trainJob.id === jobs[0].id)) {
+      const fresh = await desktop.trainingJob(jobs[0].id);
+      if (generation !== renderGeneration) return;
+      if (fresh.status === 200) trainJob = fresh.data;
+    }
+    if (!hardwareCache) {
+      const hwRes = await desktop.hardware();
+      if (generation !== renderGeneration) return;
+      if (hwRes.status === 200 && hwRes.data && hwRes.data.machine_sense) hardwareCache = hwRes.data;
+    }
+  } catch { /* panels below explain */ }
+  if (generation !== renderGeneration) return;
+  const tier = hardwareCache && hardwareCache.machine_sense ? hardwareCache.machine_sense.tier : 'low';
+  const stem = importResult ? String(importResult.file_name || '').replace(/\.[^.]+$/, '') : '';
+  if (!modelState) {
+    try {
+      const st = await desktop.modelDownloadStatus();
+      if (generation !== renderGeneration) return;
+      if (st.status === 200) modelState = st.data;
+    } catch { /* installed unknown */ }
+  }
+  const installedMap = (modelState && modelState.installed) || {};
+  const firstDownloaded = catalog.find((m) => installedMap[m.id] && installedMap[m.id].downloaded);
+  const options = catalog.map((m) => {
+    const dl = installedMap[m.id] && installedMap[m.id].downloaded;
+    const selected = firstDownloaded && m.id === firstDownloaded.id;
+    return `<option value="${esc(m.id)}" ${dl ? '' : 'disabled'} ${selected ? 'selected' : ''}>${esc(m.display_name)} (${(m.size_bytes / GB).toFixed(1)} GB)${dl ? '' : ' — not downloaded'}</option>`;
+  }).join('');
+  view.innerHTML = `<div class="page">
+    ${pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
+    <div class="grid">
+      <section class="card span-8">
+        <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
+        <div class="field"><label for="train-repo">Model (downloaded models only)</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
+        ${firstDownloaded ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
+        <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name (from Add data)</label><input id="train-stem" type="text" value="${esc(stem)}" autocomplete="off" spellcheck="false"></div>
+        <div class="field" style="margin-top:10px"><label for="train-tier">Computer level (preset)</label><select id="train-tier">
+          ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
+        </select></div>
+        <div class="field" style="margin-top:10px"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
+          <option value="4bit">4-bit (recommended)</option><option value="8bit">8-bit (more graphics memory)</option><option value="none">None (most memory)</option>
+        </select></div>
+        <div class="meta">Settings come from presets for your computer level. Changing memory-saving mode, rounds, speed, or text length uses validated preset values only — anything else is rejected with a plain explanation.</div>
+        <div id="train-error" class="meta" role="alert"></div>
+        <div style="margin-top:12px">${button('Start training', 'train-start-advanced')}</div>
+      </section>
+      <section class="card span-8" id="adv-train-panel">${advancedJobHtml(trainJob)}</section>
+      <section class="card"><div class="label">Past runs</div>
+        ${jobs.length ? jobs.map((j) => `<div class="project-row"><div><div class="item-title">#${esc(j.id)} ${esc(j.repo_id)}</div><div class="meta">${esc(j.dataset_stem)} · ${esc(j.tier)} · ${esc(j.quantization)}</div></div><div><span class="status ${j.status === 'completed' ? 'complete' : ''}">${esc(j.status)}</span></div><span></span><span></span></div>`).join('') : '<p class="muted">No runs yet.</p>'}
+      </section>
+    </div></div>`;
+  if (trainJob && ['running', 'starting'].includes(trainJob.status)) pollTrain();
   if (hasRendered) view.focus({ preventScroll: true });
   hasRendered = true;
 }
@@ -1051,41 +1261,7 @@ const views = {
     </div>`;
   },
 
-  runs(data = {}) {
-    const r = data.run;
-    if (!r) {
-      return `<div class="page">
-        ${pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
-        <div class="grid"><section class="card span-12">${emptyState('No training runs yet', 'Start a project to train a model on this computer.')}</section></div>
-      </div>`;
-    }
-    return `<div class="page">
-      ${pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
-      <div class="grid">
-        <section class="card span-8">
-          <div class="card-head"><div><div class="label">${esc(r.name)}</div><h2>${esc(r.heading)}</h2></div><div class="big">${Math.round(r.progress)}%</div></div>
-          <div class="label">Training · ${Math.round(r.progress)}%</div>${meter(r.progress, true, `Training progress: ${Math.round(r.progress)}%`)}
-          <div class="row meta"><span>Update ${esc(r.step)} of ${esc(r.totalSteps)}</span>${r.minutesLeft != null ? `<span>${esc(r.minutesLeft)} minutes remaining</span>` : ''}</div>
-          <div class="steps">${(r.steps || []).map((s) => `<div class="step ${s.state === 'done' ? 'done' : s.state === 'active' ? 'active' : ''}">${esc(s.label)}</div>`).join('')}</div>
-          <div class="row"><span class="status ${r.running ? 'complete' : ''}">${r.running ? 'Running' : 'Paused'}</span><div>${button(r.running ? 'Pause' : 'Resume training', 'toggle-training', r.running ? 'ghost' : '')} ${button('Stop', 'stop-training', 'danger')}</div></div>
-        </section>
-        ${data.hardware ? `<section class="card">
-          <div class="label">${esc(data.hardware.name)}</div>
-          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${esc(data.hardware.vramUsed)} / ${esc(data.hardware.vramTotal)} GB</span></div>${meter(data.hardware.vramPct, false, `Graphics memory use: ${esc(data.hardware.vramPct)}%`)}</div>
-          <div class="metric"><div class="row"><span>GPU usage ${info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span>${esc(data.hardware.gpuPct)}%</span></div>${meter(data.hardware.gpuPct, false, `GPU usage: ${esc(data.hardware.gpuPct)}%`)}</div>
-          <div class="metric"><div class="row"><span>GPU temperature ${info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span>${esc(data.hardware.tempC)}°C</span></div>${meter(data.hardware.tempC, false, `GPU temperature: ${esc(data.hardware.tempC)} degrees Celsius`)}</div>
-        </section>` : ''}
-        ${data.lossHistory ? `<section class="card span-8"><div class="label">Training loss${r.running ? ' · Live' : ''}</div>${chart(data.lossHistory.values, { x: 'Training updates', y: 'Loss', takeaway: data.lossHistory.takeaway })}</section>` : ''}
-        ${r.details ? `<section class="card">
-          <div class="label">Training details</div><div class="big">${esc(r.details.loss)}</div><div class="muted">Current loss ${info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
-          <div class="metric"><div class="row"><span>Learning rate</span><span>${esc(r.details.learningRate)}</span></div></div>
-          <div class="metric"><div class="row"><span>Pass through data</span><span>${esc(r.details.passes)}</span></div></div>
-          <div class="metric"><div class="row"><span>Latest recovery point ${info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${esc(r.details.checkpoint)}</span></div></div>
-        </section>` : ''}
-        ${r.log && r.log.length ? `<section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${r.log.map((line) => `&gt; ${esc(line)}`).join('\n')}</pre></section>` : ''}
-      </div>
-    </div>`;
-  },
+  // runs is rendered by renderAdvancedRuns() (real jobs API).
 
   evaluation(data = {}) {
     const ev = data.eval;
@@ -1155,6 +1331,7 @@ function render(route = currentRoute) {
   if (currentRoute === 'status') { renderHealth(); return; }
   if (currentRoute === 'data') { renderAdvancedData(); return; }
   if (currentRoute === 'models') { renderAdvancedModels(); return; }
+  if (currentRoute === 'runs') { renderAdvancedRuns(); return; }
   if (currentRoute === 'settings') { renderSettings(); return; }
   const view = $('#view');
   if (!view) return;
@@ -1229,6 +1406,56 @@ document.addEventListener('click', (e) => {
       if (statusEl) statusEl.textContent = 'Token saved securely on this computer. It is never shown again.';
       toast('Hugging Face token saved.');
     }).catch(() => { if (statusEl) statusEl.textContent = 'Could not save the token on this computer.'; });
+    return;
+  }
+  if (e.target.closest('[data-action="train-start"]')) {
+    startTrainingFlow();
+    return;
+  }
+  if (e.target.closest('[data-action="train-start-advanced"]')) {
+    const desktop = window.tuningSea;
+    const repoId = ($('#train-repo') || {}).value || '';
+    const stem = (($('#train-stem') || {}).value || '').trim();
+    const tier = ($('#train-tier') || {}).value || 'low';
+    const quant = ($('#train-quant') || {}).value || '4bit';
+    const errEl = $('#train-error');
+    desktop.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant } })
+      .then((res) => {
+        if (res.status === 200) {
+          trainJob = res.data;
+          desktop.setPowerSave(true).catch(() => {});
+          render(currentRoute);
+          pollTrain();
+        } else if (errEl) {
+          const e2 = (res.data && res.data.error) || {};
+          errEl.textContent = e2.message || 'Training could not start.';
+        }
+      }).catch((err) => { if (errEl) errEl.textContent = String(err && err.message ? err.message : err); });
+    return;
+  }
+  if (e.target.closest('[data-action="train-pause"]') && trainJob) {
+    window.tuningSea.stopTraining(trainJob.id, true).then(() => pollTrain()).catch(() => {});
+    return;
+  }
+  if (e.target.closest('[data-action="train-stop"]') && trainJob) {
+    window.tuningSea.stopTraining(trainJob.id, false).then(() => pollTrain()).catch(() => {});
+    return;
+  }
+  if (e.target.closest('[data-action="train-resume"]') && trainJob) {
+    window.tuningSea.resumeTraining(trainJob.id).then((res) => {
+      if (res.status === 200) {
+        trainJob = res.data;
+        window.tuningSea.setPowerSave(true).catch(() => {});
+        render(currentRoute);
+        pollTrain();
+      } else {
+        toast((res.data && res.data.error && res.data.error.message) || 'Could not continue training.');
+      }
+    }).catch(() => {});
+    return;
+  }
+  if (e.target.closest('[data-action="simple-goto-try"]')) {
+    navigate('evaluation');
     return;
   }
   if (e.target.closest('[data-action="data-import"]')) {

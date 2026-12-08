@@ -49,12 +49,18 @@ class JobError(ValueError):
         self.blockers = blockers or []
 
 
-class StopFileCallback:
-    """TrainerCallback that stops training when our stop file appears.
+try:
+    # transformers TrainerCallback provides no-op defaults for every on_*
+    # event; subclassing it is required (a duck-typed class crashes on
+    # on_init_end). The backend process may run without transformers
+    # installed (before the first-run download), hence the fallback.
+    from transformers import TrainerCallback as _TrainerCallback
+except Exception:  # noqa: BLE001 - transformers arrives with the runtime download
+    _TrainerCallback = object  # type: ignore[assignment,misc]
 
-    Imported by the job subprocess runner; duck-typed like transformers
-    callbacks (on_step_end receives args/state/control).
-    """
+
+class StopFileCallback(_TrainerCallback):  # type: ignore[valid-type,misc]
+    """TrainerCallback that stops training when our stop file appears."""
 
     def __init__(self, stop_file: str | Path) -> None:
         self.stop_file = Path(stop_file)
@@ -194,11 +200,13 @@ def preflight(repo_id: str, dataset_stem: str, model: dict[str, Any], preset: di
         )
 
     ram = collect_ram()
-    if ram["available_bytes"] < 2 * 1024**3:
+    # Hard floor for starting (the Machine Sense screen already warns below
+    # 2 GB free; training a small model itself needs far less than that).
+    if ram["available_bytes"] < 1 * 1024**3:
         blockers.append(
             {
                 "code": "low_ram",
-                "message": "Less than 2 GB of memory is free. Close other apps, then try again.",
+                "message": "Less than 1 GB of memory is free. Close other apps, then try again.",
             }
         )
 

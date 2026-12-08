@@ -106,6 +106,8 @@ def test_stop_callback_sets_should_training_stop(tmp_path: Path) -> None:
         should_training_stop = False
 
     callback = jobs_mod.StopFileCallback(stop_file)
+    # transformers calls every on_* event; ours must not crash on the others
+    assert hasattr(callback, "on_init_end")
     control = Control()
     callback.on_step_end(None, None, control)
     assert control.should_training_stop is False

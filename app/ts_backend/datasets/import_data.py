@@ -425,8 +425,15 @@ def import_file(raw_path: str) -> dict[str, Any]:
             info = json.loads(info_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             info = {}
+    # Training registers the TRAIN split only; validation is registered
+    # separately for later evaluation. Held-out rows never train.
     info[stem] = {
-        "file_name": f"{stem}.jsonl",
+        "file_name": f"{stem}-train.jsonl",
+        "formatting": "alpaca",
+        "columns": {"prompt": "instruction", "response": "output"},
+    }
+    info[f"{stem}_validation"] = {
+        "file_name": f"{stem}-validation.jsonl",
         "formatting": "alpaca",
         "columns": {"prompt": "instruction", "response": "output"},
     }

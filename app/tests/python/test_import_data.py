@@ -77,6 +77,8 @@ def test_csv_import_cleans_splits_and_leaves_original(data_dir: Path, tmp_path: 
 
     info = json.loads(Path(summary["info_path"]).read_text(encoding="utf-8"))
     assert info["qa"]["formatting"] == "alpaca"
+    assert info["qa"]["file_name"] == "qa-train.jsonl", "training must use the train split only"
+    assert info["qa_validation"]["file_name"] == "qa-validation.jsonl"
     assert summary["preview"][0]["question"] == "Q1?"
 
 

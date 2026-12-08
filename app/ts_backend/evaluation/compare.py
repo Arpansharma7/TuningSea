@@ -31,7 +31,7 @@ from ..models.download import models_dir
 from ..observability.logging import get_logger
 from ..storage.db import connect, resolve_data_dir
 from ..system.settings import get_settings
-from ..system.subprocess_env import runner_env
+from ..system.subprocess_env import RUNNER_BOOTSTRAP, runner_env, runner_paths
 from ..training.jobs import RUN_ACTIVE, get_job
 
 logger = get_logger("evaluation")
@@ -118,14 +118,15 @@ def score_answers(pairs: list[dict[str, str]]) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ runner --
 
-RUNNER_TEMPLATE = '''import json
+RUNNER_TEMPLATE = (
+    """import json
+import os
 import sys
 from pathlib import Path
 
-for p in json.loads(__import__("os").environ.get("TS_RUNNER_PATHS", "[]")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
+"""
+    + RUNNER_BOOTSTRAP
+    + '''
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
@@ -197,15 +198,7 @@ else:  # score
 
 result_path.write_text(json.dumps(result), encoding="utf-8")
 '''
-
-
-def _runner_paths() -> list[str]:
-    paths = [str(resolve_data_dir() / "runtime" / "site-packages")]
-    bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
-    if (bundle_runtime / "llamafactory").is_dir():
-        paths.append(str(bundle_runtime))
-    paths.append(str(Path(__file__).resolve().parents[2]))
-    return paths
+)
 
 
 def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
@@ -231,7 +224,7 @@ def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
                     text=True,
                     timeout=RUNNER_TIMEOUT_SECONDS,
                     cwd=str(stage),
-                    env=runner_env(_runner_paths()),
+                    env=runner_env(runner_paths()),
                 )
             except (subprocess.TimeoutExpired, OSError) as exc:
                 logger.error("evaluation runner timed out or failed to start", extra={"extra": {"error": str(exc)}})

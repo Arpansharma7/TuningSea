@@ -34,7 +34,7 @@ from ..observability.logging import get_logger
 from ..storage.db import connect, resolve_data_dir
 from ..system.hardware import collect_gpu, collect_hardware, collect_ram
 from ..system.settings import get_settings
-from ..system.subprocess_env import runner_env
+from ..system.subprocess_env import RUNNER_BOOTSTRAP, runner_env, runner_paths
 from .presets import LOWER_TIER, TIERS, effective_preset, lower_preset, validate_stored_preset
 
 logger = get_logger("training")
@@ -750,15 +750,15 @@ def detailed_job(job_id: int) -> dict[str, Any] | None:
     return job
 
 
-RUNNER_TEMPLATE = '''import json
+RUNNER_TEMPLATE = (
+    """import json
 import os
 import sys
 from pathlib import Path
 
-for p in json.loads(os.environ.get("TS_RUNNER_PATHS", "[]")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
+"""
+    + RUNNER_BOOTSTRAP
+    + '''
 from llamafactory.train.tuner import run_exp  # noqa: E402
 from ts_backend.training.jobs import StopFileCallback  # noqa: E402
 
@@ -767,6 +767,7 @@ payload = json.loads(job_file.read_text(encoding="utf-8"))
 callbacks = [StopFileCallback(payload["stop_file"])]
 run_exp(payload["args"], callbacks=callbacks)
 '''
+)
 
 
 def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
@@ -781,12 +782,7 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
     runner = job_dir / "runner.py"
     runner.write_text(RUNNER_TEMPLATE, encoding="utf-8")
 
-    paths = [str(resolve_data_dir() / "runtime" / "site-packages")]
-    bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
-    if (bundle_runtime / "llamafactory").is_dir():
-        paths.append(str(bundle_runtime))
-    paths.append(str(Path(__file__).resolve().parents[2]))
-    env = runner_env(paths)
+    env = runner_env(runner_paths())
 
     log_handle = open(job["log_path"], "ab")
     try:

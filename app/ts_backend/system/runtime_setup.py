@@ -30,7 +30,7 @@ from typing import Any
 from ..observability.logging import get_logger
 from ..storage.db import resolve_data_dir
 from .hardware import check_internet
-from .subprocess_env import runner_env
+from .subprocess_env import runner_env, runner_paths
 
 logger = get_logger("runtime")
 
@@ -616,10 +616,9 @@ def run_spike_training() -> dict[str, Any]:
     LlamaForCausalLM(config).save_pretrained(stage / "tiny-model")
 
     yaml_path = _spike_yaml(stage, cuda)
-    paths = [str(site_packages_dir())]
-    bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
-    if (bundle_runtime / "llamafactory").is_dir():
-        paths.append(str(bundle_runtime))
+    # Spike variant: same ordered paths, minus the app root (the child only
+    # needs LlamaFactory CLI, and bootstraps sys.path order-preservingly).
+    paths = runner_paths(include_app_root=False)
     env = runner_env(paths)
 
     # The embeddable interpreter ignores PYTHONPATH when a _pth file is present,

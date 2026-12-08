@@ -57,7 +57,7 @@ from ..observability.logging import get_logger
 from ..storage.db import connect, db_path, resolve_data_dir
 from ..system.hardware import collect_ram
 from ..system.settings import get_settings
-from ..system.subprocess_env import runner_env
+from ..system.subprocess_env import RUNNER_BOOTSTRAP, runner_env, runner_paths
 from ..training.jobs import RUN_ACTIVE, get_job, list_jobs
 
 logger = get_logger("exports")
@@ -760,29 +760,21 @@ def _terminate_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-MERGED_RUNNER_TEMPLATE = '''import json
+MERGED_RUNNER_TEMPLATE = (
+    """import json
 import os
 import sys
 from pathlib import Path
 
-for p in json.loads(os.environ.get("TS_RUNNER_PATHS", "[]")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
+"""
+    + RUNNER_BOOTSTRAP
+    + '''
 from llamafactory.train.tuner import export_model
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 export_model(payload["args"])
 '''
-
-
-def _runner_paths() -> list[str]:
-    paths = [str(resolve_data_dir() / "runtime" / "site-packages")]
-    bundle_runtime = Path(__file__).resolve().parents[2] / "runtime"
-    if (bundle_runtime / "llamafactory").is_dir():
-        paths.append(str(bundle_runtime))
-    paths.append(str(Path(__file__).resolve().parents[2]))
-    return paths
+)
 
 
 def _run_merged_export(export_id: int, run: dict[str, Any], model: dict[str, Any], staging: Path) -> None:
@@ -812,7 +804,7 @@ def _run_merged_export(export_id: int, run: dict[str, Any], model: dict[str, Any
             stdout=log_handle,
             stderr=subprocess.STDOUT,
             cwd=str(stage),
-            env=runner_env(_runner_paths()),
+            env=runner_env(runner_paths()),
         )
         _active_procs[export_id] = proc
         try:

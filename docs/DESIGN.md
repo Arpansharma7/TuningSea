@@ -20,25 +20,31 @@
 >   outside this repo at `D:\07_development\third_party\LlamaFactory` (clean at the pinned commit).
 > - The `TS_CAPTURE_PATH` screenshot instrumentation was removed from `app/main.cjs`; captures
 >   come from test tooling, not app source.
-> - **Slice status (§8): Slices 0–5 ✅ done; Slice 6 (use & export) in progress on
->   `feat/restore-original-frontend`.** Slice 1 landed as `ce003f8` → `fa04e08` →
->   `80e7db1` → `8a4fa77`; Slices 2–5 (data, goal+model, train, compare) followed on
->   the same line. **Slices 7–8 ⬜ not started** (history/diagnostics, installer
->   hardening/clean-machine proof). Tier thresholds stay **unverified**
+> - **Slice status (§8): Slices 0–7 ✅ done; Slice 8 (installer hardening /
+>   clean-machine proof) partial on `feat/restore-original-frontend`.** Slice 1
+>   landed as `ce003f8` → `fa04e08` → `80e7db1` → `8a4fa77`; Slices 2–6 (data,
+>   goal+model, train, compare, use & export) followed on the same line, and
+>   Slice 7 (history & privacy-safe diagnostics, derived projects — no new
+>   schema) landed with the 2026-12-09 audit/hardening change set
+>   (`CODEBASE_AUDIT.md`). Slice 8 has repeated installer rebuilds + packaged
+>   checks on the dev machine; clean-machine/VM proof and code signing remain
+>   open. Tier thresholds stay **unverified**
 >   (`unverified: true` in `app/ts_backend/config/machine_sense.json`, shown as
 >   "Estimates unverified" in the UI) until more measured runs confirm them (§10);
 >   one measured 0.5B run is recorded in that config without flipping the flag.
-> - **Next slice order (blocker first):** the **packaging/bundling spike comes FIRST**
->   (§7): a packaged app that needs a separately installed Python is a **blocker for
->   non-technical users**, so bundling the pinned Python + dependencies (or the first-run
->   download path) must be proven on a clean machine before Slice 2 starts. Slice 2 (import
->   data) and later slices follow only after that spike is reported.
+> - **Next slice order (historical Phase-0 note, superseded):** the
+>   **packaging/bundling spike was planned FIRST** (§7) because a packaged app
+>   needing a separately installed Python is a blocker for non-technical
+>   users. In the event, the spike decision below was implemented and Slices
+>   2–7 proceeded on top of it; clean-machine proof is tracked under Slice 8
+>   (see `CODEBASE_AUDIT.md` §6).
 > - **Screens: the original design screens (Projects, Data, Models, Runs, Evaluation,
 >   Library) and their CSS are still in git**, restored on
 >   `feat/restore-original-frontend` (`4c81568` original markup/CSS/fonts, then split
 >   into per-feature modules). All nav items are visible; Guided is the step-by-step
->   path and also reachable from Projects. Only the Projects list itself remains
->   badged sample data (no projects backend yet).
+>   path and also reachable from Projects. The Projects list is real derived
+>   run history (Slice 7, ADR 0005); the old sample project rows are gone
+>   (`sample-data.js` plumbing remains loaded but unused — TD-05).
 > - Repo organization pass: legacy pre-cleanup generations live **outside** the repo at
 >   `D:\07_development\TuningSea-archive\` (every file also recoverable from git history);
 >   `.gitignore` covers caches/`archive/`; Settings is wired end-to-end (preload → IPC
@@ -46,7 +52,8 @@
 >   as an `extraResource` next to the asar (the clean-machine Python bundling is the
 >   spike above, §7/§8).
 > - **Packaging spike decision (implemented):** the installer bundles embeddable
->   CPython 3.13.15 + light locked deps (fastapi/uvicorn/psutil) + the LlamaFactory
+>   CPython 3.13.15 + light locked deps (fastapi/uvicorn/psutil/openpyxl and their
+>   locked transitive closure, exported from `uv.lock`) + the LlamaFactory
 >   package itself (~2 MB pure Python, pinned commit in `uv.lock`); everything heavy
 >   (torch trio per detected driver, bitsandbytes, transformers/peft/trl/datasets/
 >   accelerate and their closure — manifest generated from `uv.lock`/indexes by
@@ -57,8 +64,10 @@
 >   wheels inside the setup — estimated ~3.0 GB (CUDA) / ~0.4 GB (CPU) setup size.
 >   Clean-machine/VM verification is still open (no Sandbox/VM on the dev machine).
 
-Status: **proposal for review**. Phase 0 is investigation + plan only; no product code has been
-written. Everything labelled **[verified]** was run on this machine with the command shown;
+Status: **proposal for review (Phase 0 — historical; implementation proceeded
+per the slice plan in §8 and is audited in `CODEBASE_AUDIT.md`)**. Phase 0 was
+investigation + plan only; no product code had been written at that point.
+Everything labelled **[verified]** was run on this machine with the command shown;
 **[read]** means read from the checked-out source; **[inferred]** means reasoned, not executed.
 Stop-and-wait: implementation begins only after approval of this document and answers to the
 open questions in §11.

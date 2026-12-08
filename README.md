@@ -6,9 +6,12 @@ running fine-tuning jobs, comparing results, and managing saved models in one pl
 This repository is an early working prototype: the Electron shell, the local API,
 the Guided path (computer check → add data → pick goal → train → try it → save),
 and the Advanced screens (Projects, Data, Models, Runs, Evaluation, Library,
-Settings) are wired end to end with real backend data. The Projects list itself
-is still clearly badged sample data (no projects backend yet). See
-`docs/DESIGN.md` for the architecture and the slice plan.
+Settings) are wired end to end with real backend data. Projects shows real run
+history grouped by dataset (derived from runs — there is no separate projects
+entity), Library offers tuned-only chat and adapter/merged exports, and
+Projects also saves privacy-safe diagnostics bundles. See `docs/DESIGN.md`
+for the design and slice plan, `ARCHITECTURE.md` for the as-built system, and
+`CODEBASE_AUDIT.md` for the 2026-12-09 audit evidence.
 
 ## Requirements
 
@@ -48,7 +51,7 @@ request over IPC.
 cd app
 npm test            # Node integration suite + Python unit suite (uv run pytest)
 npm run test:node   # Node only: boots the real backend, exercises the HTTP API
-npm run test:python # Python only: auth/settings/storage/machine-sense units
+npm run test:python # Python only: datasets/models/training/evaluation/exports/history units
 npm run lint:python # ruff over ts_backend + tests/python
 npm run check       # node --check on the Electron/UI sources
 ```
@@ -57,21 +60,22 @@ npm run check       # node --check on the Electron/UI sources
 
 ```powershell
 cd app
+powershell -ExecutionPolicy Bypass -File scripts\build_runtime.ps1
 npm run make
 ```
 
 Installers are written to `app\out\make` (`out\` is generated and git-ignored).
 
 The installer bundles an embeddable CPython 3.13.15, the light backend
-dependencies, and LlamaFactory itself (~141 MB setup). The heavy training
-runtime (torch/torchvision/torchaudio, bitsandbytes, transformers/peft/trl/
-datasets/accelerate and their closure) downloads on first use into the app
-data folder — about 2.9 GB for the CUDA build, 266 MB for CPU-only — after
-showing its size and asking. An offline installer variant (the same wheels
-inside the setup, roughly 3.0 GB CUDA / 0.4 GB CPU) is described in
-`docs/DESIGN.md` but not built yet. Before packaging run
-`scripts\build_runtime.ps1` once to assemble `app\runtime\`. `npm start` from
-a `uv sync`-ed `app\` always works.
+dependencies, and LlamaFactory itself (~146 MiB setup, measured 2026-12-09).
+The heavy training runtime (torch/torchvision/torchaudio, bitsandbytes,
+transformers/peft/trl/datasets/accelerate and their closure) downloads on
+first use into the app data folder — about 2.9 GB for the CUDA build,
+266 MB for CPU-only — after showing its size and asking. An offline installer
+variant (the same wheels inside the setup, roughly 3.0 GB CUDA / 0.4 GB CPU)
+is described in `docs/DESIGN.md` but not built yet. Packaging fails loudly
+until `scripts\build_runtime.ps1` has assembled a complete `app\runtime\`.
+`npm start` from a `uv sync`-ed `app\` always works for development.
 
 ## Python environment notes
 
@@ -83,7 +87,10 @@ a `uv sync`-ed `app\` always works.
 
 - `app/` — Electron main, preload, UI source (`app/ui/`), Python backend
   (`app/ts_backend/`), tests (`app/tests/`)
-- `docs/DESIGN.md` — architecture and slice plan (source of truth)
+- `docs/DESIGN.md` — design and slice plan (source of truth)
+- `ARCHITECTURE.md` — as-built architecture; `CONTRIBUTING.md` — dev workflow;
+  `CODEBASE_AUDIT.md` — 2026-12-09 audit; `docs/adr/` — decision records;
+  `docs/TECHNICAL_DEBT.md` — prioritized debt register
 
 Legacy pre-cleanup generations are kept outside this repo at
 `D:\07_development\TuningSea-archive\` (and remain recoverable from git history).

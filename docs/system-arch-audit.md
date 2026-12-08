@@ -1,5 +1,10 @@
 # TuningSea — System Architecture Audit (handoff for the next agent)
 
+> **Superseded 2026-12-09** by `CODEBASE_AUDIT.md` (repo root), which
+> reconciles every finding below against the Slice 6/7 tree — most P0/P1
+> items were already fixed by `ddc0973`; the remainder lives in
+> `docs/TECHNICAL_DEBT.md`. Kept as the historical record.
+
 > Snapshot audited: branch `feat/restore-original-frontend`, HEAD `d4fb063`
 > ("docs(screenshots): slice 5 try-it…"), 2026-12-08. `main` is 50 commits
 > behind; only `main` exists on origin (this branch is unpushed — see

@@ -321,6 +321,7 @@ function importSummaryHtml() {
     <p><strong>${esc(line(SIMPLE.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong></p>
     <p>${esc(line(SIMPLE.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
     <p>${esc(line(SIMPLE.readyLine || '{usable} examples are ready to use.', { usable: r.usable }))}</p>
+    ${r.small_data ? `<p><strong>${esc(SIMPLE.smallDataWarning || '')}</strong></p>` : ''}
   </div>
   ${button(SIMPLE.continueButton || 'Continue', 'simple-data-continue', 'big-action')}`;
 }
@@ -515,6 +516,9 @@ function renderAdvancedData() {
       <div class="metric"><div class="row"><span>Problems</span><span>${r.problems} (empty ${r.empty_skipped} · duplicates removed ${r.duplicates_removed} · conflicting ${r.conflicting})</span></div></div>
       <div class="metric"><div class="row"><span>Columns</span><span>${esc(r.columns.question)} → ${esc(r.columns.answer)}</span></div></div>
       <div class="metric"><div class="row"><span>Splits</span><span>train ${r.splits.train} · validation ${r.splits.validation} · held-out ${r.splits.held_out}</span></div></div>
+      <div class="meta">Split rule: ${esc(r.split_rule)}</div>
+      ${r.small_data ? '<div class="meta"><strong>Too few examples; results may be poor.</strong></div>' : ''}
+      <div class="meta">Duplicate questions with different answers: the first answer wins; later ones are skipped and counted above.${r.conflict_example ? ` Example — kept: “${esc(r.conflict_example.kept_answer)}”; skipped: “${esc(r.conflict_example.skipped_answer)}” (question: ${esc(r.conflict_example.question)}).` : ''}</div>
       <div class="metric"><div class="row"><span>Encoding</span><span>${esc(r.encoding)}</span></div></div>
       <div class="meta">Saved to ${esc(r.output_path)} · registered in ${esc(r.info_path)}. Your original file is untouched.</div>
     </section>` : '';

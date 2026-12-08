@@ -35,6 +35,7 @@ window.STRINGS = {
     foundExamples: 'We found {total} examples.',
     problemsLine: '{problems} had problems; we fixed {fixed}.',
     readyLine: '{usable} examples are ready to use.',
+    smallDataWarning: 'Too few examples; results may be poor. Adding more examples usually helps.',
     continueButton: 'Continue',
     goalTitle: 'What should your model do?',
     goals: ['Answer questions', 'Write in my style', 'Extract info into a table', 'Summarize long text'],

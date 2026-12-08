@@ -44,6 +44,31 @@ def test_backend_uses_the_manifest() -> None:
     assert rs.PACKAGES == manifest
 
 
+def test_manifest_training_entries_match_uv_lock_for_target() -> None:
+    lock = gen.load_lock()
+    snapshot = json.loads(gen.SNAPSHOT_FILE.read_text(encoding="utf-8"))
+    manifest = json.loads(gen.MANIFEST_FILE.read_text(encoding="utf-8"))["packages"]
+    lock_names = {package["name"] for package in lock["package"]}
+    assert set(gen.TRAINING_SEEDS) <= lock_names, "training seeds must exist in uv.lock"
+    assert set(gen.LIGHT_SEEDS) <= lock_names, "light seeds must exist in uv.lock"
+    for name, entry in snapshot["training"].items():
+        if entry.get("source") == "pypi-cp313-fallback" or name in gen.PYPI_FALLBACK_ALLOWLIST:
+            assert manifest[name].get("source") == "pypi-cp313-fallback", name
+            continue
+        picked = gen.pick_lock_wheel(lock, name)
+        assert picked.get("source") != "pypi-cp313-fallback", f"{name} unexpectedly needs a PyPI fallback"
+        assert entry["version"] == picked["version"], name
+        assert entry["url"] == picked["url"], name
+        assert entry["sha256"] == picked["sha256"], name
+
+
+def test_bitsandbytes_version_matches_pyproject() -> None:
+    project = tomllib.loads((APP / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    declared = [dep for dep in project["dependencies"] if dep.startswith("bitsandbytes==")]
+    assert declared == [f"bitsandbytes=={gen.BITSANDBYTES_VERSION}"]
+    assert rs.PACKAGES["bitsandbytes"]["version"] == gen.BITSANDBYTES_VERSION
+
+
 def test_manifest_entries_are_https_with_sha256_and_size() -> None:
     for name, package in rs.PACKAGES.items():
         assert package["url"].startswith("https://"), name

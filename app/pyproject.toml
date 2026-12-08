@@ -20,6 +20,11 @@ dependencies = [
     # hardware detection (DESIGN.md §3.1: RAM/CPU/disk measured via psutil)
     "psutil",
     # training engine, pinned by commit
+    # NOTE: transformers/peft are imported directly by the backend's runner
+    # templates, but intentionally arrive via this pinned LlamaFactory lock
+    # closure (see TRAINING_SEEDS in scripts/update_runtime_manifest.py, which
+    # asserts they exist in uv.lock) rather than as loose direct pins that
+    # could drift away from the engine's compatible versions.
     "llamafactory @ git+https://github.com/hiyouga/LlamaFactory@1dd33bae0f560f05549a9fd9a9492348ee2589a6",
     # verified CUDA stack (installed from the cu128 index below)
     "torch==2.11.0",

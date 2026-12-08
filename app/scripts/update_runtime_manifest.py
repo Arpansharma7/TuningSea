@@ -70,6 +70,53 @@ LIGHT_SEEDS = ["fastapi", "uvicorn", "psutil"]
 EXCLUDED_PREFIXES = ("nvidia-", "cuda-")
 EXCLUDED_NAMES = {"triton", *TORCH_FAMILY}
 
+# The one interpreter/platform the first-run runtime targets. Lock entries
+# split by resolution-markers (e.g. numpy 2.4.6 for <3.12 vs 2.5.5 for >=3.13)
+# must be filtered to this environment before a wheel is picked.
+TARGET_ENV = {
+    "implementation_name": "cpython",
+    "os_name": "nt",
+    "platform_machine": "AMD64",
+    "platform_python_implementation": "CPython",
+    "platform_system": "Windows",
+    "python_full_version": "3.13.15",
+    "python_version": "3.13",
+    "sys_platform": "win32",
+    "extra": "",
+}
+# Packages whose newest CPython 3.13 wheel legitimately comes from PyPI
+# because the locked version predates cp313 wheels. Provenance is preserved
+# in the snapshot/manifest (`source: pypi-cp313-fallback`) and the drift test
+# allowlists exactly these names instead of expecting lock equality.
+PYPI_FALLBACK_ALLOWLIST = {"markupsafe"}
+
+
+def _marker_matches(marker: str) -> bool:
+    try:
+        from packaging.markers import Marker
+    except ImportError:  # pragma: no cover - packaging is in the uv-run dev env
+        # Minimal fallback for the marker shapes uv writes into uv.lock.
+        text = marker.replace('"', "'")
+        if "sys_platform == 'win32'" in text or 'sys_platform == "win32"' in text:
+            return "sys_platform != 'win32'" not in text
+        if "sys_platform == 'linux'" in text:
+            return False
+        if "python_full_version < '3.12'" in text:
+            return False
+        if "python_full_version >= '3.13'" in text:
+            return True
+        if "python_full_version == '3.12.*'" in text:
+            return False
+        return True
+    return bool(Marker(marker).evaluate(TARGET_ENV))
+
+
+def _package_matches_target(package: dict[str, Any]) -> bool:
+    markers = package.get("resolution-markers")
+    if not markers:
+        return True
+    return any(_marker_matches(str(marker)) for marker in markers)
+
 # Minimum NVIDIA driver branch per CUDA build (major version, an estimate to
 # verify on real hardware). CPU has no driver requirement.
 MIN_DRIVER_MAJOR = {"cu128": 570, "cu126": 560}
@@ -143,6 +190,8 @@ def dependency_closure(lock: dict[str, Any], seeds: list[str]) -> list[str]:
             continue
         seen.add(name)
         for entry in by_name[name]:
+            if not _package_matches_target(entry):
+                continue
             for dep in entry.get("dependencies", []):
                 if dep["name"] not in seen:
                     stack.append(dep["name"])
@@ -193,7 +242,7 @@ def pick_lock_wheel(lock: dict[str, Any], name: str) -> dict[str, Any]:
     """Best CPython 3.13 win_amd64 (or pure) wheel for a locked package."""
     candidates: list[tuple[int, str, dict[str, Any]]] = []
     for package in lock["package"]:
-        if package["name"] != name:
+        if package["name"] != name or not _package_matches_target(package):
             continue
         for wheel in package.get("wheels", []):
             score = _wheel_score(wheel["url"])
@@ -292,6 +341,8 @@ def build_manifest(sources: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "sha256": wheel["sha256"],
             "size_bytes": int(wheel["size_bytes"]),
         }
+        if wheel.get("source"):
+            packages[name]["source"] = wheel["source"]
     return packages
 
 

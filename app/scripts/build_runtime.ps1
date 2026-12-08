@@ -2,9 +2,9 @@
 #
 # The installer ships this folder as an extraResource; heavy pieces (torch,
 # bitsandbytes) are downloaded on first use into app data (runtime_setup.py).
-# Light-dep versions below are DERIVED from uv.lock at build time (never
-# hand-pinned, so they cannot drift from the lock); transitive versions are
-# resolved by uv.
+# Light deps (direct AND transitive) are exported from uv.lock at build time
+# with the heavy stack pruned, so the shipped light stack cannot drift from
+# the lock. Run `uv sync --locked` first so .venv has the pinned LlamaFactory.
 #
 # Usage: cd app; powershell -ExecutionPolicy Bypass -File scripts\build_runtime.ps1
 $ErrorActionPreference = 'Stop'
@@ -12,10 +12,19 @@ $root = Split-Path -Parent $PSScriptRoot
 $runtime = Join-Path $root 'runtime'
 $pythonDir = Join-Path $runtime 'python'
 $pythonExe = Join-Path $pythonDir 'python.exe'
+$embedZipSha256 = 'D1F04D990AEE1253D8569E8E5104E30FA9F5FA830899F14843448872D936A2CF'
 
-if (-not (Test-Path $pythonExe)) {
-    $zip = Join-Path $env:TEMP 'python-3.13.15-embed-amd64.zip'
-    curl.exe -sL --max-time 600 -o $zip 'https://www.python.org/ftp/python/3.13.15/python-3.13.15-embed-amd64.zip'
+$zip = Join-Path $env:TEMP 'python-3.13.15-embed-amd64.zip'
+$needPython = -not (Test-Path $pythonExe)
+if ($needPython -or -not (Test-Path $zip)) {
+    curl.exe -fsL --max-time 600 -o $zip 'https://www.python.org/ftp/python/3.13.15/python-3.13.15-embed-amd64.zip'
+    if ($LASTEXITCODE -ne 0) { throw "failed to download the embeddable CPython zip (curl exit $LASTEXITCODE)" }
+}
+$actualZipSha256 = (Get-FileHash $zip -Algorithm SHA256).Hash
+if ($actualZipSha256 -ne $embedZipSha256) {
+    throw "embeddable CPython zip sha256 mismatch: expected $embedZipSha256, got $actualZipSha256"
+}
+if ($needPython) {
     New-Item -ItemType Directory -Force -Path $pythonDir | Out-Null
     Expand-Archive -Path $zip -DestinationPath $pythonDir -Force
 }
@@ -32,31 +41,31 @@ $lfSource = Join-Path $root '.venv\Lib\site-packages\llamafactory'
 if (Test-Path $lfSource) {
     Copy-Item -Recurse -Force $lfSource (Join-Path $runtime 'llamafactory')
 } else {
-    Write-Warning "llamafactory not found in .venv - run uv sync first"
+    throw "llamafactory not found in .venv at $lfSource - run 'uv sync --locked' first"
 }
 
-# Derive every light-dep version from uv.lock so this script cannot drift
-# from the locked stack. uv.lock lists each package as a [[package]] block
-# with consecutive name/version lines; a missing or duplicate entry fails
-# the build loudly instead of guessing a version.
-$lockFile = Join-Path $root 'uv.lock'
-$lockText = Get-Content -Raw -Path $lockFile
-$lightDeps = @('fastapi', 'uvicorn', 'psutil', 'openpyxl', 'et-xmlfile')
-$specs = foreach ($name in $lightDeps) {
-    $pattern = '(?m)^\[\[package\]\]\r?\nname = "' + [regex]::Escape($name) + '"\r?\nversion = "([^"]+)"'
-    $found = [regex]::Matches($lockText, $pattern)
-    if ($found.Count -ne 1) {
-        throw "expected exactly one uv.lock [[package]] entry for '$name', found $($found.Count) - update scripts/build_runtime.ps1"
-    }
-    "$name==$($found[0].Groups[1].Value)"
+# Export the light closure (direct + transitive) from uv.lock with the heavy
+# stack pruned, then install exactly those pins into runtime/site-packages.
+$constraints = Join-Path $env:TEMP 'tuningsea-light-constraints.txt'
+Push-Location $root
+try {
+    uv export --locked --no-dev --no-hashes --no-emit-project `
+        --prune llamafactory --prune torch --prune torchvision --prune torchaudio --prune bitsandbytes `
+        --output-file $constraints
+    if ($LASTEXITCODE -ne 0) { throw "uv export of the light deps failed (exit $LASTEXITCODE)" }
+    Write-Host "light deps exported from uv.lock (heavy stack pruned)"
+    uv pip install --python (Join-Path $root '.venv\Scripts\python.exe') `
+        --target (Join-Path $runtime 'site-packages') `
+        -r $constraints
+    if ($LASTEXITCODE -ne 0) { throw "installing the light deps failed (exit $LASTEXITCODE)" }
+} finally {
+    Pop-Location
 }
-Write-Host "light deps from uv.lock: $($specs -join ' ')"
-uv pip install --python (Join-Path $root '.venv\Scripts\python.exe') `
-    --target (Join-Path $runtime 'site-packages') `
-    $specs
 
 # Bytecode caches are not shipped.
 Get-ChildItem -Path $runtime -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |
     Remove-Item -Recurse -Force
 Write-Host "runtime ready: $pythonExe"
-$(& $pythonExe -I -X utf8 -c "import fastapi, uvicorn, psutil; print('fastapi', fastapi.__version__, 'uvicorn', uvicorn.__version__, 'psutil', psutil.__version__)")
+$smoke = & $pythonExe -I -X utf8 -c "import fastapi, openpyxl, psutil, uvicorn; print('fastapi', fastapi.__version__, 'uvicorn', uvicorn.__version__, 'psutil', psutil.__version__, 'openpyxl', openpyxl.__version__)"
+if ($LASTEXITCODE -ne 0) { throw 'bundled runtime smoke import failed' }
+$smoke

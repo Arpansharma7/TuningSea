@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 // runtime/ holds the embeddable CPython + the light locked deps (built by
 // scripts/build_runtime.ps1) and is shipped beside the asar as a REQUIRED
@@ -9,14 +10,41 @@ const path = require('node:path');
 // an installer whose backend cannot start on a clean machine. Run
 // scripts/build_runtime.ps1 before `npm run make`.
 const bundledPython = path.join(__dirname, 'runtime', 'python', 'python.exe');
+const runtimeRootDefault = path.join(__dirname, 'runtime');
+const EXPECTED_PYTHON_VERSION = '3.13.15';
 
-function assertBundledRuntime() {
-  if (!fs.existsSync(bundledPython)) {
+function assertBundledRuntime(runtimeRoot = runtimeRootDefault) {
+  const pythonExe = path.join(runtimeRoot, 'python', 'python.exe');
+  const sitePackages = path.join(runtimeRoot, 'site-packages');
+  const required = [
+    pythonExe,
+    path.join(runtimeRoot, 'python', 'python313._pth'),
+    path.join(runtimeRoot, 'llamafactory'),
+    path.join(sitePackages, 'fastapi'),
+    path.join(sitePackages, 'uvicorn'),
+    path.join(sitePackages, 'psutil'),
+    path.join(sitePackages, 'openpyxl'),
+  ];
+  const missing = required.filter((candidate) => !fs.existsSync(candidate));
+  if (missing.length) {
     throw new Error(
-      `Cannot package TuningSea Studio: bundled Python is missing at ${bundledPython}. ` +
+      `Cannot package TuningSea Studio: bundled runtime is incomplete; missing: ${missing.join(', ')}. ` +
         'Run scripts/build_runtime.ps1 first (from app/: ' +
         'powershell -ExecutionPolicy Bypass -File scripts\\build_runtime.ps1), then retry.'
     );
+  }
+  let version;
+  try {
+    version = execFileSync(
+      pythonExe,
+      ['-I', '-X', 'utf8', '-c', 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")'],
+      { encoding: 'utf8' },
+    ).trim();
+  } catch (err) {
+    throw new Error(`Cannot package TuningSea Studio: bundled Python at ${pythonExe} could not run (${err.message}). Rebuild it with scripts/build_runtime.ps1.`);
+  }
+  if (version !== EXPECTED_PYTHON_VERSION) {
+    throw new Error(`Cannot package TuningSea Studio: bundled Python is ${version}, expected ${EXPECTED_PYTHON_VERSION}. Rebuild it with scripts/build_runtime.ps1.`);
   }
 }
 
@@ -87,3 +115,6 @@ module.exports = {
     }
   ]
 };
+
+module.exports.assertBundledRuntime = assertBundledRuntime;
+module.exports.bundledPython = bundledPython;

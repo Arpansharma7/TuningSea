@@ -15,7 +15,8 @@ from typing import Any
 
 from ..storage.db import connect, resolve_data_dir
 
-KNOWN_KEYS = frozenset({"data_directory"})
+KNOWN_KEYS = frozenset({"data_directory", "mode"})
+MODES = frozenset({"simple", "advanced"})
 
 
 def _default_data_directory() -> str:
@@ -41,11 +42,16 @@ def validate_settings(payload: dict[str, Any]) -> dict[str, str]:
         if path.anchor and not Path(path.anchor).exists():
             raise ValueError(f"Drive or root does not exist: {path.anchor}")
         validated["data_directory"] = str(path)
+    if "mode" in payload:
+        raw_mode = payload["mode"]
+        if raw_mode not in MODES:
+            raise ValueError("mode must be 'simple' or 'advanced'")
+        validated["mode"] = str(raw_mode)
     return validated
 
 
 def get_settings() -> dict[str, Any]:
-    settings: dict[str, Any] = {"data_directory": _default_data_directory(), "updated_at": None}
+    settings: dict[str, Any] = {"data_directory": _default_data_directory(), "mode": "simple", "updated_at": None}
     conn = connect()
     try:
         rows = conn.execute("SELECT key, value, updated_at FROM settings ORDER BY key").fetchall()

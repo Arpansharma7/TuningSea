@@ -8,8 +8,10 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 
+from .datasets.import_data import DatasetImportError, import_example_data, import_file, template_csv
 from .observability.logging import get_logger
 from .security.auth import (
     UNAUTHENTICATED_PATHS,
@@ -154,6 +156,35 @@ def create_app(
         # Packaging-spike proof: a tiny LlamaFactory run_exp via the backend.
         # Sync handler: runs in the threadpool, subprocess does the training.
         return run_spike_training()
+
+    @app.post("/v1/system/datasets/import", response_model=None)
+    async def import_dataset(request: Request) -> dict[str, Any] | JSONResponse:
+        # Parse async, run the file work in the threadpool so health checks
+        # stay responsive during a large import.
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict):
+            return _error(400, "bad_json", "Request body must be a JSON object.")
+        path = payload.get("path")
+        if not isinstance(path, str) or not path.strip():
+            return _error(422, "invalid_path", "Choose a file first, then try again.")
+        try:
+            return await run_in_threadpool(import_file, path)
+        except DatasetImportError as exc:
+            return _error(422, exc.code, exc.message)
+
+    @app.post("/v1/system/datasets/example", response_model=None)
+    def import_example() -> dict[str, Any] | JSONResponse:
+        try:
+            return import_example_data()
+        except DatasetImportError as exc:
+            return _error(422, exc.code, exc.message)
+
+    @app.get("/v1/system/datasets/template")
+    def dataset_template() -> PlainTextResponse:
+        return PlainTextResponse(template_csv(), media_type="text/csv")
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

@@ -83,6 +83,23 @@ def test_settings_roundtrip_persists(tmp_path, monkeypatch):
     assert settings_mod.get_settings()["data_directory"] == str(new_dir)
 
 
+def test_mode_defaults_to_simple_and_persists(tmp_path, monkeypatch):
+    monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
+    db.initialize(app_version="0.1.0")
+
+    assert settings_mod.get_settings()["mode"] == "simple"
+
+    updated = settings_mod.update_settings({"mode": "advanced"})
+    assert updated["mode"] == "advanced"
+    assert settings_mod.get_settings()["mode"] == "advanced"
+
+    with pytest.raises(ValueError, match="mode"):
+        settings_mod.update_settings({"mode": "everything"})
+    with pytest.raises(ValueError, match="mode"):
+        settings_mod.update_settings({"mode": 3})
+    assert settings_mod.get_settings()["mode"] == "advanced"
+
+
 def test_settings_reject_invalid_payloads(tmp_path, monkeypatch):
     monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
     db.initialize(app_version="0.1.0")

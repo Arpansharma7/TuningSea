@@ -1,0 +1,201 @@
+'use strict';
+/* models.js — model catalog, recommendation, downloads (slice 3) on the
+ * original Models screen markup. Only backend-approved models are listed;
+ * downloads show real progress, consent asks size + internet first.
+ */
+window.TS = window.TS || {};
+
+(function () {
+  const h = window.TS.h;
+  const api = window.TS.api;
+
+  const state = {
+    catalog: null,          // last catalog payload (array)
+    recommendation: null,   // models/recommend payload
+    download: null,         // download status payload
+    consent: false,         // guided step: consent panel showing
+    quantization: '4bit',
+    selectedGoal: 0,
+    timer: null,
+  };
+
+  async function ensureCatalog() {
+    if (state.catalog) return state.catalog;
+    try {
+      const res = await api.models();
+      if (api.ok(res) && res.data) state.catalog = res.data.models || [];
+    } catch { /* rows stay empty with the note on screen */ }
+    return state.catalog || [];
+  }
+
+  async function ensureDownloadStatus() {
+    try {
+      const res = await api.modelDownloadStatus();
+      if (api.ok(res)) state.download = res.data;
+    } catch { /* installed unknown */ }
+    return state.download;
+  }
+
+  async function ensureRecommendation() {
+    if (state.recommendation) return state.recommendation;
+    const hw = window.TS.machine ? await window.TS.machine.ensureHardware() : null;
+    if (!hw) return null;
+    try {
+      const vramGb = hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
+      const res = await api.recommendModels(hw.machine_sense.tier, vramGb);
+      if (api.ok(res)) state.recommendation = res.data;
+    } catch { /* recommendation stays empty; screens explain */ }
+    return state.recommendation;
+  }
+
+  function installedRepo() {
+    const installed = (state.download && state.download.installed) || {};
+    return Object.keys(installed).find((k) => installed[k].downloaded) || null;
+  }
+
+  function panelHtml() {
+    const S = h.simple();
+    const s = state.download || {};
+    if (state.consent && s.state !== 'downloading') {
+      const size = state.recommendation && state.recommendation.model ? `${(state.recommendation.model.size_bytes / h.GB).toFixed(1)} GB` : '';
+      return `<div class="found-box" role="status"><p>${h.esc(String(S.modelConsent || '').replace('{size}', size))}</p>
+        <div class="row"><span></span><span>${h.button(S.downloadModel || 'Download', 'goal-download', 'small')} ${h.button(S.modelCancel || 'Cancel download', 'goal-cancel-consent', 'ghost small')}</span></div></div>`;
+    }
+    if (s.state === 'downloading') {
+      return `<div class="found-box" role="status"><p>${h.esc(String(S.downloadingModel || 'Downloading…').replace('{percent}', String(s.percent || 0)))}</p>
+        ${h.meter(s.percent || 0, true, `Download progress: ${s.percent || 0}%`)}
+        <div class="row"><span class="meta">${h.esc(s.message || '')}</span>${h.button(S.modelCancel || 'Cancel download', 'model-cancel', 'ghost small')}</div></div>`;
+    }
+    if (s.state === 'ready') return `<div class="found-box" role="status"><p><strong>${h.esc(S.modelReady || '')}</strong></p></div>`;
+    if (s.state) return `<div class="found-box" role="alert"><p><strong>${h.esc(S.errorsTitle || 'Something went wrong')}</strong></p><p>${h.esc(s.message || '')}</p>${h.button(S.errorRetry || 'Try again', 'goal-continue')}</div>`;
+    return '';
+  }
+
+  function updatePanels() {
+    h.$$('#model-panel, #goal-model-panel').forEach((el) => { el.innerHTML = panelHtml(); });
+  }
+
+  function pollDownload() {
+    clearTimeout(state.timer);
+    const tick = async () => {
+      try {
+        const res = await api.modelDownloadStatus();
+        state.download = res.data;
+        updatePanels();
+        if (state.download && ['downloading'].includes(state.download.state)) {
+          state.timer = setTimeout(tick, 1000);
+          return;
+        }
+        if (state.download && state.download.state === 'ready') {
+          state.consent = false;
+          if (window.TS.shell) window.TS.shell.render();
+        }
+      } catch { /* backend restarting */ }
+    };
+    state.timer = setTimeout(tick, 1000);
+  }
+
+  async function startDownload(repoId) {
+    if (!api.available()) return;
+    try {
+      const res = await api.downloadModel(repoId, state.quantization);
+      state.download = res.data;
+      state.consent = false;
+      updatePanels();
+      pollDownload();
+    } catch (err) {
+      h.toast(`Couldn't start the download: ${err && err.message ? err.message : 'unknown error'}`);
+    }
+  }
+
+  async function cancelDownload() {
+    try {
+      const res = await api.cancelModelDownload();
+      state.download = res.data;
+      updatePanels();
+    } catch { /* ignore */ }
+  }
+
+  // Original Models screen row markup, fed by the real catalog + fit estimates.
+  async function renderScreen() {
+    const view = h.$('#view');
+    if (!view) return;
+    if (!api.available()) {
+      view.innerHTML = h.messageScreen('Desktop bridge unavailable', '<p class="muted">This build must run inside the TuningSea desktop app.</p>');
+      h.finishRender(view);
+      return;
+    }
+    const generation = h.bumpGeneration();
+    const catalog = await ensureCatalog();
+    if (h.isStale(generation)) return;
+    await ensureDownloadStatus();
+    if (h.isStale(generation)) return;
+    const rec = await ensureRecommendation();
+    if (h.isStale(generation)) return;
+    const hw = window.TS.machine.state.hardware;
+    const fits = rec ? rec.fits : {};
+    const rows = catalog.map((m) => `<div class="model-row">
+        <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${m.params_b}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${m.est_4bit_gb} GB at 4-bit</div></div>
+        <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">template ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
+        <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
+        ${h.button('Download', `model-download:${m.id}`, 'small')}
+      </div>`).join('');
+    const recModel = rec && rec.model ? catalog.find((m) => m.id === rec.model.id) : null;
+    const gpuGb = hw && hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
+    const recPct = recModel && gpuGb ? Math.min(100, Math.round((recModel.est_4bit_gb / gpuGb) * 100)) : null;
+    const recommended = recModel ? `<section class="card">
+        <div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2>
+        <p>Best estimated fit for this computer from the approved catalog${rec.estimated ? ' (estimate — unverified until a real run confirms it)' : ''}.</p>
+        <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${recModel.est_4bit_gb} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
+        <p class="muted">TuningSea will use a memory-saving training method ${h.info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
+        ${h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
+      </section>` : '';
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Choose a base model', 'Models', 'Only approved models are listed. Fit is estimated from measured hardware and stays estimated until a real run confirms it.')}
+      <div class="grid">
+        <section class="card span-8">
+          <div class="card-head"><div><div class="label">Compatible with your computer</div><h2>${catalog.length} approved models</h2></div><span class="pill">Stored locally</span></div>
+          <div class="field" style="max-width:320px;margin-bottom:12px"><label for="model-quant">Quantization (applies when training starts)</label>
+            <select id="model-quant">
+              <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (memory-saving, recommended)</option>
+              <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (needs about twice the graphics memory)</option>
+              <option value="none" ${state.quantization === 'none' ? 'selected' : ''}>None (full precision, needs the most memory)</option>
+            </select></div>
+          <div class="meta">Warning: the download always fetches the original weights; quantization is applied when training loads the model. 8-bit and full precision need much more graphics memory than the estimates above.</div>
+          <div id="model-panel">${panelHtml()}</div>
+          ${rows || '<p class="muted">No models available. Check the local backend.</p>'}
+          <div class="meta">Downloads are resumable and verified against the catalog. Gated models need a Hugging Face token (Settings → Hugging Face token); the token is stored in the OS secure store and never logged.</div>
+        </section>
+        ${recommended}
+      </div>
+    </div>`;
+    h.finishRender(view);
+  }
+
+  // Guided "Pick goal" step body.
+  async function guidedGoalHtml() {
+    const S = h.simple();
+    const rec = await ensureRecommendation();
+    const goals = S.goals || [];
+    const modelLine = rec && rec.model
+      ? `<p>${h.esc(String(S.goalModelLine || '').replace('{params}', String(rec.model.params_b)))}</p>
+         ${rec.estimated ? `<p class="meta">${h.esc(S.goalEstimated || '')}</p>` : ''}`
+      : `<p>${h.esc(S.evenSmallestNeedsCard || '')}</p>`;
+    return `<section class="card span-12">
+      <div class="label">${h.esc((S.steps || [])[2] || 'Pick goal')}</div>
+      <h1>${h.esc(S.goalTitle || '')}</h1>
+      ${goals.map((g, i) => `<button class="goal-option ${i === state.selectedGoal ? 'sel' : ''}" data-action="simple-goal" data-goal="${i}" aria-pressed="${i === state.selectedGoal}" type="button">${h.esc(g)}</button>`).join('')}
+      <p class="muted">${h.esc(S.goalNote || '')}</p>
+      ${modelLine}
+      <div id="goal-model-panel">${panelHtml()}</div>
+      ${rec && rec.model ? h.button(S.continueButton || 'Continue', 'goal-continue', 'big-action') : `<button class="button big-action" type="button" disabled>${h.esc(S.continueButton || 'Continue')}</button>`}
+      ${state.download && state.download.state === 'ready' ? `<p class="meta">${h.esc(S.goalLater || '')}</p>` : ''}
+    </section>`;
+  }
+
+  window.TS.models = {
+    state, ensureCatalog, ensureDownloadStatus, ensureRecommendation,
+    installedRepo, panelHtml, updatePanels, pollDownload,
+    startDownload, cancelDownload, renderScreen, guidedGoalHtml,
+  };
+})();

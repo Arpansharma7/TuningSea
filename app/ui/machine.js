@@ -1,0 +1,157 @@
+'use strict';
+/* machine.js — measured hardware (GET /v1/system/hardware) and the
+ * Machine Sense card, plus the readiness check (preflight). This is the
+ * real-data replacement for the original mock machineSense() card: same
+ * `.card`/`.verdict`/`.metric`/`.meter` markup, backend payload in.
+ */
+window.TS = window.TS || {};
+
+(function () {
+  const h = window.TS.h;
+  const api = window.TS.api;
+
+  const state = {
+    hardware: null,   // last hardware payload (machine_sense inside)
+    preflight: null,  // last preflight payload
+    health: null,     // last health payload
+  };
+
+  function invalidateHardware() {
+    state.hardware = null;
+    state.preflight = null;
+  }
+  function invalidateAll() {
+    state.hardware = null;
+    state.preflight = null;
+    state.health = null;
+  }
+
+  async function ensureHealth() {
+    if (state.health) return state.health;
+    const res = await api.health();
+    if (api.ok(res) && res.data.status === 'ok') state.health = res.data;
+    return state.health;
+  }
+
+  async function ensureHardware() {
+    if (state.hardware) return state.hardware;
+    const res = await api.hardware();
+    if (api.ok(res) && res.data && res.data.machine_sense) state.hardware = res.data;
+    return state.hardware;
+  }
+
+  // Plain-language verdict sentence shared by Guided step 0 and Projects.
+  function verdictSentence(ms, gpu) {
+    const S = h.simple();
+    const fitRows = ms.fit || [];
+    const fitting = fitRows.filter((f) => f.fits);
+    const largest = fitting[fitting.length - 1];
+    const cleanName = (label) => String(label || '').replace(/\s*\(.*\)\s*$/, '').trim();
+    let color = 'green';
+    let sentence = S.sentenceFit || 'Your computer can train small models.';
+    if (ms.tier === 'low') { color = 'yellow'; sentence = S.sentenceSlow || ''; }
+    if (ms.tier === 'unsupported') { color = 'red'; sentence = S.sentenceCannot || ''; }
+    const offer = ms.tier === 'unsupported'
+      ? (largest ? String(S.biggestThatFits || '').replace('{name}', cleanName(largest.label)) : (S.evenSmallestNeedsCard || ''))
+      : '';
+    const specs = `${S.graphicsMemory || 'Graphics memory'} ${gpu && gpu.present ? `${h.gb(gpu.vram_total_bytes)} GB` : 'n/a'} · ${S.memory || 'Memory'} ${h.gb((state.hardware && state.hardware.ram) ? state.hardware.ram.total_bytes : null)} GB · ${S.freeStorage || 'Free storage'} ${h.gb(((state.hardware && state.hardware.disk) || {}).data_directory ? state.hardware.disk.data_directory.free_bytes : null)} GB`;
+    return { color, sentence, offer, specs };
+  }
+
+  function machineSense(hw, preflight) {
+    const ms = hw.machine_sense;
+    const gpu = hw.gpu;
+    const ram = hw.ram;
+    const disk = hw.disk.data_directory;
+    const vramTotal = gpu.vram_total_bytes;
+    const vramFree = gpu.vram_free_bytes;
+    const vramUsed = vramTotal != null && vramFree != null ? vramTotal - vramFree : null;
+    const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
+    const vramPct = vramUsed != null && vramTotal ? pct(vramUsed, vramTotal) : 0;
+    const ramPct = pct(ram.used_bytes, ram.total_bytes);
+    const storagePct = pct(disk.used_bytes, disk.total_bytes);
+    const tierLabels = { high: 'High tier', medium: 'Medium tier', low: 'Low tier', unsupported: 'Unsupported' };
+    const gpuName = gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected';
+    const checkedAt = new Date(hw.checked_at);
+    const tierReasons = (ms.reasons || []).map((r) => `<div class="meta">${h.esc(r)}</div>`).join('');
+    const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support (not installed)' : f.fits ? 'Fits' : 'Too big');
+    const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
+    const warnings = (ms.warnings || []).map((w) => `<div class="meta">${h.esc(w)}</div>`).join('');
+    const qloraRow = `<div class="metric">
+        <div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div>
+        ${ms.qlora.available ? '' : `<div id="runtime-panel">${window.TS.runtime ? window.TS.runtime.panelHtml() : ''}</div>`}
+      </div>`;
+    const preflightHtml = !preflight ? '' : `
+      <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
+      ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
+      ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked (${h.esc(b.code)}):</strong> ${h.esc(b.message)}</div>`).join('')}
+      ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning (${h.esc(w.code)}):</strong> ${h.esc(w.message)}</div>`).join('')}`;
+    return `<section class="card">
+      <div class="label">Your computer <span class="pill">${h.esc(tierLabels[ms.tier] || ms.tier)}</span>${ms.unverified ? '<span class="pill">Estimates unverified</span>' : ''}</div>
+      <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.verdict_copy)}</div></div></div>
+      <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
+      <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
+      <div class="metric"><div class="row"><span>Memory (RAM) ${h.info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${h.gb(ram.used_bytes)} / ${h.gb(ram.total_bytes)} GB</span></div>${h.meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
+      <div class="metric"><div class="row"><span>Free storage</span><span>${h.gb(disk.free_bytes)} GB</span></div>${h.meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
+      <div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
+      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>
+      ${qloraRow}
+      ${tierReasons}
+      ${warnings}
+      <div class="meta">${h.esc(ms.limits)}</div>
+      ${preflightHtml}
+      ${h.button('Check readiness now', 'preflight-check')}
+      <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
+    </section>`;
+  }
+
+  // Honest placeholder while the real measurement is in flight (no mock numbers).
+  function checkingCard() {
+    return `<section class="card"><div class="label">Your computer</div>
+      <p class="muted">Checking this computer…</p></section>`;
+  }
+
+  async function runPreflight() {
+    if (!api.available()) return;
+    const btn = h.$('[data-action="preflight-check"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+    const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = 'Check readiness now'; } };
+    try {
+      const pfRes = await api.preflight();
+      if (pfRes.status !== 200 || !pfRes.data) {
+        h.toast(`Readiness check failed (status ${pfRes.status}).`);
+        restoreBtn();
+        return;
+      }
+      state.preflight = pfRes.data;
+      state.hardware = null;
+      await ensureHardware();
+      if (window.TS.shell) window.TS.shell.render();
+      h.toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
+    } catch (err) {
+      h.toast(`Readiness check failed: ${err && err.message ? err.message : 'unknown error'}`);
+      restoreBtn();
+    }
+  }
+
+  async function retryBackend() {
+    if (!api.available()) return;
+    const btn = h.$('[data-action="backend-retry"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Restarting…'; }
+    try {
+      await api.restartBackend();
+      invalidateAll();
+      if (window.TS.settings) window.TS.settings.invalidate();
+      if (window.TS.shell) window.TS.shell.render();
+    } catch (err) {
+      h.toast(`Couldn't restart the local backend: ${err && err.message ? err.message : 'unknown error'}`);
+      if (btn) { btn.disabled = false; btn.textContent = 'Restart local backend'; }
+    }
+  }
+
+  window.TS.machine = {
+    state, invalidateHardware, invalidateAll,
+    ensureHealth, ensureHardware, verdictSentence,
+    machineSense, checkingCard, runPreflight, retryBackend,
+  };
+})();

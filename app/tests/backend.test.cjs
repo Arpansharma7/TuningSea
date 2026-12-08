@@ -57,48 +57,60 @@ async function stopBackend({ proc, dataDir }) {
 
 function auth(token) { return { authorization: `Bearer ${token}` }; }
 
-test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build step', () => {
+test('UI source of truth: restored original frontend, vendored fonts, split modules, sample badges', () => {
   const ui = path.join(desktopRoot, 'ui');
-  assert.ok(fs.existsSync(path.join(ui, 'index.html')));
-  assert.ok(fs.existsSync(path.join(ui, 'app.js')));
-  assert.ok(fs.existsSync(path.join(ui, 'styles.css')));
+  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js'];
+  for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
+  assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
+  for (const f of ['archivo-800-latin.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
+    assert.ok(fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `vendored font ${f} exists`);
+  }
 
   const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8');
   assert.ok(html.includes('Content-Security-Policy'), 'strict CSP meta present');
+  assert.ok(html.includes("font-src 'self'"), 'CSP allows vendored fonts from self');
   assert.ok(!html.includes('fonts.googleapis'), 'no external fonts (CSP would block them)');
   assert.ok(!html.includes('desktop-renderer'), 'no legacy bridge script');
-  // only the built screens are visible (status + settings); the six unbuilt
-  // screens stay hidden in the nav until their slice lands
-  assert.ok(/data-route="status"/.test(html), 'status route present');
-  assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 6, 'six unbuilt nav items hidden');
+  // restored sidebar: all original screens visible, plus Guided; none hidden
+  for (const route of ['guided', 'projects', 'data', 'models', 'runs', 'evaluation', 'library', 'settings']) {
+    assert.ok(new RegExp(`data-route="${route}"`).test(html), `nav route ${route} present`);
+  }
+  assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 0, 'no nav item hidden in restored sidebar');
+  assert.ok(html.includes('strings.js') && html.indexOf('strings.js') < html.indexOf('src="app.js"'), 'strings.js loads before app.js');
+  for (const f of ['sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js']) {
+    assert.ok(html.includes(`src="${f}"`), `${f} loaded by index.html`);
+  }
 
-  const app = fs.readFileSync(path.join(ui, 'app.js'), 'utf8');
+  // combined JS source across the split modules (sample-data excluded from
+  // mock-data guards: it is the one sanctioned sample file, see below)
+  const jsFiles = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js'];
+  const app = jsFiles.map((f) => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n');
+  const apiSrc = fs.readFileSync(path.join(ui, 'api.js'), 'utf8');
+  const screensSrc = fs.readFileSync(path.join(ui, 'screens.js'), 'utf8');
   assert.ok(!/Math\.random\(\)/.test(app), 'no fake random training');
   assert.ok(!/localStorage\.setItem\('tuningsea-state'/.test(app), 'no localStorage state persistence');
   assert.ok(!/defaults\s*=/.test(app), 'no mock defaults');
-  assert.ok(app.includes('window.tuningSea'), 'slice-0 bridge used for real health');
+  assert.ok(apiSrc.includes('window.tuningSea'), 'bridge used through api.js');
 
   // slice 1: hardware comes from the backend payload, never hard-coded numbers
   assert.ok(!/\b(RTX|GeForce|Quadro)\s*\d{3,4}\b/.test(app), 'no hard-coded GPU names');
   assert.ok(!/vram\.used|hw\.storage\.capacityPct/.test(app), 'old mock hardware shape removed');
   assert.ok(app.includes('machine_sense'), 'Machine Sense renders the backend payload');
-  assert.ok(app.includes('desktop.hardware()'), 'hardware fetched through the bridge');
-  assert.ok(app.includes('desktop.preflight()'), 'readiness check fetched through the bridge');
+  assert.ok(apiSrc.includes('desktop.hardware()'), 'hardware fetched through the bridge');
+  assert.ok(apiSrc.includes('desktop.preflight()'), 'readiness check fetched through the bridge');
   const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
   assert.ok(preload.includes('/v1/system/hardware'), 'preload exposes hardware');
   assert.ok(preload.includes('/v1/system/preflight'), 'preload exposes preflight');
-  // slice 1 settings: real data_directory form through the bridge; the old
-  // fake toggles (localOnly/telemetry/...) are gone
   assert.ok(preload.includes('/v1/system/settings'), 'preload exposes settings');
-  // Simple mode (DESIGN 1.2): wording in one file, no jargon in Simple strings
+  // Guided (Simple) wording in one file, no jargon in Simple strings
   const stringsSrc = fs.readFileSync(path.join(ui, 'strings.js'), 'utf8');
   const simpleSection = stringsSrc.split('// SIMPLE:BEGIN')[1].split('// SIMPLE:END')[0];
   for (const word of ['VRAM', 'LoRA', 'QLoRA', 'epoch', 'loss', 'dataset', 'checkpoint', 'quantization', 'bitsandbytes', 'inference']) {
     assert.ok(!new RegExp(word, 'i').test(simpleSection), `Simple strings must not contain "${word}"`);
   }
-  assert.ok(html.includes('strings.js') && html.indexOf('strings.js') < html.indexOf('src="app.js"'), 'strings.js loads before app.js');
-  assert.ok(html.includes('id="mode-toggle"'), 'mode toggle present in the titlebar');
-  assert.ok(app.includes('renderSimpleStatus') && app.includes('renderSimpleData') && app.includes('initMode'), 'Simple screens wired');
+  assert.ok(app.includes('Start guided setup'), 'Projects Next-step card is the guided entry');
+  assert.ok(app.includes('renderGuided'), 'guided screens wired');
+  assert.ok(app.includes('initMode'), 'mode init wired in shell');
   assert.ok(preload.includes('setMode') && preload.includes('pathForFile'), 'preload exposes mode + file path');
   assert.ok(preload.includes('/v1/system/models/download'), 'preload exposes model download');
   assert.ok(preload.includes('saveToken'), 'preload exposes token saving');
@@ -106,8 +118,8 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('safeStorage.encryptString'),
     'token encrypted with OS secure store in main'
   );
-  assert.ok(app.includes('renderAdvancedModels') && app.includes('goal-download'), 'goal consent + advanced models wired');
-  assert.ok(app.includes('renderAdvancedRuns'), 'advanced runs wired');
+  assert.ok(app.includes('goal-download'), 'goal consent + model download wired');
+  assert.ok(app.includes('renderScreen'), 'feature screens wired');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),
     'sleep prevention via powerSaveBlocker in main'
@@ -116,21 +128,22 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   assert.ok(preload.includes('/v1/system/datasets/import'), 'preload exposes dataset import');
   assert.ok(preload.includes('/v1/system/runtime'), 'preload exposes the runtime installer');
   assert.ok(app.includes('runtime-install'), '4-bit install button is wired in the UI');
-  assert.ok(app.includes('desktop.getSettings()'), 'settings loaded through the bridge');
-  assert.ok(app.includes('desktop.updateSettings('), 'settings saved through the bridge');
+  assert.ok(apiSrc.includes('desktop.getSettings()'), 'settings loaded through the bridge');
+  assert.ok(apiSrc.includes('desktop.updateSettings('), 'settings saved through the bridge');
   assert.ok(app.includes('function renderSettings'), 'settings screen renders backend data');
   assert.ok(!app.includes('toggle-setting'), 'no fake settings toggles remain');
   // main enforces a route allowlist; preload has no generic request() escape hatch
   const mainSrc = fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8');
   assert.ok(mainSrc.includes('IPC_ROUTES'), 'main has an IPC route allowlist');
   assert.ok(mainSrc.includes('api route not allowed'), 'non-allowlisted routes are rejected');
+  assert.ok(mainSrc.includes("font-src 'self'"), 'session CSP allows vendored fonts');
   assert.ok(!/request:\s*\(method/.test(preload), 'no generic request() in preload');
   assert.ok(mainSrc.includes('MAX_BACKEND_RESTARTS'), 'main auto-restarts a crashed backend (bounded)');
   assert.ok(mainSrc.includes('onBackendGone'), 'spawn failures share the backend-exit cleanup path');
   assert.ok(mainSrc.includes('willRestart'), 'renderer is told whether an auto-restart follows');
 
-  // hidden views stay layout-only: no fabricated metrics, no baked conclusions,
-  // and the only timer is the real clock (guards against fake data coming back)
+  // views stay honest: no fabricated metrics, and the only timer is the real
+  // clock (guards against fake data coming back)
   assert.equal((app.match(/setInterval\(/g) || []).length, 1, 'only the real clock interval');
   assert.ok(
     !/(loss|progress|accuracy|vram\w*|size|pct|steps?|epoch)\s*:\s*['"]?\d/i.test(app),
@@ -138,9 +151,20 @@ test('UI source of truth: CSP, no mock data, unbuilt screens hidden, no build st
   );
   assert.ok(!app.includes('Good:</strong>'), 'no baked evaluation conclusions');
 
+  // unbuilt features: visible, Sample-badged, disabled Coming soon; the only
+  // sample content lives in sample-data.js
+  const sampleSrc = fs.readFileSync(path.join(ui, 'sample-data.js'), 'utf8');
+  assert.ok(sampleSrc.includes('projects') && sampleSrc.includes('evaluation') && sampleSrc.includes('library'), 'sample content isolated in sample-data.js');
+  assert.ok(!sampleSrc.includes('Math.random'), 'no random numbers in sample data');
+  assert.ok((screensSrc.match(/sampleBadge\(\)/g) || []).length >= 3, 'sample screens carry Sample badges');
+  assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
+  assert.ok(screensSrc.includes('comingSoonButton'), 'unbuilt actions render disabled Coming soon buttons');
+
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
-  assert.ok(!css.includes('compute-visual'), 'unused compute-visual rule removed');
-  assert.ok(!css.includes('compute-die'), 'unused image reference removed');
+  assert.ok(css.includes('compute-visual'), 'original compute-visual rule restored');
+  assert.ok(css.includes('compute-die'), 'original image reference restored');
+  assert.ok(css.includes('@font-face') && css.includes('assets/fonts/space-mono-400-latin.woff2'), 'vendored fonts loaded via @font-face');
+  assert.ok(css.includes('ADDITIONS for the restored frontend'), 'new CSS kept in a marked additions section');
 
   // no generation step: ui/ IS the source; mock frontend and sync script are gone
   assert.ok(!fs.existsSync(path.join(desktopRoot, 'scripts', 'sync-ui.cjs')), 'sync-ui removed');
@@ -223,8 +247,8 @@ test('per-launch token is random 256-bit in main, not in renderer/preload source
   assert.ok(main.includes("authorization: `Bearer ${launchToken}`"), 'main adds auth');
   const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
   assert.ok(!/launchToken/.test(preload), 'preload has no token');
-  const app = fs.readFileSync(path.join(desktopRoot, 'ui', 'app.js'), 'utf8');
-  assert.ok(!/Bearer/.test(app) && !/launchToken/.test(app), 'renderer has no token');
+  const rendererSrc = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'settings.js', 'guided.js', 'screens.js'].map((f) => fs.readFileSync(path.join(desktopRoot, 'ui', f), 'utf8')).join('\n');
+  assert.ok(!/Bearer/.test(rendererSrc) && !/launchToken/.test(rendererSrc), 'renderer has no token');
   assert.ok(main.includes("sandbox: true") && main.includes("contextIsolation: true") && main.includes("nodeIntegration: false"));
 });
 

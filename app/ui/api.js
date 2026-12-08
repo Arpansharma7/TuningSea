@@ -1,0 +1,63 @@
+'use strict';
+/* api.js — the only module that talks to the desktop bridge.
+ *
+ * Every backend call goes through window.tuningSea (preload.cjs exposes
+ * named helpers only; main.cjs proxies them to the local backend with the
+ * per-launch token, which the renderer never sees). Feature modules call
+ * TS.api.* and receive the same { status, data } envelopes the bridge
+ * returns, so no wiring was lost in the app.js split.
+ */
+window.TS = window.TS || {};
+
+(function () {
+  function bridge() {
+    return window.tuningSea || null;
+  }
+  function unavailable() {
+    return Promise.reject(new Error('Desktop bridge unavailable'));
+  }
+  function ok(res) {
+    return Boolean(res && res.status === 200 && res.data);
+  }
+
+  const api = {
+    bridge,
+    ok,
+    available() { return Boolean(bridge()); },
+    health() { const desktop = bridge(); return desktop ? desktop.health() : unavailable(); },
+    hardware() { const desktop = bridge(); return desktop ? desktop.hardware() : unavailable(); },
+    preflight() { const desktop = bridge(); return desktop ? desktop.preflight() : unavailable(); },
+    getSettings() { const desktop = bridge(); return desktop ? desktop.getSettings() : unavailable(); },
+    updateSettings(dataDirectory) { const desktop = bridge(); return desktop ? desktop.updateSettings(dataDirectory) : unavailable(); },
+    setMode(mode) { const desktop = bridge(); return desktop && typeof desktop.setMode === 'function' ? desktop.setMode(mode) : Promise.resolve(null); },
+    runtime() { const desktop = bridge(); return desktop ? desktop.runtime() : unavailable(); },
+    installRuntime(packages) { const desktop = bridge(); return desktop ? desktop.installRuntime(packages) : unavailable(); },
+    cancelRuntime() { const desktop = bridge(); return desktop ? desktop.cancelRuntime() : unavailable(); },
+    importDataset(path) { const desktop = bridge(); return desktop ? desktop.importDataset(path) : unavailable(); },
+    exampleDataset() { const desktop = bridge(); return desktop ? desktop.exampleDataset() : unavailable(); },
+    datasetTemplate() { const desktop = bridge(); return desktop ? desktop.datasetTemplate() : unavailable(); },
+    pathForFile(file) { const desktop = bridge(); return desktop && typeof desktop.pathForFile === 'function' ? desktop.pathForFile(file) : ''; },
+    models() { const desktop = bridge(); return desktop ? desktop.models() : unavailable(); },
+    recommendModels(tier, vramGb) { const desktop = bridge(); return desktop ? desktop.recommendModels(tier, vramGb) : unavailable(); },
+    downloadModel(repoId, quantization) { const desktop = bridge(); return desktop ? desktop.downloadModel(repoId, quantization) : unavailable(); },
+    modelDownloadStatus() { const desktop = bridge(); return desktop ? desktop.modelDownloadStatus() : unavailable(); },
+    cancelModelDownload() { const desktop = bridge(); return desktop ? desktop.cancelModelDownload() : unavailable(); },
+    saveToken(token) { const desktop = bridge(); return desktop ? desktop.saveToken(token) : unavailable(); },
+    hasToken() { const desktop = bridge(); return desktop && typeof desktop.hasToken === 'function' ? desktop.hasToken() : Promise.resolve(false); },
+    setPowerSave(active) { const desktop = bridge(); return desktop ? desktop.setPowerSave(active) : Promise.resolve(null); },
+    battery() { const desktop = bridge(); return desktop ? desktop.battery() : unavailable(); },
+    startTraining(payload) { const desktop = bridge(); return desktop ? desktop.startTraining(payload) : unavailable(); },
+    trainingJobs() { const desktop = bridge(); return desktop ? desktop.trainingJobs() : unavailable(); },
+    trainingJob(id) { const desktop = bridge(); return desktop ? desktop.trainingJob(id) : unavailable(); },
+    stopTraining(jobId, pause) { const desktop = bridge(); return desktop ? desktop.stopTraining(jobId, pause) : unavailable(); },
+    resumeTraining(jobId) { const desktop = bridge(); return desktop ? desktop.resumeTraining(jobId) : unavailable(); },
+    restartBackend() { const desktop = bridge(); return desktop ? desktop.restartBackend() : unavailable(); },
+    onEvent(callback) {
+      const desktop = bridge();
+      if (desktop && typeof desktop.onEvent === 'function') return desktop.onEvent(callback);
+      return null;
+    },
+  };
+
+  window.TS.api = api;
+})();

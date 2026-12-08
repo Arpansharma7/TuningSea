@@ -22,9 +22,16 @@ build on top of them. Do not revert, re-type, or overwrite them.**
     Nothing in the nav may be `hidden` again without checking this plan.
   - Short-window compaction retargeted to `max-height: 699px` (was 820px) so the
     original look is untouched at 768px+.
-- In progress (uncommitted when this note was written):
-  `app/ui/api.js` (only file touching `window.tuningSea`) and `app/ui/helpers.js`
-  (original layout helpers + sample-badge helpers) — the app.js split.
+- Done (built on top of the other session's `e0fb2cd`/`7541f69`/`11f0e07` — no conflicts):
+  `app.js` is split into `api.js` + per-feature modules (`helpers`, `runtime`,
+  `machine`, `data`, `models`, `training`, `settings`, `guided`, `screens`,
+  `sample-data`); shell/routing/handlers/init only in `app.js`. Default landing
+  is Projects with real next-step state; Guided rebuilds the former Simple
+  screens on original classes with the sidebar visible. Tests updated to the
+  new layout pass (node 4/4, python 121). Screenshots of every screen
+  (original vs new, light+dark, 1440×900 + 1366×768) are committed under
+  `docs/screenshots/restore-original/`. **Awaiting owner approval before merge;
+  do not push.**
 
 ## The plan both sessions must follow (owner-approved)
 

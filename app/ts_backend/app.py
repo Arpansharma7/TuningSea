@@ -61,8 +61,27 @@ from .training.jobs import reconcile as reconcile_jobs
 logger = get_logger("ts_backend")
 
 
-def _error(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
+def _error(
+    status: int,
+    code: str,
+    message: str,
+    blockers: list[dict[str, str]] | None = None,
+) -> JSONResponse:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if blockers:
+        error["blockers"] = blockers
+    return JSONResponse(status_code=status, content={"error": error})
+
+
+async def _json_object(request: Request) -> dict[str, Any] | JSONResponse:
+    """Parse a required JSON-object body, or the standard 400 envelope."""
+    try:
+        payload = await request.json()
+    except ValueError:  # malformed JSON, not a crash
+        payload = None
+    if not isinstance(payload, dict):
+        return _error(400, "bad_json", "Request body must be a JSON object.")
+    return payload
 
 
 def _payload_int(payload: dict[str, Any], key: str) -> int | None:
@@ -157,12 +176,9 @@ def create_app(
     # of dict + JSONResponse isn't a Pydantic field; FastAPI's own hint says to do this).
     @app.put("/v1/system/settings", response_model=None)
     async def write_settings(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body, not a crash
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         try:
             return update_settings(payload)
         except ValueError as exc:
@@ -174,12 +190,9 @@ def create_app(
     # route is deliberately NOT in main's IPC_ROUTES and has no preload helper.
     @app.post("/v1/system/hf-token", response_model=None)
     async def write_hf_token(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body, not a crash
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         token = payload.get("token")
         if not isinstance(token, str) or not token.strip() or len(token) > 4096:
             return _error(422, "invalid_token", "Paste a Hugging Face token, then try again.")
@@ -195,7 +208,7 @@ def create_app(
     async def start_runtime_install(request: Request) -> dict[str, Any] | JSONResponse:
         try:
             payload = await request.json()
-        except Exception:  # noqa: BLE001 - optional body
+        except ValueError:  # optional body
             payload = {}
         if payload is None:
             payload = {}
@@ -224,12 +237,9 @@ def create_app(
     async def import_dataset(request: Request) -> dict[str, Any] | JSONResponse:
         # Parse async, run the file work in the threadpool so health checks
         # stay responsive during a large import.
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         path = payload.get("path")
         if not isinstance(path, str) or not path.strip():
             return _error(422, "invalid_path", "Choose a file first, then try again.")
@@ -255,12 +265,9 @@ def create_app(
 
     @app.post("/v1/system/models/recommend", response_model=None)
     async def recommend_model(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         vram = payload.get("vram_gb")
         tier = payload.get("tier")
         if vram is not None and (not isinstance(vram, (int, float)) or isinstance(vram, bool)):
@@ -269,12 +276,9 @@ def create_app(
 
     @app.post("/v1/system/models/download", response_model=None)
     async def download_model(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         repo_id = payload.get("repo_id")
         if not isinstance(repo_id, str) or get_model(repo_id) is None:
             return _error(422, "unknown_model", "That model is not in the approved list.")
@@ -293,19 +297,13 @@ def create_app(
 
     @app.post("/v1/system/training/start", response_model=None)
     async def start_training(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         try:
             return await run_in_threadpool(start_job, payload)
         except JobError as exc:
-            return JSONResponse(
-                status_code=422,
-                content={"error": {"code": exc.code, "message": exc.message, "blockers": exc.blockers}},
-            )
+            return _error(422, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/training/jobs")
     def read_jobs() -> dict[str, Any]:
@@ -323,77 +321,72 @@ def create_app(
 
     @app.post("/v1/system/training/stop", response_model=None)
     async def stop_training(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict) or _payload_int(payload, "job_id") is None:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        job_id = _payload_int(payload, "job_id")
+        if job_id is None:
             return _error(400, "bad_json", "Request body must include a numeric job_id.")
         try:
-            return await run_in_threadpool(request_stop, _payload_int(payload, "job_id"), bool(payload.get("pause")))
+            return await run_in_threadpool(request_stop, job_id, bool(payload.get("pause")))
         except JobError as exc:
-            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.post("/v1/system/training/resume", response_model=None)
     async def resume_training(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict) or _payload_int(payload, "job_id") is None:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        job_id = _payload_int(payload, "job_id")
+        if job_id is None:
             return _error(400, "bad_json", "Request body must include a numeric job_id.")
         try:
-            return await run_in_threadpool(resume_job, _payload_int(payload, "job_id"))
+            return await run_in_threadpool(resume_job, job_id)
         except JobError as exc:
-            return JSONResponse(
-                status_code=404 if exc.code == "job_not_found" else 422,
-                content={"error": {"code": exc.code, "message": exc.message, "blockers": exc.blockers}},
-            )
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.post("/v1/system/evaluation/ask", response_model=None)
     async def evaluation_ask(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict) or _payload_int(payload, "run_id") is None:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        run_id = _payload_int(payload, "run_id")
+        if run_id is None:
             return _error(400, "bad_json", "Request body must include a numeric run_id.")
         prompt = payload.get("prompt")
         if not isinstance(prompt, str):
             return _error(422, "invalid_prompt", "Type a question first, then ask.")
         try:
-            return await run_in_threadpool(ask_question, _payload_int(payload, "run_id"), prompt)
+            return await run_in_threadpool(ask_question, run_id, prompt)
         except EvaluationError as exc:
             return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 
     @app.post("/v1/system/evaluation/score", response_model=None)
     async def evaluation_score(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict) or _payload_int(payload, "run_id") is None:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        run_id = _payload_int(payload, "run_id")
+        if run_id is None:
             return _error(400, "bad_json", "Request body must include a numeric run_id.")
         try:
-            return await run_in_threadpool(
-                score_split, _payload_int(payload, "run_id"), str(payload.get("split") or "")
-            )
+            return await run_in_threadpool(score_split, run_id, str(payload.get("split") or ""))
         except EvaluationError as exc:
             return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 
     @app.post("/v1/system/evaluation/chat", response_model=None)
     async def evaluation_chat(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict) or _payload_int(payload, "run_id") is None:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        run_id = _payload_int(payload, "run_id")
+        if run_id is None:
             return _error(400, "bad_json", "Request body must include a numeric run_id.")
         prompt = payload.get("prompt")
         if not isinstance(prompt, str):
             return _error(422, "invalid_prompt", "Type a question first, then ask.")
         try:
-            return await run_in_threadpool(chat_with_run, _payload_int(payload, "run_id"), prompt)
+            return await run_in_threadpool(chat_with_run, run_id, prompt)
         except EvaluationError as exc:
             return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 
@@ -405,7 +398,7 @@ def create_app(
         try:
             return list_scores(score_id)
         except EvaluationError as exc:
-            return _error(404, exc.code, exc.message)
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 
     @app.get("/v1/system/library")
     def read_library() -> dict[str, Any]:
@@ -413,12 +406,9 @@ def create_app(
 
     @app.post("/v1/system/exports/start", response_model=None)
     async def start_export_route(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict):
-            return _error(400, "bad_json", "Request body must be a JSON object.")
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
         try:
             return await run_in_threadpool(
                 start_export,
@@ -428,7 +418,7 @@ def create_app(
             )
         except ExportError as exc:
             status = 404 if exc.code in {"job_not_found", "export_not_found"} else 422
-            return _error(status, exc.code, exc.message)
+            return _error(status, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/exports", response_model=None)
     def read_exports(run_id: str = "") -> dict[str, Any] | JSONResponse:
@@ -451,17 +441,17 @@ def create_app(
 
     @app.post("/v1/system/exports/cancel", response_model=None)
     async def cancel_export_route(request: Request) -> dict[str, Any] | JSONResponse:
-        try:
-            payload = await request.json()
-        except Exception:  # noqa: BLE001 - malformed body
-            payload = None
-        if not isinstance(payload, dict) or _payload_int(payload, "export_id") is None:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        export_id = _payload_int(payload, "export_id")
+        if export_id is None:
             return _error(400, "bad_json", "Request body must include a numeric export_id.")
         try:
-            return await run_in_threadpool(cancel_export, _payload_int(payload, "export_id"))
+            return await run_in_threadpool(cancel_export, export_id)
         except ExportError as exc:
             status = 404 if exc.code == "export_not_found" else 422
-            return _error(status, exc.code, exc.message)
+            return _error(status, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/history/runs", response_model=None)
     def read_history_runs(
@@ -488,7 +478,7 @@ def create_app(
                 query=query or None,
             )
         except HistoryError as exc:
-            return _error(422, exc.code, exc.message)
+            return _error(422, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/history/runs/item", response_model=None)
     def read_history_run(id: str = "") -> dict[str, Any] | JSONResponse:
@@ -498,7 +488,7 @@ def create_app(
         try:
             return run_detail(parsed)
         except HistoryError as exc:
-            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/history/projects", response_model=None)
     def read_history_projects() -> dict[str, Any]:

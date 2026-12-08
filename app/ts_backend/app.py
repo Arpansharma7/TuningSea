@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from .datasets.import_data import DatasetImportError, import_example_data, import_file, template_csv
+from .evaluation.compare import EvaluationError, ask_question, list_scores, score_split
 from .models.catalog import get_model, public_models, recommend
 from .models.download import cancel as cancel_model_download
 from .models.download import start_download as start_model_download
@@ -290,6 +291,42 @@ def create_app(
                 status_code=404 if exc.code == "job_not_found" else 422,
                 content={"error": {"code": exc.code, "message": exc.message, "blockers": exc.blockers}},
             )
+
+    @app.post("/v1/system/evaluation/ask", response_model=None)
+    async def evaluation_ask(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict) or not isinstance(payload.get("run_id"), int):
+            return _error(400, "bad_json", "Request body must include a numeric run_id.")
+        prompt = payload.get("prompt")
+        if not isinstance(prompt, str):
+            return _error(422, "invalid_prompt", "Type a question first, then ask.")
+        try:
+            return await run_in_threadpool(ask_question, payload["run_id"], prompt)
+        except EvaluationError as exc:
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
+
+    @app.post("/v1/system/evaluation/score", response_model=None)
+    async def evaluation_score(request: Request) -> dict[str, Any] | JSONResponse:
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001 - malformed body
+            payload = None
+        if not isinstance(payload, dict) or not isinstance(payload.get("run_id"), int):
+            return _error(400, "bad_json", "Request body must include a numeric run_id.")
+        try:
+            return await run_in_threadpool(score_split, payload["run_id"], str(payload.get("split") or ""))
+        except EvaluationError as exc:
+            return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
+
+    @app.get("/v1/system/evaluation/scores", response_model=None)
+    def evaluation_scores(id: int) -> dict[str, Any] | JSONResponse:
+        try:
+            return list_scores(id)
+        except EvaluationError as exc:
+            return _error(404, exc.code, exc.message)
 
     @app.post("/v1/system/shutdown")
     async def shutdown() -> dict[str, Any]:

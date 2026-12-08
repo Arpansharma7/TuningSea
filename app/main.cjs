@@ -314,7 +314,7 @@ function applyCsp() {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+          "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; " +
             "script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; " +
             "frame-ancestors 'none'; object-src 'none'",
         ],

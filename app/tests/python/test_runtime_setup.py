@@ -234,6 +234,20 @@ def test_legacy_marker_without_sha_is_migrated_not_redownloaded(server: bytes) -
     assert migrated["fake"]["sha256"] == rs.PACKAGES["fake"]["sha256"]
 
 
+def test_install_clears_cached_torch_probe(server: bytes, monkeypatch) -> None:
+    from ts_backend.system import hardware
+
+    hardware.collect_torch.cache_clear()
+    monkeypatch.setattr(hardware, "collect_torch", hardware.collect_torch)
+    # prime the cache with a "torch missing" answer from a fake importer is
+    # complex; instead assert the cache is emptied by a completed install.
+    hardware.collect_torch()
+    assert hardware.collect_torch.cache_info().currsize == 1
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert hardware.collect_torch.cache_info().currsize == 0, "install must forget the pre-install torch probe"
+
+
 def test_download_runs_in_background_and_status_stays_responsive(server: bytes) -> None:
     WheelHandler.delay_seconds = 3.0
     rs.install(["fake"])

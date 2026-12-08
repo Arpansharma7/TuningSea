@@ -431,6 +431,14 @@ def _run(names: list[str]) -> None:
     site = str(site_packages_dir())
     if site not in sys.path:
         sys.path.insert(0, site)
+    # The hardware check caches its torch probe; forget the pre-install
+    # "torch missing" answer so the next check sees the downloaded runtime.
+    try:
+        from .hardware import collect_torch
+
+        collect_torch.cache_clear()
+    except Exception:  # noqa: BLE001 - cache invalidation is best-effort
+        pass
     _set_state(state="ready", message="4-bit support is installed. Run the computer check again.", percent=100)
 
 

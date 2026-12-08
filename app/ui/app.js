@@ -999,7 +999,7 @@ function pollRuntime() {
       if (runtimeState && runtimeState.state === 'ready') {
         hardwareCache = null;
         toast('4-bit support installed.');
-        renderHealth();
+        render(currentRoute);
       }
     } catch { /* backend restarting: stop polling */ }
   };

@@ -21,10 +21,29 @@ window.TS = window.TS || {};
     return bytes ? `${(bytes / h.GB).toFixed(2)} GB` : 'an unknown amount';
   }
 
+  let etaSample = null;
+
+  function downloadDetail(s) {
+    const total = Number(s.total || 0);
+    const downloaded = Number(s.downloaded || 0);
+    if (!total) return '';
+    const now = Date.now();
+    let eta = '';
+    if (etaSample && downloaded > etaSample.downloaded && now > etaSample.at) {
+      const rate = (downloaded - etaSample.downloaded) / ((now - etaSample.at) / 1000);
+      if (rate > 0 && downloaded < total) {
+        const minutes = Math.max(1, Math.ceil((total - downloaded) / rate / 60));
+        eta = ` · about ${minutes} minute${minutes === 1 ? '' : 's'} left`;
+      }
+    }
+    etaSample = { at: now, downloaded };
+    return ` (${runtimeSize(downloaded)} of ${runtimeSize(total)})${eta}`;
+  }
+
   function runtimeLine() {
     const s = state.runtime || {};
     switch (s.state) {
-      case 'downloading': return `Downloading ${s.package || 'support'}… ${s.percent || 0}%`;
+      case 'downloading': return `Downloading ${s.package || 'support'}… ${s.percent || 0}%${downloadDetail(s)}`;
       case 'installing': return 'Installing…';
       case 'ready': return 'Installed. Run the check again.';
       default: return s.message || '';
@@ -35,7 +54,7 @@ window.TS = window.TS || {};
     const s = state.runtime || {};
     const busy = ['downloading', 'installing'].includes(s.state);
     if (state.consent && !busy) {
-      return `<div class="meta">This downloads about ${runtimeSize(state.consent.total)} and needs internet.</div>
+      return `<div class="meta">This downloads about ${runtimeSize(state.consent.total)} and needs internet. You can stop and continue later — it resumes where it stopped.</div>
         <div class="row"><span></span><span>${h.button('Download', 'runtime-confirm', 'small')} ${h.button('Cancel', 'runtime-cancel', 'ghost small')}</span></div>`;
     }
     if (busy) {

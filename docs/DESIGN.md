@@ -74,6 +74,138 @@ open questions in §11.
 
 ---
 
+## Current status & as-built summary (2026-12-09)
+
+> This section merges the former `ARCHITECTURE.md`, `CODEBASE_AUDIT.md`,
+> `CONTRIBUTING.md` and `docs/adr/0001–0006` (deleted in the same change set).
+> The one debt list is `docs/TECHNICAL_DEBT.md`. The frontend is the spec:
+> every original screen/option stays visible until its backend exists and is
+> connected; mocks stay marked **Sample**, unbuilt actions stay disabled
+> **Coming soon**, and no fake success or random numbers are rendered.
+
+### Screen status (proof = file + test)
+
+| Screen | Real (backend-connected) | Sample (marked, not connected) | Coming soon (visible, disabled) | Proof |
+|---|---|---|---|---|
+| Guided: computer | Hardware verdict, technical details, runtime install panel | — | GPU usage/temperature are not on this step | `guided.js`, `machine.js`; `test_machine_sense.py`, Node slice-1 HTTP test |
+| Guided: data | Import/example/template, summary, split rule | Datasets table added on Data screen (below) | — | `data.js`; `test_import_data.py` |
+| Guided: goal | Recommendation, model download (consent/progress/cancel) | Goal-option cards set local state only (no backend effect yet) | — | `models.js`; `test_models.py` |
+| Guided: train | Start (gated), progress/ETA, pause/resume, battery note | Pipeline step labels are inferred, not backend stages | — | `training.js`; `test_training.py` |
+| Guided: try | Ask base-vs-tuned against newest completed run | — | — | `evaluation.js`; `test_evaluation.py` (Slice 5 REAL*) |
+| Guided: save | Saved path/size, adapter export + status | — | GGUF/Ollama/Local API formats (Library card) | `library.js`; `test_exports.py` (Slice 6 REAL) |
+| Projects | Next-step + machine cards, **real derived history** (projects/runs/detail), diagnostics save | — | **New project** | `screens.js`, `history.js`; `test_history.py`, `test_diagnostics.py`, packaged Slice-7 harness |
+| Data | Dropzone/path import, example, template, real summary/preview | **Datasets table** (`sampleBadge`) — saved-datasets list backend does not exist yet (TD-11) | — | `data.js`; `test_import_data.py` |
+| Models | Catalog, fit estimate, quantization select (download param), download panel | — | — | `models.js`; `test_models.py` |
+| Runs | Start form (model/dataset/tier/quant selects), current job, loss chart, log, pause/stop/resume | Loss caption now conditional on trend | **GPU usage, GPU temperature** rows | `training.js`; `test_training.py` |
+| Evaluation | Ask both models, **Run test** (= validation scoring), validation + held-out score cards | — | — | `evaluation.js`; `test_evaluation.py` (Slice 5 REAL*) |
+| Library | Saved versions, tuned-only chat, adapter + merged export, cancel | — | **GGUF, Ollama, Local API** format buttons | `library.js`; `test_exports.py` (Slice 6 REAL/REAL*) |
+| Settings | Mode switch, HF token save (when a gated model exists), storage location, machine card | — | **Privacy toggles ×4** (local-only, telemetry, recovery points, temperature) | `settings.js`; Node slice-1 HTTP test |
+
+Rendered **Sample**: only the Data datasets table (badged). Rendered **Coming
+soon**: New project, GGUF/Ollama/Local API, GPU usage/temperature, privacy
+toggles ×4. `Math.random`: none anywhere in `app/ui`.
+
+**Slice 5 (Compare) — REAL\*** and **Slice 6 (Use/export) — REAL/REAL\***,
+traced UI → preload → main allowlist → routes → services → subprocess/disk.
+Accepted deviations (documented, not hidden): inference uses
+transformers/peft subprocesses instead of LlamaFactory `ChatModel`; scoring
+pass rule is token-F1 (`pass = exact-normalized or F1 ≥ 0.5`, UI-labelled
+“Average similarity”) instead of the original JSON-validity rule; automated
+tests fake the real-model runner and the LF merged-export subprocess, so
+those two real-model paths are code-inspected + packaged-smoke-tested, not
+CI-proven. No Slice 5/6 element is sample or stubbed.
+
+**Original-frontend check (`56aaa9e`):** fonts are vendored locally (6 woff2 +
+OFL texts, no external URLs; the original used Google Fonts); sidebar is the
+original 7 items **plus Guided prepended** (8 visible, none hidden);
+Projects home keeps the original page-head, wordmark card (“Tuning Sea”,
+byte-identical markup), Next-step and machine cards (now real data); original
+`styles.css` lines 1–245 are unchanged (additions only after line 245).
+Original-vs-now screenshot matrix (every screen, light+dark, 1440×900 +
+1366×768) is committed at `docs/screenshots/restore-original/`; fresh
+packaged captures of the current build are refreshed under
+`docs/screenshots/` when packaging changes.
+
+### As-built architecture (condensed)
+
+Renderer (sandboxed, CSP `connect-src 'none'`) → preload named helpers →
+Electron main (256-bit launch token in memory only, exact route allowlist +
+per-route query rules + trusted-sender check, `safeStorage` HF token,
+backend lifecycle) → HTTP `127.0.0.1` + Bearer (Host/Origin validated) →
+FastAPI transport → feature services → SQLite v4 + filesystem. Training,
+inference and merged export run in subprocesses via `runner_env` (secrets
+stripped, `trust_remote_code=False`). Persisted run/score/export state
+machines use compare-and-swap transitions and boot reconciliation; resume
+creates a new run row. Storage split: managed app-data (DB/models/runtime)
+vs user `data_directory` (datasets/new runs/exports/diagnostics); legacy
+absolute run paths remain valid under both roots. Guided and Advanced share
+one backend/API/state; Simple copy lives in `ui/strings.js`. Progress is
+polled, not SSE. Decisions (formerly ADRs): (1) main owns token + allowlist;
+(2) CAS persisted state machines; (3) split storage roots; (4) subprocess
+runners, secret-free env; (5) derived projects, no new schema, validation-only
+best-run; (6) installer bundles light runtime, heavy stack downloads first-use.
+
+### Slice 8 — installer & first run (status)
+
+- **First-run wizard (Guided):** Check your computer → (if parts are
+  missing) “Getting your computer ready” with download size up front, plain
+  resume wording, live percent + GB downloaded/total + estimated time left,
+  Cancel, offline/disk messages from the backend, then “ready” re-render.
+  Downloads resume from partial files.
+- **Licenses/NOTICE:** `app/NOTICE.txt` (114 locked packages with versions +
+  license names) and `app/licenses/LlamaFactory-LICENSE.txt` ship inside the
+  installer (asar + `extraResource`); font OFL texts ship in `ui/assets/fonts/`.
+  The project’s own code license is not yet chosen/recorded — see checklist.
+- **Uninstall:** Squirrel `--squirrel-uninstall` stops the backend process
+  tree first, then asks *Keep my models and data* (default) or *Remove…*
+  (deletes managed app-data + Electron user-data; a custom Settings storage
+  folder elsewhere on disk is never touched). **Updates** (`--squirrel-updated`)
+  touch no app-data: downloaded runtime and models survive.
+- **Measurement scripts:** `app/scripts/measure_install_to_train.py`
+  (fresh packaged boot → health/hardware → runtime plan sizes reported
+  separately → first training-start attempt timing) and
+  `app/scripts/bench_mistral_qlora.py` (DESIGN §10 protocol: caller-supplied
+  counts/model, validation-best selection, held-out scored once, dry-run
+  unless `--confirm`). Neither hard-codes benchmark counts/sizes — every
+  number is a CLI argument. **The benchmark was not run on this 4 GB machine**
+  (by instruction; Mistral-7B QLoRA does not fit here and is not claimed).
+- **Code signing (needed, not faked):** obtain a code-signing certificate
+  (OV at minimum; EV or Azure Trusted Signing preferred for SmartScreen
+  reputation), configure Electron Forge/Squirrel signing
+  (`certificateFile`/password or cloud-signing config via environment
+  secrets at release time, never committed), enable RFC3161 timestamping,
+  and sign `setup.exe`, the app exe and the Squirrel package. Until then,
+  Windows SmartScreen will warn on the unsigned installer — say so plainly
+  in release notes.
+
+#### Clean-machine test checklist (for the owner, another Windows PC)
+
+1. On a Windows 11 PC with **no** Python/Node/Git installed and no
+   `TuningSea` folders, copy only `TuningSea-Studio-Setup.exe` across.
+2. Run the installer. Expect a SmartScreen warning (unsigned build): click
+   *More info → Run anyway*. Note whether shortcuts appear (Start menu/desktop).
+3. Launch TuningSea. The Guided “computer” step should appear within a
+   minute with a plain verdict. Check GPU/RAM lines look like this PC.
+4. If it offers to download parts: note the size shown, start the download,
+   confirm percent/GB/time-left move, pause by closing Wi-Fi mid-download,
+   reconnect, and confirm Resume continues instead of restarting.
+5. Finish setup, then add the example data, pick the recommended model,
+   download it, and start a tiny training run. Confirm progress, Pause, and
+   Resume all work; then Try-it answers and Save exports an adapter that
+   exists at the shown path.
+6. Quit and relaunch: downloads/models/settings must still be there.
+7. Run `measure_install_to_train.py` from a repo checkout **only if** you
+   also copy the repo; otherwise record boot-to-ready time by stopwatch.
+8. Uninstall via Windows Settings: confirm the app stops, choose
+   *Keep my models and data*, reinstall, and confirm nothing was lost.
+9. Uninstall again, choose *Remove models and data*: confirm the app is gone
+   and `%LOCALAPPDATA%\TuningSea` no longer exists (your custom Settings
+   folder, if any, should still exist untouched).
+10. Report back per step: works / message shown / screenshot. Anything that
+    needs Python, a terminal, or administrator rights is a bug — file it.
+
+---
+
 ## 0. What was investigated
 
 ### 0.1 Actual repository layout (discovered, not assumed)

@@ -56,6 +56,25 @@ npm run lint:python # ruff over ts_backend + tests/python
 npm run check       # node --check on the Electron/UI sources
 ```
 
+## For developers
+
+The frontend is the spec: every original screen/option stays visible until
+its backend exists and is connected end to end — mocks stay marked **Sample**,
+unbuilt actions stay disabled **Coming soon**, and nothing fakes success.
+See the screen-status table and as-built summary at the top of
+`docs/DESIGN.md`, and the one debt list in `docs/TECHNICAL_DEBT.md`.
+
+Before committing, run all four gates and paste the real output into your PR
+notes (there is no CI gate yet): `npm run check`, `npm run lint:python`,
+`npm run test:node`, `npm run test:python`. Small logical commits; separate
+refactors from behavior changes. To add a backend route: handler in
+`ts_backend/app.py` → service in its feature package → `IPC_ROUTES` entry +
+per-route query rule in `main.cjs` → named preload helper → `ui/api.js` →
+Python + Node HTTP tests. Main-only endpoints (shutdown, HF-token push)
+follow the existing direct-fetch pattern and stay out of the allowlist.
+Never expose the launch/HF tokens to the renderer; heavy work belongs in
+subprocesses via `runner_env` with `trust_remote_code=False`.
+
 ## Build the Windows installer
 
 ```powershell

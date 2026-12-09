@@ -48,7 +48,7 @@ function assertBundledRuntime(runtimeRoot = runtimeRootDefault) {
   }
 }
 
-const extraResource = ['ts_backend', 'pyproject.toml', 'uv.lock', 'runtime'];
+const extraResource = ['ts_backend', 'pyproject.toml', 'uv.lock', 'runtime', 'NOTICE.txt', 'licenses'];
 
 module.exports = {
   // Fail loudly (rather than shipping a Python-less installer) when the

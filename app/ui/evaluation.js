@@ -144,7 +144,7 @@ window.TS = window.TS || {};
     if (run) await loadScores(run.id);
     if (h.isStale(generation)) return;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.')}
+      ${h.pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.', run ? h.button('Run test', `eval-run-test:${run.id}`, 'small', state.busy) : '')}
       <div class="grid">
         ${run ? `
         <section class="card span-12"><div class="card-head"><div><div class="label">Run #${esc(run.id)} · ${esc(run.repo_id)}</div><h2>Ask both models</h2></div><span class="status complete">Trained</span></div>

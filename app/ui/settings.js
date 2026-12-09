@@ -14,6 +14,12 @@ window.TS = window.TS || {};
 
   function invalidate() { state.cache = null; }
 
+  // Original privacy/reliability toggles: kept visible, disabled, until a
+  // backend setting exists for each (frontend is the spec).
+  function privacyRow(title, copy) {
+    return `<div class="setting-row"><div><div class="item-title">${h.esc(title)} <span class="pill">Coming soon</span></div><div class="muted">${h.esc(copy)}</div></div><button class="toggle" type="button" disabled title="Coming soon" aria-label="Coming soon: ${h.esc(title)}"><i></i></button></div>`;
+  }
+
   function screenHtml(s, hasGatedModel) {
     const updated = s.updated_at
       ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
@@ -28,6 +34,11 @@ window.TS = window.TS || {};
             <span class="muted">Guided is the step-by-step path. Advanced screens stay available either way — the Guided sidebar item always opens the guided steps.${mode === 'advanced' ? ' Changing advanced settings is safe: Guided keeps working with your choices.' : ''}</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
+          <div class="label" style="margin-top:14px">Privacy and reliability</div>
+          ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
+          ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
+          ${privacyRow('Save recovery points automatically', 'Save training progress so interrupted runs can resume.')}
+          ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}
           ${hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
           <div class="meta">Some models need permission from Hugging Face. Create a free token at huggingface.co/settings/tokens and paste it here. It is stored encrypted in this computer's secure store, never shown again, and never written to logs.</div>
           <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>

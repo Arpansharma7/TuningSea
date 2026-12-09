@@ -219,7 +219,9 @@ window.TS = window.TS || {};
       <div data-export-panel="${esc(item.run_id)}:adapter">${exportStatusHtml(adapterRecord, false)}</div>
       <div class="row" style="margin-top:14px"><span><strong>Merged model</strong> <span class="meta">standalone copy · needs much more memory and disk</span></span><span>${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
       <div data-export-panel="${esc(item.run_id)}:merged">${exportStatusHtml(mergedRecord, false)}</div>
-      <p class="meta">GGUF, Ollama, and Local API outputs are not offered: they are not part of the training engine's exports.</p>
+      <div class="label" style="margin-top:14px">Export formats</div>
+      <div class="row" style="margin-top:6px"><span>${h.comingSoonButton('GGUF', 'ghost small')}</span><span>${h.comingSoonButton('Ollama', 'ghost small')}</span><span>${h.comingSoonButton('Local API', 'ghost small')}</span></div>
+      <p class="meta">GGUF, Ollama, and Local API outputs are not part of the training engine's exports yet. Adapter (LoRA) and merged Safetensors above are real today.</p>
     </section>`;
   }
 

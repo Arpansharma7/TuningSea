@@ -214,7 +214,7 @@ window.TS = window.TS || {};
       <div class="steps" aria-label="Training steps">${steps}</div>
       ${job.error_plain ? `<p class="meta"><strong>${h.esc(job.error_code || 'failed')}:</strong> ${h.esc(job.error_plain)}</p>` : ''}
       <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><div>${controls.join(' ')}</div></div>
-      ${losses.length > 1 ? `<div class="label" style="margin-top:14px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: 'Loss is falling steadily, which means the model is learning.' })}` : ''}`;
+      ${losses.length > 1 ? `<div class="label" style="margin-top:14px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
   }
 
   async function renderScreen() {
@@ -269,7 +269,9 @@ window.TS = window.TS || {};
         </section>
         <section class="card"><div class="label">Your computer</div>
           ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
-          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>` : '<p class="muted">Hardware check unavailable.</p>'}
+          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
+          <div class="metric"><div class="row"><span>GPU usage ${h.info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span class="meta">Coming soon</span></div></div>
+          <div class="metric"><div class="row"><span>GPU temperature ${h.info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span class="meta">Coming soon</span></div></div>` : '<p class="muted">Hardware check unavailable.</p>'}
         </section>
         <section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>
         <section class="card"><div class="label">Training details</div>

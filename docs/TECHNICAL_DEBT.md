@@ -36,4 +36,4 @@ match, Unicode `_query_id`, sha-unlink retry, dead-code removal, `__main__`
 TS_FATAL import, complete-runtime Forge gate, SHA-pinned embeddable download,
 lock-exported light deps, marker-filtered runtime manifest (numpy/contourpy/
 networkx corrected), `forge.config.cjs`+`history.js` in `npm run check`.
-Details and evidence: `CODEBASE_AUDIT.md` §2.
+Details and evidence: `docs/DESIGN.md` “Current status & as-built summary”.

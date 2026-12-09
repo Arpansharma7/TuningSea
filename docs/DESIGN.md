@@ -25,8 +25,8 @@
 >   landed as `ce003f8` → `fa04e08` → `80e7db1` → `8a4fa77`; Slices 2–6 (data,
 >   goal+model, train, compare, use & export) followed on the same line, and
 >   Slice 7 (history & privacy-safe diagnostics, derived projects — no new
->   schema) landed with the 2026-12-09 audit/hardening change set
->   (`CODEBASE_AUDIT.md`). Slice 8 has repeated installer rebuilds + packaged
+>   schema) landed with the 2026-12-09 audit/hardening change set (see
+>   “Current status & as-built summary” below). Slice 8 has repeated installer rebuilds + packaged
 >   checks on the dev machine; clean-machine/VM proof and code signing remain
 >   open. Tier thresholds stay **unverified**
 >   (`unverified: true` in `app/ts_backend/config/machine_sense.json`, shown as
@@ -37,14 +37,15 @@
 >   needing a separately installed Python is a blocker for non-technical
 >   users. In the event, the spike decision below was implemented and Slices
 >   2–7 proceeded on top of it; clean-machine proof is tracked under Slice 8
->   (see `CODEBASE_AUDIT.md` §6).
+>   (see “Current status” Slice 8 checklist below).
 > - **Screens: the original design screens (Projects, Data, Models, Runs, Evaluation,
 >   Library) and their CSS are still in git**, restored on
 >   `feat/restore-original-frontend` (`4c81568` original markup/CSS/fonts, then split
 >   into per-feature modules). All nav items are visible; Guided is the step-by-step
 >   path and also reachable from Projects. The Projects list is real derived
->   run history (Slice 7, ADR 0005); the old sample project rows are gone
->   (`sample-data.js` plumbing remains loaded but unused — TD-05).
+>   run history (Slice 7; decision (5) in “Current status” below); the old
+>   sample project rows are gone (`sample-data.js` plumbing remains loaded
+>   but unused — TD-05).
 > - Repo organization pass: legacy pre-cleanup generations live **outside** the repo at
 >   `D:\07_development\TuningSea-archive\` (every file also recoverable from git history);
 >   `.gitignore` covers caches/`archive/`; Settings is wired end-to-end (preload → IPC
@@ -65,7 +66,7 @@
 >   Clean-machine/VM verification is still open (no Sandbox/VM on the dev machine).
 
 Status: **proposal for review (Phase 0 — historical; implementation proceeded
-per the slice plan in §8 and is audited in `CODEBASE_AUDIT.md`)**. Phase 0 was
+per the slice plan in §8; see “Current status” below)**. Phase 0 was
 investigation + plan only; no product code had been written at that point.
 Everything labelled **[verified]** was run on this machine with the command shown;
 **[read]** means read from the checked-out source; **[inferred]** means reasoned, not executed.

@@ -10,8 +10,7 @@ Settings) are wired end to end with real backend data. Projects shows real run
 history grouped by dataset (derived from runs — there is no separate projects
 entity), Library offers tuned-only chat and adapter/merged exports, and
 Projects also saves privacy-safe diagnostics bundles. See `docs/DESIGN.md`
-for the design and slice plan, `ARCHITECTURE.md` for the as-built system, and
-`CODEBASE_AUDIT.md` for the 2026-12-09 audit evidence.
+for the design, slice plan, screen-status table and as-built summary.
 
 ## Requirements
 
@@ -106,10 +105,9 @@ until `scripts\build_runtime.ps1` has assembled a complete `app\runtime\`.
 
 - `app/` — Electron main, preload, UI source (`app/ui/`), Python backend
   (`app/ts_backend/`), tests (`app/tests/`)
-- `docs/DESIGN.md` — design and slice plan (source of truth)
-- `ARCHITECTURE.md` — as-built architecture; `CONTRIBUTING.md` — dev workflow;
-  `CODEBASE_AUDIT.md` — 2026-12-09 audit; `docs/adr/` — decision records;
-  `docs/TECHNICAL_DEBT.md` — prioritized debt register
+- `docs/DESIGN.md` — design, slice plan, screen status, as-built architecture
+  and decisions (source of truth)
+- `docs/TECHNICAL_DEBT.md` — the one prioritized debt register
 
 Legacy pre-cleanup generations are kept outside this repo at
 `D:\07_development\TuningSea-archive\` (and remain recoverable from git history).

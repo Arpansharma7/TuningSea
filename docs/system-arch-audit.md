@@ -1,8 +1,8 @@
 # TuningSea — System Architecture Audit (handoff for the next agent)
 
-> **Superseded 2026-12-09** by `CODEBASE_AUDIT.md` (repo root), which
-> reconciles every finding below against the Slice 6/7 tree — most P0/P1
-> items were already fixed by `ddc0973`; the remainder lives in
+> **Superseded 2026-12-09** by `docs/DESIGN.md` (“Current status & as-built
+> summary”), which reconciles every finding below against the Slice 6/7 tree
+> — most P0/P1 items were already fixed by `ddc0973`; the remainder lives in
 > `docs/TECHNICAL_DEBT.md`. Kept as the historical record.
 
 > Snapshot audited: branch `feat/restore-original-frontend`, HEAD `d4fb063`

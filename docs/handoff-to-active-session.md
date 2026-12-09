@@ -1,8 +1,9 @@
 # Handoff report → active session (Slice 5 verification + Slice 6 WIP review)
 
-> **Superseded 2026-12-09** by `CODEBASE_AUDIT.md` (repo root) §6, which
-> reconciles each item below against the current tree (including the
-> `should_save` item, already fixed). Kept as the historical record.
+> **Superseded 2026-12-09** by `docs/DESIGN.md` (“Current status & as-built
+> summary”), which reconciles each item below against the current tree
+> (including the `should_save` item, already fixed). Kept as the historical
+> record.
 
 > **For the session currently implementing Slice 6 in this tree. Read this
 > before your next commit. Nothing here overwrites your work — this file is

@@ -247,6 +247,7 @@ def _score_aggregates(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
         if not isinstance(metrics, dict) or not isinstance(split, str):
             continue
         entry = {
+            "metric": metrics.get("metric") if isinstance(metrics.get("metric"), str) else "similarity",
             "n": _int_or_none(metrics.get("n")),
             "pass_rate": _float_or_none(metrics.get("pass_rate")),
             "avg_f1": _float_or_none(metrics.get("avg_f1")),

@@ -81,8 +81,61 @@ def token_f1(expected: str, got: str) -> float:
     return 2 * precision * recall / (precision + recall)
 
 
-def score_answers(pairs: list[dict[str, str]]) -> dict[str, Any]:
-    """Pure scoring over {instruction, expected, got} rows."""
+METRICS = ("similarity", "structure")
+
+
+def _parse_json_object(text: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _values_match(expected: Any, got: Any) -> bool:
+    if isinstance(expected, bool) or isinstance(got, bool):
+        return type(expected) is type(got) and expected == got
+    return bool(expected == got)
+
+
+def structure_check(expected: str, got: str) -> dict[str, Any]:
+    """JSON-validity + required-field correctness for one answer.
+
+    Required fields and their correct values come from the expected answer
+    when it is a JSON object; otherwise any valid JSON object passes the
+    shape check. Extra fields are reported but do not fail the row.
+    """
+    required = _parse_json_object(expected) or {}
+    parsed = _parse_json_object(got)
+    if parsed is None:
+        return {
+            "valid_json": False,
+            "missing_fields": sorted(required),
+            "wrong_fields": [],
+            "extra_fields": [],
+            "pass": False,
+        }
+    missing = sorted(key for key in required if key not in parsed)
+    wrong = sorted(key for key in required if key in parsed and not _values_match(required[key], parsed[key]))
+    extra = sorted(key for key in parsed if key not in required)
+    return {
+        "valid_json": True,
+        "missing_fields": missing,
+        "wrong_fields": wrong,
+        "extra_fields": extra,
+        "pass": not missing and not wrong,
+    }
+
+
+def score_answers(pairs: list[dict[str, str]], metric: str = "similarity") -> dict[str, Any]:
+    """Pure scoring over {instruction, expected, got} rows.
+
+    metric="similarity" (default, unchanged): pass = exact or token-F1 >= 0.5.
+    metric="structure": pass = valid JSON object with every required field
+    present and correct (extra fields tolerated and reported).
+    """
+    if metric not in METRICS:
+        raise ValueError(f"unknown metric: {metric}")
     scored: list[dict[str, Any]] = []
     f1_total = 0.0
     passes = 0
@@ -92,22 +145,27 @@ def score_answers(pairs: list[dict[str, str]]) -> dict[str, Any]:
         got = row.get("got", "")
         f1 = token_f1(expected, got)
         exact = normalize_answer(expected) == normalize_answer(got) and bool(normalize_answer(expected))
-        passed = exact or f1 >= 0.5
+        entry: dict[str, Any] = {
+            "instruction": row.get("instruction", ""),
+            "expected": expected,
+            "got": got,
+            "f1": round(f1, 4),
+            "exact": exact,
+        }
+        if metric == "structure":
+            check = structure_check(expected, got)
+            entry.update(check)
+            passed = bool(check["pass"])
+        else:
+            passed = exact or f1 >= 0.5
+        entry["pass"] = passed
         f1_total += f1
         passes += 1 if passed else 0
         exacts += 1 if exact else 0
-        scored.append(
-            {
-                "instruction": row.get("instruction", ""),
-                "expected": expected,
-                "got": got,
-                "f1": round(f1, 4),
-                "exact": exact,
-                "pass": passed,
-            }
-        )
+        scored.append(entry)
     n = len(scored)
     return {
+        "metric": metric,
         "n": n,
         "pass_rate": round(passes / n, 4) if n else 0.0,
         "avg_f1": round(f1_total / n, 4) if n else 0.0,
@@ -744,7 +802,7 @@ def _validate_runner_answers(answers: Any, rows: list[dict[str, str]]) -> list[d
     return validated
 
 
-def score_split(run_id: int, split: str) -> dict[str, Any]:
+def score_split(run_id: int, split: str, metric: str = "similarity") -> dict[str, Any]:
     """Score validation (repeatable) or held-out (exactly once per run+artifact).
 
     Held-out flow: fingerprint-checked stored result short-circuit -> single
@@ -754,6 +812,8 @@ def score_split(run_id: int, split: str) -> dict[str, Any]:
     """
     if split not in SPLITS:
         raise EvaluationError("invalid_split", "Choose validation or held-out examples to check.")
+    if metric not in METRICS:
+        raise EvaluationError("invalid_metric", "Choose how to check answers: similar words, or structured answers.")
     run, _model, model_dir, adapter_dir, quant, adapter_fp, _fps = _inference_context(run_id)
     run_id = int(run["id"])
     rows, total, truncated, split_fp = _load_split_rows(str(run["dataset_stem"]), split)
@@ -780,7 +840,7 @@ def score_split(run_id: int, split: str) -> dict[str, Any]:
             }
         )
         answers = _validate_runner_answers(result.get("answers"), rows)
-        metrics = score_answers(answers)
+        metrics = score_answers(answers, metric=metric)
         metrics["total_rows"] = total
         metrics["truncated"] = truncated
         _finish_score_claim(run_id, split, succeeded=True, metrics=metrics)

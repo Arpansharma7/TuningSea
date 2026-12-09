@@ -370,7 +370,9 @@ def create_app(
         if run_id is None:
             return _error(400, "bad_json", "Request body must include a numeric run_id.")
         try:
-            return await run_in_threadpool(score_split, run_id, str(payload.get("split") or ""))
+            return await run_in_threadpool(
+                score_split, run_id, str(payload.get("split") or ""), str(payload.get("metric") or "similarity")
+            )
         except EvaluationError as exc:
             return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 

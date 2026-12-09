@@ -59,7 +59,7 @@ contextBridge.exposeInMainWorld('tuningSea', {
   resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
   // slice 5: compare base vs tuned, score validation / held-out splits
   askModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/ask', body: { run_id: runId, prompt } }),
-  scoreRun: (runId, split) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/score', body: { run_id: runId, split } }),
+  scoreRun: (runId, split, metric) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/score', body: { run_id: runId, split, metric: metric || 'similarity' } }),
   evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${encodeURIComponent(String(runId))}` }),
   chatModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/chat', body: { run_id: runId, prompt } }),
   // slice 6: real library + adapter/merged exports

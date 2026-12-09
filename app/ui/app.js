@@ -112,6 +112,12 @@ window.TS = window.TS || {};
       window.TS.evaluation.ask(runId, prompt);
       return;
     }
+    if (action.startsWith('eval-metric:')) {
+      const next = action.slice('eval-metric:'.length);
+      if (next === 'similarity' || next === 'structure') window.TS.evaluation.state.metric = next;
+      render(currentRoute);
+      return;
+    }
     if (action.startsWith('eval-run-test:')) {
       window.TS.evaluation.score(Number(action.slice('eval-run-test:'.length)), 'validation');
       return;

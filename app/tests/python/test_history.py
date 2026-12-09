@@ -434,6 +434,28 @@ def test_best_validation_run_tie_break_latest_and_none(data_dir: Path) -> None:
     assert best is not None and best["id"] == newer
 
 
+def test_best_validation_ignores_structure_scored_runs(data_dir: Path) -> None:
+    similarity_run = insert_run(data_dir, started_at="2026-01-01T00:00:00+00:00")
+    insert_score(similarity_run, "validation", 0.5)
+    structure_run = insert_run(data_dir, started_at="2026-01-02T00:00:00+00:00")
+    conn = db.connect()
+    try:
+        conn.execute(
+            "INSERT INTO evaluation_scores(run_id, split, metrics_json, created_at, status) "
+            "VALUES (?, 'validation', ?, '2026-01-01T01:00:00+00:00', 'succeeded')",
+            (
+                structure_run,
+                json.dumps({"metric": "structure", "n": 4, "pass_rate": 1.0, "avg_f1": 0.9, "rows": []}),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    best = hist.best_validation_run()
+    assert best is not None and best["id"] == similarity_run, "structure pass rates must not win best-run selection"
+
+
 def test_best_validation_run_none_without_validation(data_dir: Path) -> None:
     run_id = insert_run(data_dir)
     insert_score(run_id, "held_out", 1.0)

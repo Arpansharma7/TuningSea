@@ -35,7 +35,7 @@ from ..storage.db import connect, resolve_data_dir
 from ..system.hardware import collect_gpu, collect_hardware, collect_ram
 from ..system.settings import get_settings
 from ..system.subprocess_env import RUNNER_BOOTSTRAP, runner_env, runner_paths
-from .presets import LOWER_TIER, TIERS, effective_preset, lower_preset, validate_stored_preset
+from .presets import GOALS, LOWER_TIER, TIERS, effective_preset, goal_overrides, lower_preset, validate_stored_preset
 
 logger = get_logger("training")
 
@@ -937,6 +937,13 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     overrides = payload.get("overrides") or {}
     if not isinstance(overrides, dict):
         raise JobError("invalid_settings", "Training settings are invalid.")
+    goal = payload.get("goal")
+    goal_label = goal if isinstance(goal, str) and goal in GOALS else None
+    if goal is not None and goal_label is None:
+        raise JobError("invalid_settings", "Choose a goal first, then train.")
+    if goal_label is not None:
+        # Guided goal preset underneath; explicit Advanced overrides win.
+        overrides = {**goal_overrides(goal_label), **overrides}
     # Never trust the client tier blindly: measure server-side and cap the
     # request at the measured tier. Choosing below the measured tier (gentler
     # settings on a strong machine) stays allowed.
@@ -985,6 +992,7 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     # derived so the UI can explain a cap instead of silently changing it.
     detailed["requested_tier"] = requested_tier
     detailed["measured_tier"] = measured_tier
+    detailed["goal"] = goal_label
     return detailed
 
 

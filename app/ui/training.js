@@ -144,7 +144,9 @@ window.TS = window.TS || {};
       if (!stem) { if (errEl) errEl.innerHTML = `<p>${h.esc(S.trainNeedData || '')}</p>`; return; }
       const hw = window.TS.machine.state.hardware;
       const tier = hw && hw.machine_sense ? hw.machine_sense.tier : 'low';
-      const res = await api.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: {} });
+      const goalOverrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
+      const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
+      const res = await api.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: goalOverrides, goal });
       if (res.status !== 200) {
         const msg = (res.data && res.data.error && res.data.error.message) || S.errorsTitle || 'Something went wrong';
         if (errEl) errEl.innerHTML = `<p><strong>${h.esc(S.errorsTitle || '')}</strong> ${h.esc(msg)}</p>`;
@@ -230,6 +232,8 @@ window.TS = window.TS || {};
     if (h.isStale(generation)) return;
     await window.TS.models.ensureDownloadStatus();
     if (h.isStale(generation)) return;
+    await window.TS.models.ensureRecommendation();
+    if (h.isStale(generation)) return;
     await window.TS.machine.ensureHardware();
     if (h.isStale(generation)) return;
     await ensureJob();
@@ -261,8 +265,9 @@ window.TS = window.TS || {};
             ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
           </select></div>
           <div class="field" style="margin-top:10px"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
-            <option value="4bit">4-bit (recommended)</option><option value="8bit">8-bit (more graphics memory)</option><option value="none">None (most memory)</option>
+            ${(() => { const gq = (window.TS.models.goalOverrides ? window.TS.models.goalOverrides().quantization : '') || '4bit'; return `<option value="4bit" ${gq === '4bit' ? 'selected' : ''}>4-bit (recommended)</option><option value="8bit" ${gq === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option><option value="none" ${gq === 'none' ? 'selected' : ''}>None (most memory)</option>`; })()}
           </select></div>
+          ${window.TS.models.goalPresetText && window.TS.models.goalPresetText() ? `<div class="meta">Guided goal preset: ${h.esc(window.TS.models.goalPresetText())}. Changing memory-saving mode above overrides that part for this run.</div>` : ''}
           <div class="meta">Settings come from presets for your computer level. Changing memory-saving mode, rounds, speed, or text length uses validated preset values only — anything else is rejected with a plain explanation.</div>
           <div id="train-error" class="meta" role="alert"></div>
           <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>

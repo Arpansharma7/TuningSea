@@ -57,6 +57,7 @@ from .training.jobs import (
     terminate_current_for_shutdown,
 )
 from .training.jobs import reconcile as reconcile_jobs
+from .training.presets import GOAL_PRESETS
 
 logger = get_logger("ts_backend")
 
@@ -272,7 +273,8 @@ def create_app(
         tier = payload.get("tier")
         if vram is not None and (not isinstance(vram, (int, float)) or isinstance(vram, bool)):
             return _error(422, "invalid_vram", "vram_gb must be a number or null.")
-        return recommend(float(vram) if vram is not None else None, tier if isinstance(tier, str) else None)
+        result = recommend(float(vram) if vram is not None else None, tier if isinstance(tier, str) else None)
+        return {**result, "goal_presets": GOAL_PRESETS}
 
     @app.post("/v1/system/models/download", response_model=None)
     async def download_model(request: Request) -> dict[str, Any] | JSONResponse:

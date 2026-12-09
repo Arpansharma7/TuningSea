@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import string
 from pathlib import Path
@@ -158,16 +159,22 @@ def test_settings_reject_invalid_payloads(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Unknown setting"):
         settings_mod.validate_settings({"nope": 1})
 
-    # a drive that does not exist must be rejected (pick a letter with no root)
-    free_drive = next((f"{letter}:\\" for letter in string.ascii_uppercase if not Path(f"{letter}:\\").exists()), None)
-    if free_drive is not None:
-        with pytest.raises(ValueError, match="does not exist"):
-            settings_mod.update_settings({"data_directory": free_drive + "__tuningsea_missing"})
+    # a drive that does not exist must be rejected (pick a letter with no root);
+    # drive-root semantics are Windows-specific, so this block is nt-only.
+    if os.name == "nt":
+        free_drive = next(
+            (f"{letter}:\\" for letter in string.ascii_uppercase if not Path(f"{letter}:\\").exists()),
+            None,
+        )
+        if free_drive is not None:
+            with pytest.raises(ValueError, match="does not exist"):
+                settings_mod.update_settings({"data_directory": free_drive + "__tuningsea_missing"})
 
     # nothing was persisted by the failed attempts
     assert settings_mod.get_settings()["data_directory"] == str(tmp_path)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows path normalization (trailing backslash) is nt-only")
 def test_validation_is_normalizing_not_lossy(tmp_path, monkeypatch):
     monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
     db.initialize(app_version="0.1.0")

@@ -209,7 +209,7 @@ def test_build_train_args_includes_resume_and_quantization(tmp_path: Path) -> No
     assert args["overwrite_output_dir"] is False
 
 
-def test_job_progress_reads_current_steps_keys(tmp_path: Path) -> None:
+def test_job_progress_reads_current_steps_keys(data_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "output"
     out.mkdir(parents=True)
     (out / "trainer_log.jsonl").write_text(

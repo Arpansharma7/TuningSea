@@ -112,7 +112,7 @@ def test_instruction_output_columns_are_accepted(data_dir: Path, tmp_path: Path)
     assert summary["columns"] == {"question": "instruction", "answer": "output"}
 
 
-def test_json_and_jsonl(tmp_path: Path) -> None:
+def test_json_and_jsonl(data_dir: Path, tmp_path: Path) -> None:
     rows = [{"question": "Q?", "answer": "A"}, {"question": "Q2?", "answer": "A2"}]
     json_path = write(tmp_path / "a.json", json.dumps(rows))
     assert imp.import_file(str(json_path))["usable"] == 2

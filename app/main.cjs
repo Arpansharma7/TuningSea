@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, shell, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, shell, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -472,7 +472,64 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'ui', 'index.html'));
 }
 
+// Squirrel lifecycle: install/update only manage shortcuts and must never
+// touch app-data (downloaded runtime, models, settings all survive updates).
+// Uninstall stops every TuningSea process first, then offers to keep or
+// remove the managed app-data folder. A custom Settings storage folder is
+// user-chosen files elsewhere on disk and is never deleted from here.
+function managedDataDir() {
+  if (process.env.TS_DATA_DIR && process.env.TS_DATA_DIR.trim()) return process.env.TS_DATA_DIR.trim();
+  const local = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local');
+  return path.join(local, 'TuningSea');
+}
+
+function handleSquirrelEvent() {
+  const squirrelEvent = process.argv[1];
+  if (!['--squirrel-install', '--squirrel-updated', '--squirrel-uninstall', '--squirrel-obsolete'].includes(squirrelEvent)) {
+    return false;
+  }
+  if (squirrelEvent === '--squirrel-uninstall') {
+    stopPowerBlocker();
+    void (async () => {
+      try { await shutdownBackend(); } catch { /* processes are killed below if needed */ }
+      if (backendProc && backendProc.pid) {
+        try { await killTree(backendProc.pid); } catch { /* ignore */ }
+      }
+      let choice = 0;
+      try {
+        choice = dialog.showMessageBoxSync({
+          type: 'question',
+          buttons: ['Keep my models and data', 'Remove models and data'],
+          defaultId: 0,
+          cancelId: 0,
+          title: 'Uninstall TuningSea Studio',
+          message: 'Remove your downloaded models, training data and settings?',
+          detail: 'Keeping them lets a future reinstall pick up where you left off. Removing deletes the TuningSea app-data folder on this computer. Files in a custom storage folder you chose in Settings are not touched.',
+        });
+      } catch { choice = 0; }
+      if (choice === 1) {
+        const dirs = new Set([managedDataDir()]);
+        try { dirs.add(app.getPath('userData')); } catch { /* fall back below */ }
+        if (!dirs.size || dirs.size === 1) {
+          const roaming = process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming');
+          dirs.add(path.join(roaming, 'TuningSea Studio'));
+        }
+        for (const dir of dirs) {
+          try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+        }
+      }
+      app.quit();
+    })();
+  } else {
+    app.quit();
+  }
+  return true;
+}
+
+const squirrelHandled = handleSquirrelEvent();
+
 app.whenReady().then(async () => {
+  if (squirrelHandled) return;
   applyCsp();
   loadHfTokenIntoEnv();
   startBackend();

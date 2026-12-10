@@ -2,6 +2,7 @@
   "name": "tuningsea-studio",
   "productName": "TuningSea Studio",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Local AI fine-tuning studio for Windows",
   "main": "main.cjs",
   "author": "TuningSea",

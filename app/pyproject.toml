@@ -11,6 +11,7 @@
 [project]
 name = "tuningsea-backend"
 version = "0.1.0"
+license = "Apache-2.0"
 description = "TuningSea Studio local backend (ts_backend) with the pinned training engine"
 requires-python = ">=3.11"
 dependencies = [

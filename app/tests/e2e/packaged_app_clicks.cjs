@@ -150,13 +150,20 @@ async function main() {
   check('app boots to Projects', await waitFor(
     "typeof window.TS?.shell?.navigate === 'function' && document.querySelector('h1')?.textContent.includes('Projects')",
     'projects boot',
+    90,
   ));
+  const loaderDots = await evalJs(
+    "window.TS.h.dotMatrix('think', 'Loading').match(/<i /g)?.length || 0",
+  );
+  check('dot-matrix loader renders 25 dots', loaderDots === 25, String(loaderDots));
 
   // --- Scenario: drag-and-drop dataset import -------------------------------
   await evalJs("window.TS.shell.navigate('data')");
   check('data screen renders dropzone', await waitFor("!!document.querySelector('#dropzone')", 'dropzone'));
   const csvPath = path.join(dataDir, 'drag-source.csv');
   fs.writeFileSync(csvPath, 'question,answer\nQ1?,A1\nQ2?,A2\nQ3?,A3\nQ4?,A4\n');
+  await evalJs("document.querySelector('#dropzone')?.scrollIntoView({ block: 'center' })");
+  await sleep(600);
   const rect = await evalJs(`(() => { const r = document.querySelector('#dropzone').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   const dragData = { items: [{ mimeType: 'text/plain', data: 'drag' }], files: [csvPath], dragOperationsMask: 1 };
   await send('Input.dispatchDragEvent', { type: 'dragEnter', x: rect.x, y: rect.y, data: dragData });
@@ -214,7 +221,7 @@ async function main() {
     await click('[data-action="goal-continue"]');
     check(
       'guided goal continue reaches consent or train step',
-      await waitFor("document.body.innerText.includes('This downloads about') || document.body.innerText.includes('Train your model')", 'goal continue'),
+      await waitFor("document.body.innerText.includes('This downloads about') || document.body.innerText.includes('Train your model')", 'goal continue', 90),
     );
   }
   await shot(`e2e-guided-${target}.png`);

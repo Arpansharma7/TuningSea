@@ -85,11 +85,11 @@ window.TS = window.TS || {};
         </section>
         ${hw ? window.TS.machine.machineSense(hw, window.TS.machine.state.preflight)
           : `<section class="card"><div class="label">Your computer</div>
-             <p class="muted">${hwError ? `Couldn't check this computer yet (${h.esc(hwError)}).` : 'Checking this computer…'}</p>
+             <p class="muted">${hwError ? `Couldn't check this computer yet (${h.esc(hwError)}).` : `${h.dotMatrix('think', 'Checking this computer')}Checking this computer…`}</p>
              ${hwError ? h.button('Restart local backend', 'backend-retry') : ''}</section>`}
         <section class="card span-12" id="projects-history">
           <div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div><span class="pill">Stored locally</span></div>
-          <p class="muted">Loading your project history…</p>
+          <p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>
         </section>
       </div>
     </div>`;

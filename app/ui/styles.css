@@ -360,3 +360,84 @@ main { min-height: 0; }
 @media (min-width: 769px) and (max-height: 699px) {
   main { max-height: calc(100vh - 70px); }
 }
+
+/* 9. Dot-matrix loader (owner-supplied design element, ported from the React
+   snippet to this classic-script frontend; markup comes from h.dotMatrix()).
+   Twenty-five dots. Each one knows its column (--x), its row (--y) and its
+   place along a spiral (--s); a pattern is a rule for when each dot lights
+   up. Only opacity and size change, which a browser can animate cheaply. */
+.dh-matrix {
+  --dh-matrix-colour: var(--dh-accent, #2563ff);
+  --dh-matrix-time: 1.6s;
+  display: inline-grid;
+  grid-template-columns: repeat(5, 0.3em);
+  gap: 0.2em;
+  vertical-align: middle;
+  margin-right: 0.45em;
+}
+.dh-matrix i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: var(--dh-matrix-colour);
+  opacity: 0.16;
+  transform: scale(0.72);
+  animation: dh-matrix-on var(--dh-matrix-time) cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  /* Counted back from the start, so the pattern is already running when it appears. */
+  animation-delay: calc(var(--dh-matrix-wait, 0s) - var(--dh-matrix-time) * 2);
+}
+@keyframes dh-matrix-on {
+  0%,
+  55%,
+  100% {
+    opacity: 0.16;
+    transform: scale(0.72);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+/* think: rings spreading out from the middle. */
+.dh-matrix[data-kind="think"] i {
+  --dh-matrix-wait: calc(hypot(var(--x) - 2, var(--y) - 2) * 0.16s);
+}
+/* spiral: one light winding its way in, with a tail. */
+.dh-matrix[data-kind="spiral"] i {
+  --dh-matrix-wait: calc(var(--s) * 0.064s);
+}
+/* scan: a column of light passing left to right. */
+.dh-matrix[data-kind="scan"] i {
+  --dh-matrix-wait: calc(var(--x) * 0.13s);
+}
+/* wave: a diagonal sweep from one corner to the other. */
+.dh-matrix[data-kind="wave"] i {
+  --dh-matrix-wait: calc((var(--x) + var(--y)) * 0.1s);
+}
+/* write: dot after dot, row after row, like text arriving. */
+.dh-matrix[data-kind="write"] i {
+  --dh-matrix-wait: calc((var(--y) * 5 + var(--x)) * 0.064s);
+}
+/* spark: dots twinkling in no obvious order. */
+.dh-matrix[data-kind="spark"] {
+  --dh-matrix-time: 1.3s;
+}
+.dh-matrix[data-kind="spark"] i {
+  --dh-matrix-wait: calc(mod(var(--x) * 7 + var(--y) * 13 + var(--s) * 3, 11) * 0.118s);
+}
+/* With motion turned down, the whole grid only breathes. */
+@media (prefers-reduced-motion: reduce) {
+  .dh-matrix i {
+    opacity: 0.5;
+    transform: none;
+    animation: none;
+  }
+  .dh-matrix {
+    animation: dh-matrix-breathe 2s ease-in-out infinite alternate;
+  }
+}
+@keyframes dh-matrix-breathe {
+  to {
+    opacity: 0.5;
+  }
+}

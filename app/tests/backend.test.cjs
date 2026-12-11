@@ -127,6 +127,9 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('saveCopyButton') || app.includes('Save a copy of my model'), 'guided save copy action wired');
   assert.ok(app.includes('GOAL_IDS') && app.includes('goalOverrides') && app.includes('selectedGoalId'), 'guided goals map to validated presets (no dead goal state)');
   assert.ok(app.includes('eval-metric:') && app.includes('Structured answers (JSON)'), 'evaluation metric toggle wired');
+  assert.ok(app.includes('dotMatrix') && app.includes('dh-matrix'), 'dot-matrix loader helper wired');
+  const stylesSrc = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
+  assert.ok(stylesSrc.includes('.dh-matrix') && stylesSrc.includes('dh-matrix-on'), 'dot-matrix loader styles present');
   assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),

@@ -1,28 +1,3 @@
-"""DESIGN section 10 benchmark: repeated QLoRA runs, best on validation,
-held-out scored exactly once — for a machine that can actually fit the model.
-
-This script contains NO hard-coded benchmark numbers: the model, dataset
-split counts, run cap, tier, epochs/learning-rate and timeouts are required
-CLI arguments (the DESIGN targets are supplied by the operator, e.g.
---repo-id mistralai/Mistral-7B-Instruct-v0.3 with the section-10 counts).
-Nothing trains unless --confirm is passed; without it the script only
-validates split counts + model install state and prints the plan. Do not
-run this on a machine whose GPU cannot fit the model in 4-bit (it will
-fail honestly in preflight, but waste the download).
-
-Usage (dry validation only):
-    uv run python scripts/bench_mistral_qlora.py \
-        --base-url http://127.0.0.1:PORT --token "$env:TS_TOKEN" \
-        --repo-id OWNER/model --data-dir PATH \
-        --train-count N --validation-count N --held-out-count N \
-        --max-runs N --timeout-s SECONDS [--tier low] [--confirm] [--out report.json]
-
-The dataset must already be imported through the app (split files under
-<data-dir>/datasets/<stem>-train.jsonl etc.); counts are verified by
-streaming the files, never assumed. Model download is a separate, consented
-step in the app — the script exits with instructions if it is missing.
-"""
-
 from __future__ import annotations
 
 import argparse

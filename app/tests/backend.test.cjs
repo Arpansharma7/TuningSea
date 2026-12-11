@@ -130,6 +130,8 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('dotMatrix') && app.includes('dh-matrix'), 'dot-matrix loader helper wired');
   const stylesSrc = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(stylesSrc.includes('.dh-matrix') && stylesSrc.includes('dh-matrix-on'), 'dot-matrix loader styles present');
+  assert.ok(screensSrc.includes('dhw-dither') && screensSrc.includes('dhw-sea-mask') && screensSrc.includes('heroWaveArt'), 'dither-wave hero art wired');
+  assert.ok(stylesSrc.includes('.dh-wave-art') && stylesSrc.includes('dh-wave-tide'), 'dither-wave hero styles present');
   assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),

@@ -29,16 +29,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "app/uv.lock"
 
-      - name: Cache uv downloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            C:\Users\runneradmin\AppData\Local\uv\cache
-          key: uv-${{ runner.os }}-${{ hashFiles('app/uv.lock') }}
-          restore-keys: |
-            uv-${{ runner.os }}-
-
       - name: Install Python dependencies
         shell: bash
         run: |
@@ -61,7 +51,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          uv run pytest -q -m "not slow" 2>&1 | tee "$GITHUB_WORKSPACE/logs/pytest.log"
+          npm run test:python 2>&1 | tee "$GITHUB_WORKSPACE/logs/pytest.log"
 
       - name: Node integration tests (real backend over HTTP)
         shell: bash

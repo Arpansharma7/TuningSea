@@ -408,7 +408,7 @@ def test_projects_summary_groups_by_stem(data_dir: Path) -> None:
     assert quiz_project["latest_run_id"] == quiz
 
 
-def test_best_validation_run_ignores_held_out(data_dir: Path) -> None:
+def test_CTL_HIST_01_best_validation_run_ignores_held_out(data_dir: Path) -> None:
     run_a = insert_run(data_dir, started_at="2026-01-01T00:00:00+00:00")
     insert_score(run_a, "validation", 0.9)
     insert_score(run_a, "held_out", 0.0)

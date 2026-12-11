@@ -109,7 +109,7 @@ def test_preflight_disk_and_running_job(data_dir: Path, monkeypatch) -> None:
     assert "job_running" in codes
 
 
-def test_stop_callback_sets_should_save_and_should_training_stop(tmp_path: Path) -> None:
+def test_CTL_TRAIN_02_stop_callback_sets_should_save_and_should_training_stop(tmp_path: Path) -> None:
     stop_file = tmp_path / "STOP"
 
     class Control:
@@ -339,7 +339,7 @@ def test_build_train_args_gradient_checkpointing_and_precision(tmp_path: Path) -
         ("unsupported", "high", "unsupported"),
     ],
 )
-def test_cap_tier_never_exceeds_measured(requested: str, measured: str, expected: str) -> None:
+def test_CTL_TRAIN_01_cap_tier_never_exceeds_measured(requested: str, measured: str, expected: str) -> None:
     assert jobs_mod._cap_tier(requested, measured) == expected
 
 

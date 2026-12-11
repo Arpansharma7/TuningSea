@@ -34,7 +34,7 @@ PORT = 54321
         (None, False),
     ],
 )
-def test_host_ok(header: str | None, expected: bool) -> None:
+def test_CTL_AUTH_02_host_ok(header: str | None, expected: bool) -> None:
     assert host_ok(header, PORT) is expected
 
 
@@ -57,11 +57,11 @@ def test_host_ok(header: str | None, expected: bool) -> None:
         (None, "http://evil.example/page", False),  # cross-origin Referer alone
     ],
 )
-def test_origin_ok(origin: str | None, referer: str | None, expected: bool) -> None:
+def test_CTL_AUTH_03_origin_ok(origin: str | None, referer: str | None, expected: bool) -> None:
     assert origin_ok(origin, referer) is expected
 
 
-def test_token_ok() -> None:
+def test_CTL_AUTH_01_token_ok() -> None:
     assert token_ok("Bearer s3cret", "s3cret") is True
     assert token_ok("bearer s3cret", "s3cret") is True
     assert token_ok("Bearer wrong", "s3cret") is False

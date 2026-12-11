@@ -35,6 +35,42 @@ def test_token_f1_and_pass_rule() -> None:
     assert scored["pass_rate"] == pytest.approx(2 / 3, abs=1e-4)
 
 
+def test_structure_check_good_invalid_missing_wrong_and_extra() -> None:
+    good = ev.structure_check('{"city": "Paris", "n": 1}', '{"city": "Paris", "n": 1}')
+    assert good == {"valid_json": True, "missing_fields": [], "wrong_fields": [], "extra_fields": [], "pass": True}
+    invalid = ev.structure_check('{"city": "Paris"}', "Paris is the capital")
+    assert invalid["valid_json"] is False and invalid["pass"] is False and invalid["missing_fields"] == ["city"]
+    missing = ev.structure_check('{"city": "Paris", "n": 1}', '{"city": "Paris"}')
+    assert missing["valid_json"] is True and missing["missing_fields"] == ["n"] and missing["pass"] is False
+    wrong = ev.structure_check('{"city": "Paris"}', '{"city": "Berlin"}')
+    assert wrong["wrong_fields"] == ["city"] and wrong["pass"] is False
+    extra = ev.structure_check('{"city": "Paris"}', '{"city": "Paris", "extra": 9}')
+    assert extra["extra_fields"] == ["extra"] and extra["pass"] is True
+    non_object_expected = ev.structure_check("Paris", '{"city": "Paris"}')
+    assert non_object_expected["valid_json"] is True and non_object_expected["pass"] is True
+    bool_trap = ev.structure_check('{"flag": true}', '{"flag": 1}')
+    assert bool_trap["wrong_fields"] == ["flag"] and bool_trap["pass"] is False
+
+
+def test_score_answers_structure_metric() -> None:
+    scored = ev.score_answers(
+        [
+            {"instruction": "Q1", "expected": '{"a": 1}', "got": '{"a": 1}'},
+            {"instruction": "Q2", "expected": '{"a": 1}', "got": "not json"},
+            {"instruction": "Q3", "expected": '{"a": 1, "b": 2}', "got": '{"a": 1}'},
+        ],
+        metric="structure",
+    )
+    assert scored["metric"] == "structure"
+    assert scored["n"] == 3 and scored["pass_rate"] == pytest.approx(1 / 3, abs=1e-4)
+    assert scored["rows"][1]["valid_json"] is False
+    assert scored["rows"][2]["missing_fields"] == ["b"]
+    with pytest.raises(ValueError, match="unknown metric"):
+        ev.score_answers([], metric="bogus")
+    # Default remains similarity for every existing caller.
+    assert ev.score_answers([{"instruction": "Q", "expected": "A B", "got": "A B"}])["metric"] == "similarity"
+
+
 def _insert_run(data_dir: Path, status: str = "completed") -> int:
     conn = db.connect()
     try:
@@ -141,6 +177,51 @@ def test_score_rejects_bad_split(data_dir: Path) -> None:
     with pytest.raises(ev.EvaluationError) as exc:
         ev.score_split(run_id, "train")
     assert exc.value.code == "invalid_split"
+
+
+def test_score_split_structure_metric_and_held_out_once_across_metrics(data_dir: Path, monkeypatch) -> None:
+    run_id = _insert_run(data_dir)
+    datasets = data_dir / "datasets"
+    datasets.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"instruction": "Q1?", "output": '{"city": "Paris"}'},
+        {"instruction": "Q2?", "output": '{"city": "Paris", "n": 2}'},
+    ]
+    (datasets / "drill-held-out.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+    )
+    (datasets / "drill-validation.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+    )
+    calls = {"n": 0}
+
+    def fake_runner(payload):
+        calls["n"] += 1
+        return {
+            "answers": [
+                {"instruction": r["instruction"], "expected": r["expected"], "got": r["expected"]}
+                for r in payload["rows"]
+            ]
+        }
+
+    monkeypatch.setattr(ev, "_run_runner", fake_runner)
+
+    with pytest.raises(ev.EvaluationError) as exc:
+        ev.score_split(run_id, "validation", metric="bogus")
+    assert exc.value.code == "invalid_metric"
+
+    first = ev.score_split(run_id, "held_out", metric="structure")
+    assert first["metric"] == "structure" and first["pass_rate"] == 1.0 and first["already_scored"] is False
+    assert calls["n"] == 1
+
+    # Switching metric afterwards must NOT re-score held-out: stored wins.
+    second = ev.score_split(run_id, "held_out", metric="similarity")
+    assert second["already_scored"] is True and second["metric"] == "structure"
+    assert calls["n"] == 1
+
+    # Validation can be re-checked with the other metric.
+    rescored = ev.score_split(run_id, "validation", metric="structure")
+    assert rescored["metric"] == "structure" and rescored["pass_rate"] == 1.0
 
 
 def test_chat_returns_tuned_only_answer(data_dir: Path, monkeypatch) -> None:

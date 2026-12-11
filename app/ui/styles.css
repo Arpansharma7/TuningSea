@@ -40,12 +40,12 @@
   --fg: #272725;
   --mut: #696760;
   --hi: #0d0d0c;
-  --active: #176b7f;
+  --active: #2563ff;
   --on-active: #fff;
-  --sea: #1689a0;
-  --sea-soft: #82c3cd;
-  --sea-deep: #123f4c;
-  --sea-violet: #6d72a5;
+  --sea: #2563ff;
+  --sea-soft: #799eff;
+  --sea-deep: #1e51d1;
+  --sea-violet: #4269db;
   --secondary: #64625d;
 }
 
@@ -88,9 +88,12 @@ main { min-width: 0; }
 .eyebrow, .label { color: var(--mut); font-size: 12px; }
 .page-head h1 { margin: 5px 0 0; color: var(--hi); font-size: clamp(24px, 4vw, 44px); line-height: 1; letter-spacing: -.04em; }
 .page-head p { max-width: 520px; margin: 7px 0 0; color: var(--secondary); }
-.chrome-word { display: inline-block; font-family: var(--display); font-size: clamp(62px, 10vw, 112px); line-height: .8; letter-spacing: -.06em; background: linear-gradient(100deg, #4a4a4a 5%, #fff 28%, #7a7a7a 46%, #fff 64%, #555 90%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px #fff3); animation: shimmer 6s linear infinite; }
+/* Shimmer loop is seamless: the 200% tile shifts by exactly one tile width
+   (background-position 0% -> -200%), and the gradient starts/ends on the
+   same #555 (with flat 5% plateaus) so tile seams are invisible too. */
+.chrome-word { display: inline-block; font-family: var(--display); font-size: clamp(62px, 10vw, 112px); line-height: .8; letter-spacing: -.06em; background: linear-gradient(100deg, #555 0%, #555 5%, #fff 28%, #7a7a7a 46%, #fff 64%, #555 95%, #555 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px #fff3); animation: shimmer 6s linear infinite; }
 .chrome-word.wordmark { width: 100%; max-width: 100%; padding: .14em 6px .28em; overflow: visible; font-size: clamp(44px, 7vw, 96px); line-height: 1.18; letter-spacing: -.055em; text-align: center; white-space: nowrap; }
-@keyframes shimmer { to { background-position: -220% 0; } }
+@keyframes shimmer { from { background-position: 0% 0; } to { background-position: -200% 0; } }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
 .card { grid-column: span 4; position: relative; overflow: hidden; min-height: 150px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }
 .card.span-8 { grid-column: span 8; }
@@ -149,7 +152,7 @@ main { min-width: 0; }
 .hero-wordmark-card .visual-index { border-color: #555; background: #121212d9; color: #e8e8e8; }
 .hero-wordmark-card .chrome-word { margin-block: auto; }
 [data-theme="light"] .hero-wordmark-card { color: #272725; background-color: #f7f6f2; background-image: linear-gradient(#d8d6cf 1px, transparent 1px), linear-gradient(90deg, #d8d6cf 1px, transparent 1px); }
-[data-theme="light"] .hero-wordmark-card::after { background: radial-gradient(circle at 50% 48%, #123f4c0a, transparent 36%); }
+[data-theme="light"] .hero-wordmark-card::after { background: radial-gradient(circle at 50% 48%, #2563ff0a, transparent 36%); }
 [data-theme="light"] .hero-wordmark-card .label { color: #696760; }
 [data-theme="light"] .hero-wordmark-card .visual-index { border-color: #918e86; background: #f7f6f2e8; color: #272725; }
 .hero-tag { font-size: 15px; letter-spacing: .04em; }
@@ -192,7 +195,7 @@ main { min-width: 0; }
 .empty-state p { max-width: 55ch; color: var(--secondary); }
 [data-theme="light"] .logo-mark { color: var(--sea-deep); }
 [data-theme="light"] .button { background: var(--sea-deep); color: #fff; }
-[data-theme="light"] .button:hover { background: #0b2d37; }
+[data-theme="light"] .button:hover { background: #163a96; }
 [data-theme="light"] .button.ghost, [data-theme="light"] .button.danger { background: transparent; color: var(--fg); }
 [data-theme="light"] .status-dot { background: var(--sea); }
 [data-theme="light"] .visual-index { background: #111c; border-color: #ffffff66; color: #fff; }
@@ -202,7 +205,7 @@ main { min-width: 0; }
 [data-theme="light"] .step.done { border-color: var(--sea); color: var(--sea-deep); }
 [data-theme="light"] .verdict-mark { border-color: var(--sea-deep); background: var(--sea); box-shadow: inset 0 0 0 6px var(--panel); }
 [data-theme="light"] .status.complete::before { border-color: var(--sea); background: var(--sea); }
-[data-theme="light"] .pill { border-color: #1689a066; }
+[data-theme="light"] .pill { border-color: #2563ff66; }
 [data-theme="light"] button:focus-visible, [data-theme="light"] select:focus-visible, [data-theme="light"] input:focus-visible, [data-theme="light"] textarea:focus-visible, [data-theme="light"] [tabindex]:focus-visible { outline-color: var(--sea-deep); }
 .modal { width: min(620px, calc(100vw - 30px)); padding: 0; border: 0; background: transparent; color: var(--fg); }
 .modal::backdrop { background: #000b; }
@@ -265,6 +268,9 @@ main { min-width: 0; }
       the original look is untouched at normal heights: main column scrolls
       internally on wide screens; compact chrome/cards only under 700px
       viewport height (the former 820px short-window block retargeted).
+   9. .dh-matrix dot-matrix loader (owner-supplied, ported from React).
+   10. .dh-wave-* dither-wave hero background (owner-supplied, ported from
+       React; art markup in screens.js).
    ============================================================================ */
 
 /* 1. Vendored fonts (OFL: assets/fonts/Archivo-OFL.txt, SpaceMono-OFL.txt) */
@@ -359,4 +365,159 @@ main { min-height: 0; }
 }
 @media (min-width: 769px) and (max-height: 699px) {
   main { max-height: calc(100vh - 70px); }
+}
+
+/* 9. Dot-matrix loader (owner-supplied design element, ported from the React
+   snippet to this classic-script frontend; markup comes from h.dotMatrix()).
+   Twenty-five dots. Each one knows its column (--x), its row (--y) and its
+   place along a spiral (--s); a pattern is a rule for when each dot lights
+   up. Only opacity and size change, which a browser can animate cheaply. */
+.dh-matrix {
+  --dh-matrix-colour: var(--dh-accent, #2563ff);
+  --dh-matrix-time: 1.6s;
+  display: inline-grid;
+  grid-template-columns: repeat(5, 0.3em);
+  gap: 0.2em;
+  vertical-align: middle;
+  margin-right: 0.45em;
+}
+.dh-matrix i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: var(--dh-matrix-colour);
+  opacity: 0.16;
+  transform: scale(0.72);
+  animation: dh-matrix-on var(--dh-matrix-time) cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  /* Counted back from the start, so the pattern is already running when it appears. */
+  animation-delay: calc(var(--dh-matrix-wait, 0s) - var(--dh-matrix-time) * 2);
+}
+@keyframes dh-matrix-on {
+  0%,
+  55%,
+  100% {
+    opacity: 0.16;
+    transform: scale(0.72);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+/* think: rings spreading out from the middle. */
+.dh-matrix[data-kind="think"] i {
+  --dh-matrix-wait: calc(hypot(var(--x) - 2, var(--y) - 2) * 0.16s);
+}
+/* spiral: one light winding its way in, with a tail. */
+.dh-matrix[data-kind="spiral"] i {
+  --dh-matrix-wait: calc(var(--s) * 0.064s);
+}
+/* scan: a column of light passing left to right. */
+.dh-matrix[data-kind="scan"] i {
+  --dh-matrix-wait: calc(var(--x) * 0.13s);
+}
+/* wave: a diagonal sweep from one corner to the other. */
+.dh-matrix[data-kind="wave"] i {
+  --dh-matrix-wait: calc((var(--x) + var(--y)) * 0.1s);
+}
+/* write: dot after dot, row after row, like text arriving. */
+.dh-matrix[data-kind="write"] i {
+  --dh-matrix-wait: calc((var(--y) * 5 + var(--x)) * 0.064s);
+}
+/* spark: dots twinkling in no obvious order. */
+.dh-matrix[data-kind="spark"] {
+  --dh-matrix-time: 1.3s;
+}
+.dh-matrix[data-kind="spark"] i {
+  --dh-matrix-wait: calc(mod(var(--x) * 7 + var(--y) * 13 + var(--s) * 3, 11) * 0.118s);
+}
+/* With motion turned down, the whole grid only breathes. */
+@media (prefers-reduced-motion: reduce) {
+  .dh-matrix i {
+    opacity: 0.5;
+    transform: none;
+    animation: none;
+  }
+  .dh-matrix {
+    animation: dh-matrix-breathe 2s ease-in-out infinite alternate;
+  }
+}
+@keyframes dh-matrix-breathe {
+  to {
+    opacity: 0.5;
+  }
+}
+
+/* 10. Dither-wave hero background (owner-supplied design element, ported from
+   the React dither-wave.jsx/.css snippet to this classic-script frontend;
+   markup is the heroWaveArt string in screens.js). The snippet's section
+   wrapper, content block and demo heading styles are dropped — the wave
+   layers sit behind the hero wordmark, keeping the snippet's paths,
+   gradient, dot grid, dither/soft filters, masks and dhw-/dh-wave- names.
+   Adaptations for the shorter hero card: the art fills the card and is
+   bottom-anchored (xMidYMax in the markup, snippet used xMidYMin at 620px
+   tall) so the dithered crest stays in frame, the card is a little taller,
+   and --dh-bg is the card colour per theme so the pale/foam gradient stops
+   fade into the card instead of the snippet's #fff section background.
+   The wordmark sits above centre (crest passes below its baseline) and its
+   phone-width clamp is reduced so the nowrap wordmark fits small cards. */
+.hero-wordmark-card {
+  --dh-wave-colour: var(--dh-accent, #2563ff);
+  --dh-bg: #191919;
+  min-height: 320px;
+  background-color: var(--dh-bg);
+}
+[data-theme="light"] .hero-wordmark-card {
+  --dh-bg: #f7f6f2;
+}
+.hero-wordmark-card .dh-wave-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hero-wordmark-card .chrome-word {
+  position: relative;
+  z-index: 1;
+  /* Sit above centre so the wave crest passes below the wordmark baseline. */
+  margin-block: auto 56px;
+}
+.dh-wave-deep,
+.dh-wave-top {
+  stop-color: color-mix(in srgb, var(--dh-wave-colour) 82%, #000);
+  fill: color-mix(in srgb, var(--dh-wave-colour) 82%, #000);
+}
+.dh-wave-mid {
+  stop-color: var(--dh-wave-colour);
+}
+.dh-wave-pale {
+  stop-color: color-mix(in srgb, var(--dh-wave-colour) 60%, var(--dh-bg, #fff));
+}
+.dh-wave-foam {
+  fill: color-mix(in srgb, var(--dh-wave-colour) 28%, var(--dh-bg, #fff));
+}
+@keyframes dh-wave-tide {
+  from { transform: translate3d(0, -6px, 0); }
+  to { transform: translate3d(0, 22px, 0); }
+}
+.dh-wave-tide {
+  animation: dh-wave-tide 7s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.dh-wave-tide--slow {
+  animation-duration: 9s;
+  animation-delay: -3s;
+}
+@media (max-width: 768px) {
+  .hero-wordmark-card { min-height: 260px; }
+  /* The nowrap wordmark clipped at phone widths (11vw clamp); fit it
+     inside the card and keep the raised placement. */
+  .hero-wordmark-card .chrome-word { margin-block: auto 40px; font-size: clamp(30px, 9.5vw, 58px); }
+}
+@media (max-height: 699px) {
+  .hero-wordmark-card { min-height: 250px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dh-wave-tide { animation: none; }
 }

@@ -112,6 +112,12 @@ window.TS = window.TS || {};
       window.TS.evaluation.ask(runId, prompt);
       return;
     }
+    if (action.startsWith('eval-metric:')) {
+      const next = action.slice('eval-metric:'.length);
+      if (next === 'similarity' || next === 'structure') window.TS.evaluation.state.metric = next;
+      render(currentRoute);
+      return;
+    }
     if (action.startsWith('eval-run-test:')) {
       window.TS.evaluation.score(Number(action.slice('eval-run-test:'.length)), 'validation');
       return;
@@ -172,7 +178,8 @@ window.TS = window.TS || {};
       const tier = (h.$('#train-tier') || {}).value || 'low';
       const quant = (h.$('#train-quant') || {}).value || '4bit';
       const errEl = h.$('#train-error');
-      api.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant } })
+      const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
+      api.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant }, goal })
         .then((res) => {
           if (res.status === 200) {
             window.TS.training.state.job = res.data;

@@ -209,7 +209,7 @@ def test_build_train_args_includes_resume_and_quantization(tmp_path: Path) -> No
     assert args["overwrite_output_dir"] is False
 
 
-def test_job_progress_reads_current_steps_keys(tmp_path: Path) -> None:
+def test_job_progress_reads_current_steps_keys(data_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "output"
     out.mkdir(parents=True)
     (out / "trainer_log.jsonl").write_text(
@@ -374,6 +374,54 @@ def test_start_job_allows_tier_below_measured(data_dir: Path, monkeypatch) -> No
     assert result["requested_tier"] == "low"
     assert result["measured_tier"] == "high"
     assert result["preset"]["cutoff_len"] == 256
+
+
+def test_goal_presets_are_validated_and_applied() -> None:
+    from ts_backend.training.presets import GOALS, PresetError, goal_overrides
+
+    assert GOALS == ("answer", "style", "extract", "summarize")
+    for goal in GOALS:
+        overrides = goal_overrides(goal)
+        for tier in ("high", "medium", "low", "unsupported"):
+            preset = effective_preset(tier, overrides)
+            assert preset["epochs"] == overrides["epochs"]
+            assert preset["learning_rate"] == overrides["learning_rate"]
+            assert preset["cutoff_len"] == overrides["cutoff_len"]
+            assert preset["quantization_bit"] == {"4bit": 4, "8bit": 8}[overrides["quantization"]]
+    with pytest.raises(PresetError):
+        goal_overrides("bogus-goal")
+
+
+def test_start_job_applies_goal_preset_and_rejects_unknown_goal(data_dir: Path, monkeypatch) -> None:
+    spawned = _stub_start_job(monkeypatch, data_dir, "low")
+    result = jobs_mod.start_job(
+        {"repo_id": MODEL["id"], "dataset_stem": "tiny", "tier": "low", "goal": "extract", "overrides": {}}
+    )
+    assert result["goal"] == "extract"
+    assert result["preset"]["cutoff_len"] == 1024  # extract goal, not the low-tier default 256
+    assert result["preset"]["epochs"] == 2
+    assert spawned["args"]["cutoff_len"] == 1024
+    stored = jobs_mod.get_job(result["id"])
+    assert stored is not None and stored["preset"]["cutoff_len"] == 1024
+
+    with pytest.raises(jobs_mod.JobError) as exc:
+        jobs_mod.start_job({"repo_id": MODEL["id"], "dataset_stem": "tiny", "tier": "low", "goal": "bogus"})
+    assert exc.value.code == "invalid_settings"
+
+
+def test_start_job_explicit_overrides_win_over_goal(data_dir: Path, monkeypatch) -> None:
+    _stub_start_job(monkeypatch, data_dir, "low")
+    result = jobs_mod.start_job(
+        {
+            "repo_id": MODEL["id"],
+            "dataset_stem": "tiny",
+            "tier": "low",
+            "goal": "extract",
+            "overrides": {"quantization": "8bit"},
+        }
+    )
+    assert result["preset"]["quantization_bit"] == 8
+    assert result["preset"]["cutoff_len"] == 1024
 
 
 def test_start_job_fails_closed_when_measurement_unavailable(data_dir: Path, monkeypatch) -> None:

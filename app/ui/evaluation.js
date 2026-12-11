@@ -17,6 +17,7 @@ window.TS = window.TS || {};
     error: '',
     prompt: '',
     selectedRunId: null,
+    metric: 'similarity', // 'similarity' | 'structure' — how the next check scores answers
   };
 
   let askSeq = 0;
@@ -99,18 +100,45 @@ window.TS = window.TS || {};
     return `<section class="card span-12">
       ${promptFormHtml('eval-ask-guided')}
       ${compareHtml(state.result)}
+      <p class="meta">Compared by similar words. In Evaluation you can also check answers as structured answers (valid JSON with the right fields).</p>
       ${state.result ? h.button(S.trySaveButton || 'Save my model', 'simple-goto-save', 'big-action') : ''}
     </section>`;
+  }
+
+  function metricLabel(metric) {
+    return metric === 'structure'
+      ? 'Scored by structured answers: valid JSON with the right fields and values'
+      : 'Scored by similar words';
+  }
+
+  function rowStatusText(r) {
+    if (r.pass) return 'Matches';
+    if (r.valid_json === false) return 'Not valid JSON';
+    const parts = [];
+    if (r.missing_fields && r.missing_fields.length) parts.push(`Missing: ${r.missing_fields.join(', ')}`);
+    if (r.wrong_fields && r.wrong_fields.length) parts.push(`Wrong: ${r.wrong_fields.join(', ')}`);
+    return parts.length ? parts.join(' · ') : 'Different';
   }
 
   function scoreCardHtml(split, label) {
     const s = state.scores[split];
     if (!s) return `<section class="card"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p>${h.button(`Check ${label.toLowerCase()}`, `eval-score-${split}`, 'ghost small', state.busy)}</section>`;
-    const rows = (s.rows || []).slice(0, 8).map((r) => `<div class="project-row"><div><div class="item-title">${esc(r.instruction)}</div><div class="meta">Expected: ${esc(r.expected)}</div></div><div class="muted">Got: ${esc(r.got)}</div><span></span><span class="status ${r.pass ? 'complete' : ''}">${r.pass ? 'Matches' : 'Different'}</span></div>`).join('');
+    const metric = s.metric || 'similarity';
+    const rows = (s.rows || []).slice(0, 8).map((r) => `<div class="project-row"><div><div class="item-title">${esc(r.instruction)}</div><div class="meta">Expected: ${esc(r.expected)}</div></div><div class="muted">Got: ${esc(r.got)}${r.extra_fields && r.extra_fields.length ? `<div class="meta">Extra fields: ${esc(r.extra_fields.join(', '))}</div>` : ''}</div><span></span><span class="status ${r.pass ? 'complete' : ''}">${esc(rowStatusText(r))}</span></div>`).join('');
     return `<section class="card span-12"><div class="card-head"><div><div class="label">${esc(label)}</div><h2>${Math.round((s.pass_rate || 0) * 100)}% passed</h2></div><span class="pill">${esc(s.n)} checked${s.already_scored ? ' · saved result' : ''}</span></div>
+      <p class="meta">${esc(metricLabel(metric))}</p>
       <div class="metric"><div class="row"><span>Average similarity</span><span>${Math.round((s.avg_f1 || 0) * 100)}%</span></div>${h.meter(Math.round((s.avg_f1 || 0) * 100), true, 'Average similarity')}</div>
       ${split === 'held_out' ? '<p class="meta">Held-out examples are checked once, with the saved result shown after that.</p>' : ''}
       ${rows}</section>`;
+  }
+
+  function metricToggleHtml() {
+    const structure = state.metric === 'structure';
+    return `<section class="card span-12"><div class="label">How to check answers</div>
+      <div class="row" style="margin-top:6px"><span>${h.button('Similar words', 'eval-metric:similarity', structure ? 'ghost small' : 'small')} ${h.button('Structured answers (JSON)', 'eval-metric:structure', structure ? 'small' : 'ghost small')}</span>
+      <span class="meta">${structure ? 'Answers must be valid JSON with the right fields and values. Extra fields are reported but do not fail an answer.' : 'Answers pass when the words closely match the expected answer.'}</span></div>
+      <p class="meta">Validation examples pick the best run and can be checked again with either method. Held-out examples are checked once, using the method chosen at that time.</p>
+    </section>`;
   }
 
   async function loadScores(runId) {
@@ -151,6 +179,7 @@ window.TS = window.TS || {};
           ${promptFormHtml('eval-ask-advanced')}
           ${compareHtml(state.result)}
         </section>
+        ${metricToggleHtml()}
         ${scoreCardHtml('validation', 'Checking examples')}
         ${scoreCardHtml('held_out', 'Held-out examples')}`
         : `<section class="card span-12">${h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`}
@@ -168,7 +197,7 @@ window.TS = window.TS || {};
     state.busy = true;
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     try {
-      const res = await api.scoreRun(id, split);
+      const res = await api.scoreRun(id, split, state.metric);
       if (seq !== scoreSeq || state.selectedRunId !== id) return;
       if (res.status === 200 && res.data) state.scores[split] = res.data;
       else state.error = (res.data && res.data.error && res.data.error.message) || 'Checking failed. Try again.';

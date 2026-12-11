@@ -132,6 +132,14 @@ window.TS = window.TS || {};
     return `<button class="button ${type}" type="button" disabled title="Coming soon">${esc(text)} · Coming soon</button>`;
   }
 
+  // Dot-matrix loader (owner-supplied design): 25 dots in a 5x5 grid, each
+  // knowing its spiral place. kind = think|spiral|scan|wave|write|spark.
+  const DOT_SPIRAL = [0, 1, 2, 3, 4, 15, 16, 17, 18, 5, 14, 23, 24, 19, 6, 13, 22, 21, 20, 7, 12, 11, 10, 9, 8];
+  function dotMatrix(kind = 'think', label = 'Loading') {
+    const dots = DOT_SPIRAL.map((place, i) => `<i style="--x:${i % 5};--y:${Math.floor(i / 5)};--s:${place}"></i>`).join('');
+    return `<span class="dh-matrix" data-kind="${esc(kind)}" role="status" aria-label="${esc(label)}">${dots}</span>`;
+  }
+
   // --- render bookkeeping shared by async screens ---
   let generation = 0;
   let hasRendered = false;
@@ -147,7 +155,7 @@ window.TS = window.TS || {};
     applyTheme, tickClock, toast, openModal, closeModal,
     pageHead, button, meter, info, statusText, statusClass,
     emptyState, chart, messageScreen,
-    sampleBadge, comingSoonButton,
+    sampleBadge, comingSoonButton, dotMatrix,
     bumpGeneration, isStale, finishRender,
     GB,
   };

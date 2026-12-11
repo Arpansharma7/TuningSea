@@ -108,7 +108,7 @@ window.TS = window.TS || {};
   // Honest placeholder while the real measurement is in flight (no mock numbers).
   function checkingCard() {
     return `<section class="card"><div class="label">Your computer</div>
-      <p class="muted">Checking this computer…</p></section>`;
+      <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`;
   }
 
   async function runPreflight() {

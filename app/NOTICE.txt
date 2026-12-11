@@ -8,7 +8,7 @@ license as recorded in its package metadata. Full license texts ship inside
 each Python package (dist-info) and, for fonts, beside the font files in the
 app (ui/assets/fonts/*-OFL.txt).
 
-Bundled in the installer
+TuningSea Studio itself is licensed under the Apache License 2.0 (see LICENSE).\n\nBundled in the installer
 ------------------------
 - Electron 38.x (MIT) -- desktop shell framework
 - CPython 3.13.15 embeddable package (PSF License Agreement) -- bundled interpreter

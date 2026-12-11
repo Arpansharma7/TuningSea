@@ -58,7 +58,7 @@ window.TS = window.TS || {};
         <div class="row"><span></span><span>${h.button('Download', 'runtime-confirm', 'small')} ${h.button('Cancel', 'runtime-cancel', 'ghost small')}</span></div>`;
     }
     if (busy) {
-      return `<div class="meta">${h.esc(runtimeLine())}</div>${h.meter(s.percent || 0, true, `Download progress: ${s.percent || 0}%`)}
+      return `<div class="meta">${s.state === 'installing' ? h.dotMatrix('spiral', 'Installing') : ''}${h.esc(runtimeLine())}</div>${h.meter(s.percent || 0, true, `Download progress: ${s.percent || 0}%`)}
         <div class="row"><span></span>${h.button('Cancel download', 'runtime-stop', 'ghost small')}</div>`;
     }
     const retry = ['error', 'offline', 'no_disk', 'cancelled'].includes(s.state);

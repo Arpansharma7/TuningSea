@@ -505,6 +505,11 @@ def _validation_rates(conn: sqlite3.Connection) -> dict[int, float]:
             continue
         if not isinstance(metrics, dict):
             continue
+        # Best-run selection compares like with like: only similarity-scored
+        # validation (the default, incl. legacy rows without a metric field)
+        # counts; structure-scored pass rates are a different measure.
+        if metrics.get("metric") not in (None, "similarity"):
+            continue
         rate = _numeric(metrics.get("pass_rate"))
         if rate is not None:
             rates[int(run_id)] = rate
@@ -599,6 +604,8 @@ def best_validation_run() -> dict[str, Any] | None:
         except (TypeError, ValueError):
             continue
         if not isinstance(metrics, dict):
+            continue
+        if metrics.get("metric") not in (None, "similarity"):
             continue
         rate = _numeric(metrics.get("pass_rate"))
         if rate is not None:

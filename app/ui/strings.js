@@ -42,6 +42,7 @@ window.STRINGS = {
     goalTitle: 'What should your model do?',
     goals: ['Answer questions', 'Write in my style', 'Extract info into a table', 'Summarize long text'],
     goalNote: 'We choose the model and the amounts that fit your computer.',
+    goalPresetLine: 'For this goal we will use: {details}. You can see and change these amounts in Advanced.',
     goalLater: 'Your model is downloaded and ready. Continue when you are ready to train.',
     goalModelLine: 'We will use a model with about {params} billion parameters that fits your computer.',
     goalEstimated: 'This fit is an estimate until your computer is measured by a real run.',

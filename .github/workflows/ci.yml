@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    name: Check, lint, test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "app/uv.lock"
+
+      - name: Cache uv downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/uv
+            C:\Users\runneradmin\AppData\Local\uv\cache
+          key: uv-${{ runner.os }}-${{ hashFiles('app/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/logs"
+          { uv sync --locked --python 3.13.15 && npm ci; } 2>&1 | tee "$GITHUB_WORKSPACE/logs/install.log"
+
+      - name: Syntax check (node --check)
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run check 2>&1 | tee "$GITHUB_WORKSPACE/logs/check.log"
+
+      - name: Lint Python (ruff)
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run lint:python 2>&1 | tee "$GITHUB_WORKSPACE/logs/lint.log"
+
+      - name: Python tests (non-slow)
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run pytest -q -m "not slow" 2>&1 | tee "$GITHUB_WORKSPACE/logs/pytest.log"
+
+      - name: Node integration tests (real backend over HTTP)
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:node 2>&1 | tee "$GITHUB_WORKSPACE/logs/test-node.log"
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: logs/
+          if-no-files-found: ignore

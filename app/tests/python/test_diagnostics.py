@@ -194,7 +194,12 @@ def test_manifest_and_summary_contents(data_dir: Path, monkeypatch) -> None:
     assert "drill" not in json.dumps(runs[completed])
     assert runs[completed]["preset"] == PRESETS["low"] and runs[completed]["preset_valid"] is True
     assert runs[completed]["exit_code"] == 0 and runs[completed]["error_code"] is None
-    assert runs[completed]["scores"]["validation"] == {"n": 4, "pass_rate": 0.75, "avg_f1": 0.5}
+    assert runs[completed]["scores"]["validation"] == {
+        "metric": "similarity",
+        "n": 4,
+        "pass_rate": 0.75,
+        "avg_f1": 0.5,
+    }
     assert runs[completed]["scores"]["held_out"]["pass_rate"] == 0.5
     assert runs[completed]["exports"] == {"count": 2, "by_status": {"completed": 1, "failed": 1}}
     failed = next(run for run in summary["runs"] if run["status"] == "failed")

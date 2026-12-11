@@ -111,6 +111,28 @@ def validate_overrides(payload: dict[str, Any]) -> dict[str, Any]:
     return validated
 
 
+# Guided goals (slice 8): each goal card maps to one validated preset.
+# Settings stay hidden in Guided; the effective preset is stored on the run
+# and visible in Advanced (training form + job details). Values are client-
+# form overrides, always re-validated through validate_overrides below.
+GOAL_PRESETS: dict[str, dict[str, Any]] = {
+    "answer": {"epochs": 2, "learning_rate": 5e-5, "cutoff_len": 512, "quantization": "4bit"},
+    "style": {"epochs": 3, "learning_rate": 1e-4, "cutoff_len": 512, "quantization": "4bit"},
+    "extract": {"epochs": 2, "learning_rate": 5e-5, "cutoff_len": 1024, "quantization": "4bit"},
+    "summarize": {"epochs": 1, "learning_rate": 2e-5, "cutoff_len": 2048, "quantization": "8bit"},
+}
+GOALS = tuple(GOAL_PRESETS)
+
+
+def goal_overrides(goal: str) -> dict[str, Any]:
+    """Validated client-form overrides for a Guided goal (PresetError if unknown)."""
+    if goal not in GOAL_PRESETS:
+        raise PresetError(f"Unknown goal: {goal}")
+    # Round-trip through the same validator every override passes.
+    validate_overrides(dict(GOAL_PRESETS[goal]))
+    return dict(GOAL_PRESETS[goal])
+
+
 def effective_preset(tier: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """Preset for a tier with validated overrides applied."""
     if tier not in PRESETS:

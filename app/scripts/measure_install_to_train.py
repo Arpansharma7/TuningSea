@@ -119,14 +119,16 @@ def measure(args: argparse.Namespace) -> dict[str, Any]:
         report["steps"]["boot_to_ready_s"] = round(time.monotonic() - boot_start, 3)
         base = f"http://127.0.0.1:{port}"
 
-        elapsed, health = _timed("health", lambda: _http("GET", f"{base}/v1/system/health", token))
+        elapsed, health_result = _timed("health", lambda: _http("GET", f"{base}/v1/system/health", token))
         report["steps"]["health_s"] = elapsed
+        health = health_result[1] if isinstance(health_result, tuple) else {}
         report["health"] = {k: health.get(k) for k in ("status", "schema_version", "bind")}
 
         elapsed, _hw = _timed("hardware", lambda: _http("GET", f"{base}/v1/system/hardware", token))
         report["steps"]["hardware_s"] = elapsed
 
-        elapsed, runtime = _timed("runtime_status", lambda: _http("GET", f"{base}/v1/system/runtime", token))
+        elapsed, runtime_result = _timed("runtime_status", lambda: _http("GET", f"{base}/v1/system/runtime", token))
+        runtime = runtime_result[1] if isinstance(runtime_result, tuple) else {}
         report["steps"]["runtime_status_s"] = elapsed
         plan = (runtime or {}).get("plan") or {}
         report["downloads_separate"] = {

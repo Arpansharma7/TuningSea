@@ -448,7 +448,7 @@ window.TS = window.TS || {};
       <div class="row" style="margin-top:10px"><span class="meta">Showing ${esc(shownFrom)}–${esc(shownTo)} of ${esc(state.total)}</span>
         <span>${h.button('Previous', 'history-page-prev', 'ghost small', f.offset <= 0 || state.busy)}
         ${h.button('Next', 'history-page-next', 'ghost small', f.offset + f.limit >= state.total || state.busy)}</span></div>
-      ${state.detailBusy ? '<p class="meta">Loading run details…</p>' : ''}
+      ${state.detailBusy ? `<p class="meta">${h.dotMatrix('scan', 'Loading run details')}Loading run details…</p>` : ''}
       ${state.detail ? `<div id="history-detail" class="history-detail">${renderRunDetailHtml(state.detail)}</div>` : ''}
     </div>`;
   }
@@ -461,7 +461,7 @@ window.TS = window.TS || {};
       : '';
     let body;
     if (!state.projectsLoaded && !state.error) {
-      body = '<p class="muted">Loading your project history…</p>';
+      body = `<p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>`;
     } else if (state.projects.length) {
       body = `<p class="meta">Projects are grouped by dataset from your real training runs on this computer.</p>${state.projects.map(projectRowHtml).join('')}`;
     } else if (state.projectsLoaded && !state.error) {

@@ -27,7 +27,10 @@ import build_model_catalog as catalog_gen  # noqa: E402
 
 
 def test_catalog_matches_llamafactory_supported_models() -> None:
-    from llamafactory.extras.constants import DEFAULT_TEMPLATE, SUPPORTED_MODELS
+    try:
+        from llamafactory.extras.constants import DEFAULT_TEMPLATE, SUPPORTED_MODELS
+    except ImportError:
+        pytest.skip("llamafactory is not installed in this environment")
 
     hf_ids = {
         path

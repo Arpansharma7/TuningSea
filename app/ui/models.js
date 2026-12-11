@@ -16,10 +16,32 @@ window.TS = window.TS || {};
     consent: false,         // guided step: consent panel showing
     quantization: '4bit',
     selectedGoal: 0,
+    goalPresets: null,      // backend goal->validated preset map (from recommend)
     timer: null,
     pollGen: 0,
   };
   let downloadStarting = false;
+
+  // Index-aligned with strings.js goals[]; ids are the backend GOAL_PRESETS keys.
+  const GOAL_IDS = ['answer', 'style', 'extract', 'summarize'];
+
+  function selectedGoalId() {
+    return GOAL_IDS[state.selectedGoal] || GOAL_IDS[0];
+  }
+
+  function goalOverrides() {
+    const preset = state.goalPresets && state.goalPresets[selectedGoalId()];
+    return preset ? { ...preset } : {};
+  }
+
+  function goalPresetText() {
+    const preset = state.goalPresets && state.goalPresets[selectedGoalId()];
+    if (!preset) return '';
+    const quant = preset.quantization === '8bit'
+      ? 'memory-saving mode, gentler'
+      : preset.quantization === 'none' ? 'full quality, no memory-saving mode' : 'memory-saving mode on';
+    return `${preset.epochs} rounds of learning, examples up to ${preset.cutoff_len}, ${quant}`;
+  }
 
   async function ensureCatalog() {
     if (state.catalog) return state.catalog;
@@ -45,7 +67,10 @@ window.TS = window.TS || {};
     try {
       const vramGb = hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
       const res = await api.recommendModels(hw.machine_sense.tier, vramGb);
-      if (api.ok(res)) state.recommendation = res.data;
+      if (api.ok(res)) {
+        state.recommendation = res.data;
+        if (res.data && res.data.goal_presets) state.goalPresets = res.data.goal_presets;
+      }
     } catch { /* recommendation stays empty; screens explain */ }
     return state.recommendation;
   }
@@ -201,6 +226,7 @@ window.TS = window.TS || {};
       ${goals.map((g, i) => `<button class="goal-option ${i === state.selectedGoal ? 'sel' : ''}" data-action="simple-goal" data-goal="${i}" aria-pressed="${i === state.selectedGoal}" type="button">${h.esc(g)}</button>`).join('')}
       <p class="muted">${h.esc(S.goalNote || '')}</p>
       ${modelLine}
+      ${goalPresetText() ? `<p class="muted">${h.esc(String(S.goalPresetLine || '').replace('{details}', goalPresetText()))}</p>` : ''}
       <div id="goal-model-panel">${panelHtml()}</div>
       ${rec && rec.model ? h.button(S.continueButton || 'Continue', 'goal-continue', 'big-action') : `<button class="button big-action" type="button" disabled>${h.esc(S.continueButton || 'Continue')}</button>`}
       ${state.download && state.download.state === 'ready' ? `<p class="meta">${h.esc(S.goalLater || '')}</p>` : ''}
@@ -211,5 +237,6 @@ window.TS = window.TS || {};
     state, ensureCatalog, ensureDownloadStatus, ensureRecommendation,
     installedRepo, panelHtml, updatePanels, pollDownload,
     startDownload, cancelDownload, renderScreen, guidedGoalHtml,
+    selectedGoalId, goalOverrides, goalPresetText,
   };
 })();

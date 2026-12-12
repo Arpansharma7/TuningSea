@@ -534,7 +534,7 @@ main#view { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
   .sidebar { position: static; height: 100%; min-height: 0; max-height: none; overflow: hidden; }
 }
 .grid { align-items: start; }
-.card { min-height: 0; }
+.card { min-height: 0; padding: var(--space-4); }
 .page-head { min-height: 0; }
 .card p { max-width: 65ch; }
 .log { max-height: none; overflow: visible; }

@@ -173,12 +173,18 @@ window.TS = window.TS || {};
 
   function isResumable(run) {
     if (!run) return false;
+    // No checkpoint (backend-known) means nothing exists to resume from —
+    // never offer Resume in that case, whatever other fields claim.
+    if (run.has_checkpoint === false) return false;
     if (typeof run.resumable === 'boolean') return run.resumable;
     if (typeof run.can_resume === 'boolean') return run.can_resume;
     if (!RESUMABLE.includes(String(run.status || ''))) return false;
     // A detail payload that explicitly lists no checkpoints cannot resume.
     if (Array.isArray(run.checkpoints) && run.checkpoints.length === 0) return false;
-    return true;
+    if (Array.isArray(run.checkpoints)) {
+      return run.checkpoints.some((c) => c && c.has_trainer_state !== false);
+    }
+    return typeof run.has_checkpoint === 'boolean' ? run.has_checkpoint : false;
   }
 
   function normalizeFilters(f) {
@@ -643,6 +649,8 @@ window.TS = window.TS || {};
     const actions = [];
     if (isResumable(run)) {
       actions.push(h.button('Resume training', `history-resume:${run.id}`, 'small'));
+    } else if (RESUMABLE.includes(String(run.status || ''))) {
+      actions.push(h.button('Start again', `history-start-again:${run.id}`, 'small'));
     }
     if (completed) {
       actions.push(h.button('Open in Library', `history-open-library:${run.id}`, 'ghost small'));
@@ -656,7 +664,7 @@ window.TS = window.TS || {};
       ${Array.isArray(run.resumed_by) && run.resumed_by.length ? `<div class="meta">Resumed by ${run.resumed_by.map((id) => `run #${esc(id)}`).join(', ')}</div>` : ''}
       ${run.output_dir ? `<div class="meta">Output: ${esc(run.output_dir)}</div>` : ''}</div>
       <div>${statusPillHtml(run.status)}</div></div>
-      ${run.error_plain ? `<div class="error-card" role="alert"><p><strong>${esc(run.error_code || 'failed')}:</strong> ${esc(run.error_plain)}</p></div>` : ''}
+      ${run.error_plain ? `<div class="error-card" role="alert"><p><strong>${esc(run.error_code || 'failed')}:</strong> ${esc(run.error_plain)}</p>${run.error_detail ? `<details class="details"><summary>Show details</summary><pre class="log">${esc(run.error_detail)}</pre></details>` : ''}</div>` : ''}
       <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
       ${presetHtml(run)}
       ${'hardware_snapshot' in run ? metricRow('Hardware snapshot', run.hardware_snapshot ? 'Saved for this run' : 'Not saved for this run') : ''}

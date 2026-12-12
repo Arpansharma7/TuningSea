@@ -141,6 +141,7 @@ window.TS = window.TS || {};
     if (action.startsWith('history-detail:')) { window.TS.history.openDetail(action.slice('history-detail:'.length)); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
     if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
+    if (action.startsWith('history-start-again:')) { navigate('training'); return; }
     if (action.startsWith('history-open-library:')) {
       window.TS.history.openInLibrary(action.slice('history-open-library:'.length));
       return;

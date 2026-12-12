@@ -28,6 +28,32 @@ window.TS = window.TS || {};
     return job && job.total_steps ? Math.round((job.current_step || 0) * 100 / job.total_steps) : 0;
   }
 
+  const RESUMABLE_STATUSES = ['paused', 'stopped', 'interrupted', 'failed'];
+
+  // Resume is offered only when a checkpoint is positively known to exist.
+  // The backend sends has_checkpoint/resumable explicitly; legacy payloads
+  // without checkpoint info fall back to a listed checkpoint only.
+  function hasCheckpoint(job) {
+    if (!job) return false;
+    if (typeof job.has_checkpoint === 'boolean') return job.has_checkpoint;
+    if (job.checkpoint) return true;
+    if (Array.isArray(job.checkpoints)) {
+      return job.checkpoints.some((c) => c && c.has_trainer_state !== false);
+    }
+    return false;
+  }
+
+  function resumable(job) {
+    if (!job || !RESUMABLE_STATUSES.includes(job.status)) return false;
+    if (typeof job.resumable === 'boolean') return job.resumable && hasCheckpoint(job);
+    return hasCheckpoint(job);
+  }
+
+  function errorDetailHtml(job) {
+    if (!job || !job.error_detail) return '';
+    return `<details class="details"><summary>Show details</summary><pre class="log">${h.esc(job.error_detail)}</pre></details>`;
+  }
+
   async function ensureJob() {
     if (state.job) return state.job;
     try {
@@ -56,12 +82,18 @@ window.TS = window.TS || {};
         <div class="row"><span></span>${h.button(S.trainPause || 'Pause', 'train-pause', 'small')}</div></div>`;
     }
     if (['paused', 'interrupted', 'stopped'].includes(job.status)) {
-      return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || S.trainWorking || '')}</p>
-        ${h.button(S.trainResume || 'Continue training', 'train-resume', 'big-action')}</div>`;
+      if (resumable(job)) {
+        return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || S.trainWorking || '')}</p>
+          ${h.button(S.trainResume || 'Continue training', 'train-resume', 'big-action')}</div>`;
+      }
+      return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || 'Nothing was saved yet.')}</p>
+        ${errorDetailHtml(job)}
+        ${h.button('Start again', 'train-start', 'big-action')}</div>`;
     }
     if (job.status === 'failed') {
+      const label = hasCheckpoint(job) ? (S.errorRetry || 'Try again') : 'Start again';
       return `<div class="error-card" role="alert"><h2>${h.esc(S.errorsTitle || 'Something went wrong')}</h2>
-        <p>${h.esc(job.error_plain || '')}</p>${h.button(S.errorRetry || 'Try again', 'train-start', 'big-action')}</div>`;
+        <p>${h.esc(job.error_plain || '')}</p>${errorDetailHtml(job)}${h.button(label, 'train-start', 'big-action')}</div>`;
     }
     if (job.status === 'completed') {
       return `<div class="found-box" role="status"><p><strong>${h.esc(S.trainDone || '')}</strong></p>
@@ -78,7 +110,7 @@ window.TS = window.TS || {};
     if (RUNNING.includes(job.status)) {
       controls.push(h.button('Pause', 'train-pause', 'ghost small'), h.button('Stop', 'train-stop', 'danger small'));
     }
-    if (['paused', 'stopped', 'interrupted', 'failed'].includes(job.status)) {
+    if (resumable(job)) {
       controls.push(h.button('Resume from saved progress', 'train-resume', 'small'));
     }
     if (TERMINAL.includes(job.status)) {
@@ -94,8 +126,9 @@ window.TS = window.TS || {};
       <div class="metric"><div class="row"><span>Preset</span><span>${h.esc(job.quantization)} · cutoff ${h.esc(job.preset.cutoff_len)} · lr ${h.esc(job.preset.learning_rate)} · epochs ${h.esc(job.preset.epochs)}</span></div></div>
       ${gpu ? `<div class="metric"><div class="row"><span>Graphics memory (VRAM)</span><span>${gpu.vram_free_bytes != null ? `${h.gb(gpu.vram_total_bytes - gpu.vram_free_bytes)} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>` : ''}
       ${losses.length > 1 ? `<div class="label" style="margin-top:10px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss' })}` : ''}
+      ${errorDetailHtml(job)}
       <details class="details"><summary>Logs</summary><pre class="log">${h.esc((job.log_tail || []).join('\n'))}</pre></details>
-      <div class="meta">Output: ${h.esc(job.output_dir)} · Resume uses the latest checkpoint in this folder.</div>`;
+      <div class="meta">Output: ${h.esc(job.output_dir)} · ${hasCheckpoint(job) ? 'Resume uses the latest checkpoint in this folder.' : 'Nothing was saved yet — use Start training above to start again.'}</div>`;
   }
 
   function poll() {
@@ -211,7 +244,8 @@ window.TS = window.TS || {};
     const steps = stepLabels.map((label, i) => `<div class="step ${stepStates[i]}">${stepStates[i] === 'done' ? '✓ ' : `${i + 1} `}${h.esc(label)}</div>`).join('');
     const controls = [];
     if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost'), h.button('Stop', 'train-stop', 'danger'));
-    if (['paused', 'stopped', 'interrupted', 'failed'].includes(job.status)) controls.push(h.button('Resume training', 'train-resume', ''));
+    if (resumable(job)) controls.push(h.button('Resume training', 'train-resume', ''));
+    else if (RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     return `<div class="card-head"><div><div class="label">${h.esc(job.repo_id)}</div><h2>${headline}</h2></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
@@ -219,6 +253,7 @@ window.TS = window.TS || {};
       <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>
       <div class="steps" aria-label="Training steps">${steps}</div>
       ${job.error_plain ? `<p class="meta"><strong>${h.esc(job.error_code || 'failed')}:</strong> ${h.esc(job.error_plain)}</p>` : ''}
+      ${errorDetailHtml(job)}
       <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><div>${controls.join(' ')}</div></div>
       ${losses.length > 1 ? `<div class="label" style="margin-top:14px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
   }
@@ -317,7 +352,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, ensureJob, panelHtml, advancedJobHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, ensureJob, panelHtml, advancedJobHtml,
     poll, startFlow, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

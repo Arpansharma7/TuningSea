@@ -242,6 +242,9 @@ async function main() {
   const bodyText = await evalJs('document.body.innerText');
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
+  await evalJs("window.TS.shell.navigate('settings')");
+  await sleep(1200);
+  check('diagnostics panel lives in Settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 30));
   await evalJs('window.TS.history.saveDiagnostics()', true);
   check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 30));
   const diagDir = path.join(dataDir, 'diagnostics');

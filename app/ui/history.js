@@ -432,10 +432,11 @@ window.TS = window.TS || {};
       : f.dataset_stem
         ? h.emptyState('No runs for this project', 'No training runs were saved for this dataset yet.', h.button('Show all projects', 'history-clear-filter', 'ghost small'))
         : h.emptyState('No training runs yet', 'Runs you start appear here with their real settings and results.');
+    const isEmpty = state.total === 0 && !state.runs.length;
     return `<div class="history-runs" style="margin-top:16px">
       <div class="card-head"><div><div class="label">Runs</div><h2>${esc(title)}</h2></div>
-        <span>${f.dataset_stem ? h.button('Show all projects', 'history-clear-filter', 'ghost small') : ''} <span class="pill">${esc(state.total)} total</span></span></div>
-      <div class="row history-filters" style="align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">
+        <span>${f.dataset_stem ? h.button('Show all projects', 'history-clear-filter', 'ghost small') : ''}${isEmpty ? '' : ` <span class="pill">${esc(state.total)} total</span>`}</span></div>
+      ${isEmpty ? '' : `<div class="row history-filters" style="align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">
         <span class="field"><label for="history-status-filter">Status</label>
           <select id="history-status-filter">${optionsHtml(STATUSES, f.status, 'All statuses')}</select></span>
         <span class="field"><label for="history-tier-filter">Computer level</label>
@@ -443,11 +444,11 @@ window.TS = window.TS || {};
         <span class="field" style="flex:1;min-width:160px"><label for="history-query">Search runs</label>
           <input id="history-query" type="search" value="${esc(f.query)}" placeholder="Model, dataset, or text" autocomplete="off" spellcheck="false"></span>
         <span>${h.button('Apply filters', 'history-apply-filters', 'ghost small', state.busy)}</span>
-      </div>
+      </div>`}
       ${body}
-      <div class="row" style="margin-top:10px"><span class="meta">Showing ${esc(shownFrom)}–${esc(shownTo)} of ${esc(state.total)}</span>
+      ${isEmpty ? '' : `<div class="row" style="margin-top:10px"><span class="meta">Showing ${esc(shownFrom)}–${esc(shownTo)} of ${esc(state.total)}</span>
         <span>${h.button('Previous', 'history-page-prev', 'ghost small', f.offset <= 0 || state.busy)}
-        ${h.button('Next', 'history-page-next', 'ghost small', f.offset + f.limit >= state.total || state.busy)}</span></div>
+        ${h.button('Next', 'history-page-next', 'ghost small', f.offset + f.limit >= state.total || state.busy)}</span></div>`}
       ${state.detailBusy ? `<p class="meta">${h.dotMatrix('scan', 'Loading run details')}Loading run details…</p>` : ''}
       ${state.detail ? `<div id="history-detail" class="history-detail">${renderRunDetailHtml(state.detail)}</div>` : ''}
     </div>`;
@@ -469,8 +470,11 @@ window.TS = window.TS || {};
     } else {
       body = '';
     }
-    const runs = state.runsLoaded || state.filters.dataset_stem || state.detail ? runsSectionHtml() : '';
-    return `${head}${error}${body}${runs}<div style="margin-top:16px">${diagnosticsPanelHtml()}</div>`;
+    // One empty state per section: with no projects and no runs at all, the
+    // projects empty state above is the only one (no duplicate runs empty state).
+    const nothingAtAll = state.projectsLoaded && state.runsLoaded && !state.projects.length && state.total === 0 && !state.filters.dataset_stem && !state.error;
+    const runs = nothingAtAll ? '' : state.runsLoaded || state.filters.dataset_stem || state.detail ? runsSectionHtml() : '';
+    return `${head}${error}${body}${runs}`;
   }
 
   // Fills hostEl (the #projects-history section) when given an element or a

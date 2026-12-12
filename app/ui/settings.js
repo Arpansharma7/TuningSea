@@ -52,6 +52,7 @@ window.TS = window.TS || {};
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
+          <div style="margin-top:16px">${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</div>
         </section>
         ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>

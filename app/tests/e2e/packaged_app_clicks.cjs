@@ -163,12 +163,15 @@ async function main() {
   const csvPath = path.join(dataDir, 'drag-source.csv');
   fs.writeFileSync(csvPath, 'question,answer\nQ1?,A1\nQ2?,A2\nQ3?,A3\nQ4?,A4\n');
   await evalJs("document.querySelector('#dropzone')?.scrollIntoView({ block: 'center' })");
-  await sleep(600);
+  await waitFor(
+    "(() => { const r = document.querySelector('#dropzone')?.getBoundingClientRect(); return !!r && r.width > 0 && r.bottom > 0 && r.top < innerHeight; })()",
+    'dropzone in viewport',
+    15,
+  );
   const rect = await evalJs(`(() => { const r = document.querySelector('#dropzone').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   const dragData = { items: [{ mimeType: 'text/plain', data: 'drag' }], files: [csvPath], dragOperationsMask: 1 };
   await send('Input.dispatchDragEvent', { type: 'dragEnter', x: rect.x, y: rect.y, data: dragData });
   await send('Input.dispatchDragEvent', { type: 'dragOver', x: rect.x, y: rect.y, data: dragData });
-  await sleep(300);
   await send('Input.dispatchDragEvent', { type: 'drop', x: rect.x, y: rect.y, data: dragData });
   check(
     'drag-and-drop imports the file (4 usable)',
@@ -193,7 +196,11 @@ async function main() {
 
   // --- Scenario: guided flow -------------------------------------------------
   await evalJs("window.TS.shell.navigate('guided')");
-  await sleep(2500);
+  await waitFor(
+    "!!document.querySelector('[data-action=\"simple-start\"]') || !!document.querySelector('#runtime-panel') || document.body.innerText.includes('Getting your computer ready')",
+    'guided computer verdict ready',
+    60,
+  );
   const freshRuntime = await evalJs("!!document.querySelector('#runtime-panel') && !document.querySelector('[data-action=\"simple-start\"]')");
   if (freshRuntime) {
     check('guided computer step offers first-run download', await waitFor(bodyIncludes('Getting your computer ready'), 'getting ready'));
@@ -203,7 +210,6 @@ async function main() {
       await waitFor(bodyIncludes('This downloads about'), 'runtime consent'),
     );
     await click('[data-action="runtime-cancel"]');
-    await sleep(800);
     check('runtime consent can be cancelled', await waitFor("!document.body.innerText.includes('This downloads about')", 'consent cancelled', 15));
   } else {
     check('guided computer verdict shown', await waitFor("!!document.querySelector('[data-action=\"simple-start\"]')", 'guided start'));
@@ -229,7 +235,7 @@ async function main() {
   // --- Scenario: history (seeded run -> filter -> detail -> diagnostics) ----
   const runId = seedRun();
   await evalJs("window.TS.shell.navigate('projects')");
-  await sleep(1500);
+  await waitFor(bodyIncludes('Your projects'), 'projects paint', 30);
   await evalJs('window.TS.history.refresh()', true);
   check('seeded project appears in history', await waitFor(bodyIncludes('e2e-drill'), 'seeded project'));
   await evalJs("window.TS.history.openProject('e2e-drill')", true);
@@ -243,7 +249,6 @@ async function main() {
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
   await evalJs("window.TS.shell.navigate('settings')");
-  await sleep(1200);
   check('diagnostics panel lives in Settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 30));
   await evalJs('window.TS.history.saveDiagnostics()', true);
   check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 30));
@@ -277,11 +282,10 @@ async function main() {
   })()`;
   for (const [w, hgt] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
-    await sleep(500);
+    await waitFor(`window.innerWidth === ${w} && window.innerHeight === ${hgt}`, `viewport ${w}x${hgt}`, 15);
     for (const route of Object.keys(scrollMarkers)) {
       await evalJs(`window.TS.shell.navigate('${route}')`);
       await waitFor(scrollMarkers[route], `${route} at ${w}x${hgt}`, 30);
-      await sleep(400);
       const count = await evalJs(countScrollableJs);
       check(`at most one scrollable element: ${route} @${w}x${hgt}`, count <= 1, `count=${count}`);
     }
@@ -289,7 +293,7 @@ async function main() {
       await evalJs("window.TS.shell.navigate('projects')");
       await waitFor(scrollMarkers.projects, 'projects visibility', 30);
       await evalJs("document.querySelector('main#view')?.scrollTo(0, 0)");
-      await sleep(400);
+      await waitFor("document.querySelector('main#view')?.scrollTop === 0", 'projects scrolled to top', 15);
       const visible = await evalJs(`(() => {
         const cards = [...document.querySelectorAll('.card')];
         const next = cards.find((c) => c.textContent.includes('Next step'));

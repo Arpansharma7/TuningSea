@@ -22,7 +22,7 @@ def _tables(path) -> set[str]:
         conn.close()
 
 
-def test_initialize_creates_schema_app_row_and_wal(tmp_path):
+def test_CTL_STORAGE_01_initialize_creates_schema_app_row_and_wal(tmp_path):
     path = db.initialize(app_version="9.9.9", data_dir=tmp_path)
     assert path == tmp_path / "ts_backend.db"
     assert path.exists()

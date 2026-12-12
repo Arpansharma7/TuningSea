@@ -141,7 +141,6 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
     cuda_ok = bool(gpu.get("cuda_available"))
     # Missing keys mean "unknown" (older callers/tests): assume torch present.
     torch_available = gpu.get("torch_available", True) is not False
-    torch_cuda = gpu.get("torch_cuda_available", cuda_ok)
     total = gpu.get("vram_total_bytes")
     free = gpu.get("vram_free_bytes")
     ram_total = ram.get("total_bytes")
@@ -150,36 +149,56 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
     warnings: list[str] = []
 
+    # Plain graphics wording (display only; tiering above/below never reads
+    # the name). Fast training needs an NVIDIA card — CPU mode is undecided
+    # (measured separately; do not promise it here).
+    gpu_name = str(gpu.get("name") or "").strip()
+    is_nvidia_name = "nvidia" in gpu_name.lower() or "geforce" in gpu_name.lower()
     if not present:
         tier = "unsupported"
-        verdict_copy = (
-            "No usable graphics processor was found for training. "
-            "Very small models can still train on the CPU, which is slow."
+        graphics_note = (
+            "No graphics card was found. Fast training needs an NVIDIA graphics card — "
+            "if this PC has one, check it is turned on and its driver is installed."
         )
+        verdict_copy = "Fast training needs an NVIDIA graphics card, and none was found."
     elif not cuda_ok:
         tier = "unsupported"
-        if torch_available and not torch_cuda:
-            verdict_copy = (
-                "The graphics processor can't be used for training by this build of PyTorch (CPU-only build). "
-                "Very small models can still train on the CPU, which is slow."
+        if is_nvidia_name:
+            graphics_note = (
+                f"{gpu_name} was found, but its driver is not working. "
+                "Reinstall the latest NVIDIA driver, then check again."
             )
+        elif gpu_name:
+            graphics_note = f"{gpu_name} found; fast training needs an NVIDIA graphics card."
         else:
-            verdict_copy = (
-                "The graphics processor was found, but no usable driver was reported, so GPU training "
-                "is not available. Very small models can still train on the CPU, which is slow."
+            graphics_note = (
+                "A graphics card was found, but it cannot be used for fast training. "
+                "Fast training needs an NVIDIA graphics card."
             )
+        verdict_copy = "Fast training needs an NVIDIA graphics card with a working driver."
     elif total is None:
         tier = "unsupported"
-        verdict_copy = (
-            "The graphics processor was found, but its memory size could not be read, so training will not be started."
+        label = gpu_name or "The graphics card"
+        graphics_note = (
+            f"{label} was found, but its memory size could not be read. "
+            "Fast training needs an NVIDIA graphics card."
+            if is_nvidia_name or gpu_name
+            else "A graphics card was found, but its memory size could not be read. "
+            "Fast training needs an NVIDIA graphics card."
         )
+        verdict_copy = "The graphics card's memory size could not be read, so fast training cannot start."
     else:
         tier = _tier_for(total, config)
+        graphics_note = (
+            f"{gpu_name} found with {_gb(total)} GB of graphics memory."
+            if gpu_name
+            else f"Graphics card found with {_gb(total)} GB of graphics memory."
+        )
         if tier == "unsupported":
             minimum = config["unsupported"]["min_vram_gb"]
             verdict_copy = (
-                f"Graphics memory is {_gb(total)} GB, below the {minimum} GB this app needs for GPU training. "
-                "Very small models can still train on the CPU, which is slow."
+                f"Graphics memory is {_gb(total)} GB, below the {minimum} GB needed. "
+                f"Fast training needs an NVIDIA graphics card with at least {minimum} GB."
             )
         elif tier == "low":
             verdict_copy = f"You have {_gb(total)} GB of graphics memory, so we'll use smaller models and shorter text."
@@ -218,7 +237,7 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
             reason = "Needs 4-bit support (bitsandbytes is not installed)."
         elif tier == "unsupported" or total is None:
             fits = False
-            reason = "No usable graphics processor for GPU training."
+            reason = "Fast training needs an NVIDIA graphics card."
         else:
             fits = estimate <= total / _GB
             if not fits:
@@ -247,6 +266,7 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
         "config_version": config["config_version"],
         "verdict": (VERDICTS_ESTIMATED if unverified else VERDICTS)[tier],
         "verdict_copy": verdict_copy,
+        "graphics_note": graphics_note,
         "reasons": reasons,
         "limits": TIER_LIMITS[tier],
         "warnings": warnings,
@@ -256,9 +276,9 @@ def classify(profile: dict[str, Any]) -> dict[str, Any]:
         },
         "cpu_mode": {
             "note": (
-                "Only the CPU path is usable here: very small models, slowly."
+                "Fast training needs an NVIDIA graphics card."
                 if tier == "unsupported"
-                else "The GPU path is available; CPU training would be much slower."
+                else "Fast training uses the graphics card."
             )
         },
         "torch_available": torch_available,

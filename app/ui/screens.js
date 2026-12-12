@@ -124,7 +124,7 @@ window.TS = window.TS || {};
     view.innerHTML = `<div class="page">
       ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.comingSoonButton('New project'))}
       <div class="grid">
-        <section class="card span-12 hero-panel hero-wordmark-card">
+        <section class="card span-12 hero-panel hero-wordmark-card${window.TS.history && window.TS.history.state.total > 0 ? ' hero-collapsed' : ''}">
           ${heroWaveArt}
           <div class="chrome-word wordmark">Tuning Sea</div>
         </section>
@@ -156,6 +156,8 @@ window.TS = window.TS || {};
         if (h.isStale(generation)) return;
         const el = h.$('#projects-history', view);
         if (el) hist.renderProjectsHistoryHtml(el);
+        const hero = h.$('.hero-wordmark-card', view);
+        if (hero) hero.classList.toggle('hero-collapsed', hist.state.total > 0);
       };
       let loading;
       try {

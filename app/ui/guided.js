@@ -129,7 +129,7 @@ window.TS = window.TS || {};
         `<section class="card span-12 message-screen">
           <div class="label">${h.esc(S.checkTitle || 'Your computer')}</div>
           <h1 class="simple-verdict"><span class="light-dot light-${color}" aria-hidden="true"></span>${h.esc(sentence)}</h1>
-          ${offer ? `<p>${h.esc(offer)}</p>` : ''}
+          ${ms.graphics_note ? `<p>${h.esc(ms.graphics_note)}</p>` : offer ? `<p>${h.esc(offer)}</p>` : ''}
           <p class="muted">${h.esc(specs)}</p>
           ${ms.qlora && !ms.qlora.available ? `<div id="runtime-panel">${window.TS.runtime.panelHtml()}</div>` : ''}
           <details class="details"><summary>${h.esc(S.showDetails || 'Show technical details')}</summary>
@@ -140,7 +140,7 @@ window.TS = window.TS || {};
             <div class="metric"><div class="row"><span>OS</span><span>${h.esc(health.platform)}</span></div></div>
             <div class="metric"><div class="row"><span>Python</span><span>${h.esc(health.python)}</span></div></div>
           </details>
-          ${h.button(S.start || 'Start', 'simple-start', 'big-action')}
+          ${color === 'red' ? '<p class="muted">Fast training needs an NVIDIA graphics card. You can still prepare your examples in Data.</p>' : h.button(S.start || 'Start', 'simple-start', 'big-action')}
         </section>`);
     } catch {
       if (h.isStale(generation)) return;

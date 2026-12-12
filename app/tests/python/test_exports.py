@@ -64,7 +64,7 @@ def wait_export(export_id: int, timeout: float = 15.0) -> dict:
     raise AssertionError(f"export did not finish: {service.get_export(export_id)}")
 
 
-def test_adapter_export_completes_and_is_idempotent(data_dir: Path) -> None:
+def test_CTL_EXP_01_adapter_export_completes_and_is_idempotent(data_dir: Path) -> None:
     run_id = make_completed_run(data_dir)
     first = service.start_export(run_id, "adapter", "key-1")
     finished = wait_export(int(first["id"]))

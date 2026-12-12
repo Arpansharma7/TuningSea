@@ -137,7 +137,7 @@ def test_ask_returns_base_and_tuned(data_dir: Path, monkeypatch) -> None:
     assert seen["quantization_bit"] == 4
 
 
-def test_held_out_is_scored_exactly_once(data_dir: Path, monkeypatch) -> None:
+def test_CTL_EVAL_01_held_out_is_scored_exactly_once(data_dir: Path, monkeypatch) -> None:
     run_id = _insert_run(data_dir)
     _write_split(data_dir, "drill-held-out.jsonl", 3)
     _write_split(data_dir, "drill-validation.jsonl", 3)

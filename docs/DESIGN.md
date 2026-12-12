@@ -146,6 +146,31 @@ polled, not SSE. Decisions (formerly ADRs): (1) main owns token + allowlist;
 runners, secret-free env; (5) derived projects, no new schema, validation-only
 best-run; (6) installer bundles light runtime, heavy stack downloads first-use.
 
+### Contract IDs (test traceability)
+
+Key behaviours carry stable IDs; tests reference them by name prefix
+(`test_CTL_...`). Coverage is informational only (no threshold) — baseline
+2026-12-12: auth 95%, storage 92%, training jobs 62% / presets 81%, exports
+69% (`npm run test:coverage`).
+
+| ID | Contract | Primary proof |
+|---|---|---|
+| CTL-AUTH-01 | Backend requires the per-launch Bearer token (health exempt); empty expected token never matches | `test_CTL_AUTH_01_token_ok`, Node 401 sweep |
+| CTL-AUTH-02 | Host must be exactly loopback with matching numeric port | `test_CTL_AUTH_02_host_ok` + Hypothesis |
+| CTL-AUTH-03 | Origin/Referer absent or local http(s) only; look-alikes rejected | `test_CTL_AUTH_03_origin_ok` + Hypothesis |
+| CTL-IPC-01 | Main allowlist + per-route query rules + trusted sender; shutdown/hf-token main-only | Node source + slice-1 HTTP tests |
+| CTL-STORAGE-01 | Schema version single-sourced (health == DB); initialize idempotent | `test_CTL_STORAGE_01_initialize_*` |
+| CTL-DATA-01 | Import never touches the original; cleaning accounting (kept+empty+dup+conflict = total); first answer wins | `test_CTL_DATA_01_*` (Hypothesis + import_file) |
+| CTL-DATA-02 | Splits partition the cleaned rows deterministically | `test_CTL_DATA_02_*` |
+| CTL-TRAIN-01 | Effective tier never exceeds the server-measured tier; measurement failure fails closed | `test_CTL_TRAIN_01_cap_tier_*` |
+| CTL-TRAIN-02 | Stop callback sets should_save + should_training_stop + should_epoch_stop | `test_CTL_TRAIN_02_stop_callback_*` |
+| CTL-EVAL-01 | Held-out scored exactly once per run+artifact, across metrics and restarts | `test_CTL_EVAL_01_held_out_*` |
+| CTL-EVAL-02 | Structure metric: valid JSON + required fields present/correct; extras tolerated | `test_structure_check_*`, `test_score_answers_structure_metric` |
+| CTL-EXP-01 | Adapter export idempotent and atomically published | `test_CTL_EXP_01_adapter_export_*` |
+| CTL-HIST-01 | Best-run selection uses similarity validation only, never held-out/structure | `test_CTL_HIST_01_*`, `test_best_validation_ignores_structure_*` |
+| CTL-GOAL-01 | Every Guided goal maps to a validated preset; unknown goals rejected | `test_goal_presets_*`, `test_start_job_applies_goal_*` |
+| CTL-PKG-01 | Packaging fails loudly without a complete 3.13.15 runtime | Node forge-gate test |
+
 ### Slice 8 — installer & first run (status)
 
 - **First-run wizard (Guided):** Check your computer → (if parts are
@@ -156,7 +181,7 @@ best-run; (6) installer bundles light runtime, heavy stack downloads first-use.
 - **Licenses/NOTICE:** `app/NOTICE.txt` (114 locked packages with versions +
   license names) and `app/licenses/LlamaFactory-LICENSE.txt` ship inside the
   installer (asar + `extraResource`); font OFL texts ship in `ui/assets/fonts/`.
-  The project’s own code license is not yet chosen/recorded — see checklist.
+  The project’s own code is Apache-2.0 (owner-chosen; `LICENSE` at repo root).
 - **Uninstall:** Squirrel `--squirrel-uninstall` stops the backend process
   tree first, then asks *Keep my models and data* (default) or *Remove…*
   (deletes managed app-data + Electron user-data; a custom Settings storage

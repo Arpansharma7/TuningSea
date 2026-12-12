@@ -37,7 +37,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.173.0",
     "pytest",
+    "pytest-cov>=7.1.0",
     "ruff",
 ]
 
@@ -47,6 +49,10 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP"]
+
+[tool.coverage.run]
+source = ["ts_backend"]
+branch = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

@@ -77,31 +77,43 @@ window.TS = window.TS || {};
     const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support (not installed)' : f.fits ? 'Fits' : 'Too big');
     const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
     const warnings = (ms.warnings || []).map((w) => `<div class="meta">${h.esc(w)}</div>`).join('');
-    const qloraRow = `<div class="metric">
+    const usableGpu = Boolean(gpu.present && gpu.cuda_available);
+    const qloraRow = !usableGpu
+      ? `<div class="metric"><div class="row"><span>4-bit training (QLoRA)</span><span>Needs an NVIDIA graphics card</span></div></div>`
+      : `<div class="metric">
         <div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div>
         ${ms.qlora.available ? '' : `<div id="runtime-panel">${window.TS.runtime ? window.TS.runtime.panelHtml() : ''}</div>`}
       </div>`;
+    const fitHtml = !usableGpu
+      ? '<div class="meta">Fit estimates need an NVIDIA graphics card.</div>'
+      : ms.tier === 'unsupported'
+        ? '<div class="meta">Every listed model needs more graphics memory than this card has.</div>'
+        : `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
+      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>`;
     const preflightHtml = !preflight ? '' : `
       <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
       ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
-      ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked (${h.esc(b.code)}):</strong> ${h.esc(b.message)}</div>`).join('')}
-      ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning (${h.esc(w.code)}):</strong> ${h.esc(w.message)}</div>`).join('')}`;
+      ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked:</strong> ${h.esc(b.message)}</div>`).join('')}
+      ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning:</strong> ${h.esc(w.message)}</div>`).join('')}`;
     return `<section class="card">
-      <div class="label">Your computer <span class="pill">${h.esc(tierLabels[ms.tier] || ms.tier)}</span>${ms.unverified ? '<span class="pill">Estimates unverified</span>' : ''}</div>
-      <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.verdict_copy)}</div></div></div>
+      <div class="label">Your computer</div>
+      <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
+      ${ms.unverified ? '<div class="meta">Estimates unverified</div>' : ''}
+      <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check')}</div>
+      <details class="details"><summary>Show details</summary>
+      <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
       <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
       <div class="metric"><div class="row"><span>Memory (RAM) ${h.info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${h.gb(ram.used_bytes)} / ${h.gb(ram.total_bytes)} GB</span></div>${h.meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
       <div class="metric"><div class="row"><span>Free storage</span><span>${h.gb(disk.free_bytes)} GB</span></div>${h.meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
-      <div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
-      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>
+      ${fitHtml}
       ${qloraRow}
       ${tierReasons}
       ${warnings}
       <div class="meta">${h.esc(ms.limits)}</div>
       ${preflightHtml}
-      ${h.button('Check readiness now', 'preflight-check')}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
+      </details>
     </section>`;
   }
 

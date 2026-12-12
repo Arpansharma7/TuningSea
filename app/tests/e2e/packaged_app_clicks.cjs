@@ -163,12 +163,15 @@ async function main() {
   const csvPath = path.join(dataDir, 'drag-source.csv');
   fs.writeFileSync(csvPath, 'question,answer\nQ1?,A1\nQ2?,A2\nQ3?,A3\nQ4?,A4\n');
   await evalJs("document.querySelector('#dropzone')?.scrollIntoView({ block: 'center' })");
-  await sleep(600);
+  await waitFor(
+    "(() => { const r = document.querySelector('#dropzone')?.getBoundingClientRect(); return !!r && r.width > 0 && r.bottom > 0 && r.top < innerHeight; })()",
+    'dropzone in viewport',
+    15,
+  );
   const rect = await evalJs(`(() => { const r = document.querySelector('#dropzone').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   const dragData = { items: [{ mimeType: 'text/plain', data: 'drag' }], files: [csvPath], dragOperationsMask: 1 };
   await send('Input.dispatchDragEvent', { type: 'dragEnter', x: rect.x, y: rect.y, data: dragData });
   await send('Input.dispatchDragEvent', { type: 'dragOver', x: rect.x, y: rect.y, data: dragData });
-  await sleep(300);
   await send('Input.dispatchDragEvent', { type: 'drop', x: rect.x, y: rect.y, data: dragData });
   check(
     'drag-and-drop imports the file (4 usable)',
@@ -193,7 +196,11 @@ async function main() {
 
   // --- Scenario: guided flow -------------------------------------------------
   await evalJs("window.TS.shell.navigate('guided')");
-  await sleep(2500);
+  await waitFor(
+    "!!document.querySelector('[data-action=\"simple-start\"]') || !!document.querySelector('#runtime-panel') || document.body.innerText.includes('Getting your computer ready')",
+    'guided computer verdict ready',
+    60,
+  );
   const freshRuntime = await evalJs("!!document.querySelector('#runtime-panel') && !document.querySelector('[data-action=\"simple-start\"]')");
   if (freshRuntime) {
     check('guided computer step offers first-run download', await waitFor(bodyIncludes('Getting your computer ready'), 'getting ready'));
@@ -203,7 +210,6 @@ async function main() {
       await waitFor(bodyIncludes('This downloads about'), 'runtime consent'),
     );
     await click('[data-action="runtime-cancel"]');
-    await sleep(800);
     check('runtime consent can be cancelled', await waitFor("!document.body.innerText.includes('This downloads about')", 'consent cancelled', 15));
   } else {
     check('guided computer verdict shown', await waitFor("!!document.querySelector('[data-action=\"simple-start\"]')", 'guided start'));
@@ -229,7 +235,7 @@ async function main() {
   // --- Scenario: history (seeded run -> filter -> detail -> diagnostics) ----
   const runId = seedRun();
   await evalJs("window.TS.shell.navigate('projects')");
-  await sleep(1500);
+  await waitFor(bodyIncludes('Your projects'), 'projects paint', 30);
   await evalJs('window.TS.history.refresh()', true);
   check('seeded project appears in history', await waitFor(bodyIncludes('e2e-drill'), 'seeded project'));
   await evalJs("window.TS.history.openProject('e2e-drill')", true);
@@ -242,11 +248,62 @@ async function main() {
   const bodyText = await evalJs('document.body.innerText');
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
+  await evalJs("window.TS.shell.navigate('settings')");
+  check('diagnostics panel lives in Settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 30));
   await evalJs('window.TS.history.saveDiagnostics()', true);
   check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 30));
   const diagDir = path.join(dataDir, 'diagnostics');
   const zips = fs.existsSync(diagDir) ? fs.readdirSync(diagDir).filter((f) => f.endsWith('.zip')) : [];
   check('diagnostics zip exists under data dir', zips.length === 1 && fs.statSync(path.join(diagDir, zips[0])).size > 0, zips.join(','));
+
+  // --- Scenario: single-scroll layout at three window sizes ----------------
+  // At most one scrollable element per screen (the content pane). Form
+  // controls are excluded (their internal scrolling is not a page scroll area).
+  const scrollMarkers = {
+    projects: "document.body.innerText.includes('Tuning Sea')",
+    guided: "document.body.innerText.includes('Guided setup')",
+    data: "document.body.innerText.includes('Drop a file here')",
+    models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
+    runs: "document.body.innerText.includes('New run')",
+    evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
+    library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
+    settings: "document.body.innerText.includes('Save storage location')",
+  };
+  const countScrollableJs = `(() => {
+    let n = 0;
+    for (const el of document.querySelectorAll('*')) {
+      if (['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName)) continue;
+      const cs = getComputedStyle(el);
+      const y = ['auto', 'scroll', 'overlay'].includes(cs.overflowY) && el.scrollHeight > el.clientHeight + 1;
+      const x = ['auto', 'scroll', 'overlay'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+      if (y || x) n += 1;
+    }
+    return n;
+  })()`;
+  for (const [w, hgt] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
+    await waitFor(`window.innerWidth === ${w} && window.innerHeight === ${hgt}`, `viewport ${w}x${hgt}`, 15);
+    for (const route of Object.keys(scrollMarkers)) {
+      await evalJs(`window.TS.shell.navigate('${route}')`);
+      await waitFor(scrollMarkers[route], `${route} at ${w}x${hgt}`, 30);
+      const count = await evalJs(countScrollableJs);
+      check(`at most one scrollable element: ${route} @${w}x${hgt}`, count <= 1, `count=${count}`);
+    }
+    if (w === 1366) {
+      await evalJs("window.TS.shell.navigate('projects')");
+      await waitFor(scrollMarkers.projects, 'projects visibility', 30);
+      await evalJs("document.querySelector('main#view')?.scrollTo(0, 0)");
+      await waitFor("document.querySelector('main#view')?.scrollTop === 0", 'projects scrolled to top', 15);
+      const visible = await evalJs(`(() => {
+        const cards = [...document.querySelectorAll('.card')];
+        const next = cards.find((c) => c.textContent.includes('Next step'));
+        const computer = cards.find((c) => c.textContent.includes('Your computer'));
+        const fits = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+        return { next: fits(next), computer: fits(computer) };
+      })()`);
+      check('next-step and computer cards visible without scrolling @1366x768', !!(visible && visible.next && visible.computer), JSON.stringify(visible));
+    }
+  }
 
   ws.close();
   console.log(failures ? `RESULT ${failures} FAILURES` : 'RESULT ALL PASS');

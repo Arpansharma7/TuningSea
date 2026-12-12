@@ -89,12 +89,33 @@ def test_tier_order_is_monotonic_in_measured_vram():
     assert ranks == sorted(ranks, reverse=True), "better hardware must never classify worse"
 
 
-def test_no_gpu_is_unsupported_with_plain_cpu_note():
+def test_no_gpu_is_unsupported_with_plain_nvidia_note():
     result = ms.classify(profile(None, None, present=False))
     assert result["tier"] == "unsupported"
     assert result["verdict"] == "Not supported on this computer"
-    assert "CPU" in result["cpu_mode"]["note"]
-    assert "No usable graphics processor" in result["verdict_copy"]
+    assert "NVIDIA" in result["cpu_mode"]["note"]
+    assert "none was found" in result["verdict_copy"]
+    assert "No graphics card was found" in result["graphics_note"]
+    assert "turned on" in result["graphics_note"]
+
+
+def test_graphics_wording_simulated_profiles():
+    igpu = ms.classify(profile(cuda=False, gpu_name="Intel UHD Graphics 770"))
+    assert igpu["tier"] == "unsupported"
+    assert igpu["graphics_note"].startswith("Intel UHD Graphics 770 found; fast training needs an NVIDIA")
+
+    driver = ms.classify(profile(cuda=False))  # default profile name is an NVIDIA card
+    assert driver["tier"] == "unsupported"
+    assert "driver is not working" in driver["graphics_note"]
+    assert "Reinstall the latest NVIDIA driver" in driver["graphics_note"]
+
+    for gb, tier in ((4, "low"), (8, "medium"), (12, "medium"), (24, "high")):
+        named = ms.classify(profile(gb, gpu_name="NVIDIA GeForce RTX 4070"))
+        assert named["tier"] == tier
+        assert "NVIDIA GeForce RTX 4070" in named["graphics_note"]
+        assert f"{float(gb)} GB" in named["graphics_note"]
+        # Display name never affects tiering (same profile, iGPU name -> same tier when CUDA ok).
+        assert ms.classify(profile(gb, gpu_name="Intel UHD Graphics 770"))["tier"] == tier
 
 
 def test_no_torch_installed_still_classifies_by_smi_gpu():
@@ -114,7 +135,8 @@ def test_torch_cpu_build_is_unsupported():
     # GPU visible but torch is a CPU-only build: {torch+cpu} from the design list
     result = ms.classify(profile(cuda=False))
     assert result["tier"] == "unsupported"
-    assert "CPU-only" in result["verdict_copy"]
+    assert "working driver" in result["verdict_copy"]
+    assert "driver is not working" in result["graphics_note"]
 
 
 def test_missing_bitsandbytes_disables_qlora_with_reason():
@@ -160,8 +182,9 @@ def test_gpu_name_is_never_used_for_tiering():
     b = ms.classify(profile(12, gpu_name="Totally Different Card 9000"))
     assert a["tier"] == b["tier"]
     assert a["verdict"] == b["verdict"]
-    # the name must not leak into any plain-language field
-    assert "3060" not in json.dumps({k: v for k, v in a.items() if k != "fit"})
+    # the name may appear only in the display-only graphics_note, never in tiering fields
+    assert "3060" in a["graphics_note"]
+    assert "3060" not in json.dumps({k: v for k, v in a.items() if k not in ("fit", "graphics_note")})
 
 
 def test_verdicts_and_unverified_flag():

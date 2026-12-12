@@ -580,7 +580,10 @@ def preflight(repo_id: str, dataset_stem: str, model: dict[str, Any], preset: di
 # Rough seconds per optimizer step at the preset's batch/accumulation, for a
 # 0.5B model at cutoff 512. Estimates scale with sqrt(params) and
 # sqrt(cutoff); they are labelled estimates everywhere they are shown.
-_EST_SECONDS_PER_STEP = {"high": 12.0, "medium": 16.0, "low": 20.0, "unsupported": 45.0}
+# Calibrated against a measured RTX 2050 run (Qwen2.5-0.5B, low tier,
+# cutoff 256: 75 steps, trainer elapsed 2m15s ≈ 1.8s/step → ≈2.6s at
+# cutoff 512; rounded up to 3.0 for longer real-world sequences).
+_EST_SECONDS_PER_STEP = {"high": 5.0, "medium": 4.0, "low": 3.0, "unsupported": 30.0}
 SAMPLE_ROW_CHOICES = (500, 1000)
 
 

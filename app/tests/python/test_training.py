@@ -141,13 +141,77 @@ def test_CTL_TRAIN_02_stop_callback_sets_should_save_and_should_training_stop(tm
 
 
 def test_classify_failure_oom_disk_crash() -> None:
-    code, message, _ = jobs_mod.classify_failure("torch.OutOfMemoryError: CUDA out of memory")
+    code, message, _ = jobs_mod.classify_failure("torch.OutOfMemoryError: CUDA out of memory", has_checkpoint=True)
     assert code == "out_of_memory"
     assert "saved progress is safe" in message
     code, _, _ = jobs_mod.classify_failure("OSError: [Errno 28] No space left on device")
     assert code == "low_disk"
     code, _, _ = jobs_mod.classify_failure("boom")
     assert code == "crashed"
+
+
+def test_classify_failure_traceback_names_last_exception_never_generic_crash() -> None:
+    log = (
+        "INFO start\n"
+        "Traceback (most recent call last):\n"
+        '  File "trainer.py", line 1468, in train\n'
+        "TypeError: _gradient_checkpointing_enable() got an unexpected keyword argument 'every_n_layers'\n"
+    )
+    code, message, _ = jobs_mod.classify_failure(log)
+    assert code != "crashed"
+    assert "every_n_layers" in message
+    assert "Nothing was saved yet" in message
+    assert "saved progress is safe" not in message
+
+    code, message, _ = jobs_mod.classify_failure(log, has_checkpoint=True)
+    assert code != "crashed"
+    assert "saved progress is safe" in message
+
+    detail = jobs_mod.traceback_detail(log)
+    assert detail is not None and "TypeError" in detail and "Traceback" in detail
+
+
+def test_detailed_job_checkpoint_fields_and_error_detail(data_dir: Path) -> None:
+    preset_json = json.dumps(effective_preset("low"))
+    conn = db.connect()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, preset_json, output_dir, log_path) "
+            "VALUES ('failed', 'Qwen/Qwen2.5-0.5B-Instruct', 'tiny', 'low', '4bit', ?, ?, ?)",
+            (
+                preset_json,
+                str(data_dir / "runs" / "7" / "output"),
+                str(data_dir / "runs" / "7" / "train.log"),
+            ),
+        )
+        no_cp_id = int(cursor.lastrowid)
+        cursor = conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, preset_json, output_dir, log_path) "
+            "VALUES ('failed', 'Qwen/Qwen2.5-0.5B-Instruct', 'tiny', 'low', '4bit', ?, ?, ?)",
+            (
+                preset_json,
+                str(data_dir / "runs" / "8" / "output"),
+                str(data_dir / "runs" / "8" / "train.log"),
+            ),
+        )
+        with_cp_id = int(cursor.lastrowid)
+        conn.commit()
+    finally:
+        conn.close()
+    traceback = "Traceback (most recent call last):\nTypeError: boom at step 0\n"
+    for run_dir in ("7", "8"):
+        log = data_dir / "runs" / run_dir / "train.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(traceback, encoding="utf-8")
+    (data_dir / "runs" / "8" / "output" / "checkpoint-10").mkdir(parents=True)
+    (data_dir / "runs" / "8" / "output" / "checkpoint-10" / "trainer_state.json").write_text("{}", encoding="utf-8")
+
+    no_cp = jobs_mod.detailed_job(no_cp_id)
+    assert no_cp is not None and no_cp["has_checkpoint"] is False and no_cp["resumable"] is False
+    assert no_cp["error_detail"] is not None and "TypeError: boom at step 0" in no_cp["error_detail"]
+    with_cp = jobs_mod.detailed_job(with_cp_id)
+    assert with_cp is not None and with_cp["has_checkpoint"] is True and with_cp["resumable"] is True
+    assert with_cp["checkpoint"] and with_cp["checkpoint"].endswith("checkpoint-10")
 
 
 def test_reconcile_marks_running_jobs_interrupted(data_dir: Path) -> None:
@@ -163,7 +227,28 @@ def test_reconcile_marks_running_jobs_interrupted(data_dir: Path) -> None:
     assert jobs_mod.reconcile() == 1
     jobs = jobs_mod.list_jobs()
     assert jobs[0]["status"] == "interrupted"
-    assert "continue" in jobs[0]["error_plain"]
+    # No checkpoint exists for this run, so it must not claim progress is safe.
+    assert "Nothing was saved yet" in jobs[0]["error_plain"]
+    assert "saved progress is safe" not in jobs[0]["error_plain"]
+
+
+def test_reconcile_with_checkpoint_says_progress_is_safe(data_dir: Path) -> None:
+    output = data_dir / "runs" / "3" / "output"
+    (output / "checkpoint-5").mkdir(parents=True)
+    (output / "checkpoint-5" / "trainer_state.json").write_text("{}", encoding="utf-8")
+    conn = db.connect()
+    try:
+        conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, preset_json, output_dir, log_path) "
+            "VALUES ('running', 'x', 'y', 'low', '4bit', '{}', ?, '')",
+            (str(output),),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert jobs_mod.reconcile() == 1
+    job = jobs_mod.list_jobs()[0]
+    assert "saved progress is safe" in job["error_plain"]
 
 
 def test_terminate_orphan_requires_exact_runner_path(monkeypatch) -> None:
@@ -266,6 +351,7 @@ def test_resume_rejects_completed_and_missing_checkpoint(data_dir: Path) -> None
     with pytest.raises(jobs_mod.JobError) as exc:
         jobs_mod.resume_job(paused_id)
     assert exc.value.code == "no_checkpoint"
+    assert "Nothing was saved yet" in exc.value.message
 
 
 def test_tier_presets_carry_gradient_checkpointing_and_precision() -> None:

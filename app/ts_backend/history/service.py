@@ -393,9 +393,15 @@ def _enrich_item(
         item["losses_truncated"] = len(losses) > _DETAIL_LOSS_CAP
         item["log_tail"] = _log_tail(item.get("log_path"))
         item["checkpoints"] = _checkpoints(item.get("output_dir"))
+        item["has_checkpoint"] = any(c.get("has_trainer_state") for c in item["checkpoints"])
         # No per-run hardware snapshot is stored today (snapshots are global,
         # append-only rows without a run link) — report that honestly.
         item["hardware_snapshot"] = None
+    else:
+        item["has_checkpoint"] = any(c.get("has_trainer_state") for c in _checkpoints(item.get("output_dir")))
+    item["resumable"] = bool(
+        item["has_checkpoint"] and item.get("status") in {"paused", "stopped", "interrupted", "failed"}
+    )
     return item
 
 

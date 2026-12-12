@@ -72,32 +72,47 @@ def test_CTL_DATA_02_split_rows_partition_and_determinism(n: int) -> None:
 )
 def test_CTL_DATA_01_import_file_never_touches_original(rows) -> None:
     # Fresh temp app-data per generated example (no shared fixture state).
+    # Cleanup retries briefly: on Windows a just-closed SQLite file can be
+    # transiently locked by antivirus at deletion time (WinError 32 in CI).
+    # Assertions above the cleanup stay strict; only teardown tolerates it.
+    import gc
     import os
+    import shutil
     import tempfile
+    import time
 
     from ts_backend.storage import db
 
     previous = os.environ.get("TS_DATA_DIR")
-    with tempfile.TemporaryDirectory() as td:
-        os.environ["TS_DATA_DIR"] = td
-        try:
-            db.initialize(app_version="0.1.0")
-            source = Path(td) / "generated.csv"
-            with source.open("w", newline="", encoding="utf-8") as handle:
-                writer = csv.writer(handle)
-                writer.writerow(["question", "answer"])
-                writer.writerows(rows)
-            before = source.read_bytes()
-            summary = imp.import_file(str(source))
-            assert source.read_bytes() == before
-            assert summary["total_examples"] == len(rows)
-            splits = summary["splits"]
-            assert splits["train"] + splits["validation"] + splits["held_out"] == summary["usable"]
-        finally:
-            if previous is None:
-                os.environ.pop("TS_DATA_DIR", None)
-            else:
-                os.environ["TS_DATA_DIR"] = previous
+    td = tempfile.mkdtemp()
+    os.environ["TS_DATA_DIR"] = td
+    try:
+        db.initialize(app_version="0.1.0")
+        source = Path(td) / "generated.csv"
+        with source.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["question", "answer"])
+            writer.writerows(rows)
+        before = source.read_bytes()
+        summary = imp.import_file(str(source))
+        assert source.read_bytes() == before
+        assert summary["total_examples"] == len(rows)
+        splits = summary["splits"]
+        assert splits["train"] + splits["validation"] + splits["held_out"] == summary["usable"]
+    finally:
+        if previous is None:
+            os.environ.pop("TS_DATA_DIR", None)
+        else:
+            os.environ["TS_DATA_DIR"] = previous
+        for _attempt in range(10):
+            gc.collect()
+            try:
+                shutil.rmtree(td)
+                break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            shutil.rmtree(td, ignore_errors=True)
 
 
 TOKEN_ALPHABET = "abcXYZ012-_"

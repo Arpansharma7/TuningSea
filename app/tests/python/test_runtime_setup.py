@@ -99,7 +99,7 @@ def wait_for_terminal(timeout: float = 10.0) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         state = rs.status()
-        if state["state"] in {"ready", "error", "offline", "no_disk"}:
+        if state["state"] in {"ready", "error", "offline", "no_disk", "smoke_failed"}:
             return state
         time.sleep(0.02)
     raise AssertionError(f"runtime install did not finish: {rs.status()}")
@@ -257,6 +257,101 @@ def test_download_runs_in_background_and_status_stays_responsive(server: bytes) 
     assert state["state"] == "downloading"
     WheelHandler.delay_seconds = 0.0
     assert wait_for_terminal()["state"] == "ready"
+
+
+def test_verify_detects_dist_info_mismatch_and_repair_redownloads_only_that_piece(server: bytes) -> None:
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert rs.verify_installed(["fake"])["fake"] == {
+        "label": "Fake package",
+        "expected_version": "1.0",
+        "found_version": "1.0",
+        "ok": True,
+        "state": "ok",
+    }
+    assert rs.status()["verification"]["fake"]["ok"] is True
+
+    # Simulate a stale/tampered extraction: the marker still says 1.0, but the
+    # dist-info on disk carries a different version. The marker alone must not
+    # count as installed — verification reports the mismatch and the plan
+    # offers exactly this piece for repair.
+    site = rs.site_packages_dir()
+    (site / "fake_pkg-1.0.dist-info").rename(site / "fake_pkg-9.9.dist-info")
+    result = rs.verify_installed(["fake"])["fake"]
+    assert result["state"] == "mismatch" and result["found_version"] == "9.9" and result["ok"] is False
+    assert rs._plan()["missing"] == ["fake"]
+
+    WheelHandler.seen_ranges.clear()
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert len(WheelHandler.seen_ranges) == 1, "repair re-downloads only the mismatched piece"
+    assert (site / "fake_pkg-1.0.dist-info").is_dir()
+    assert not (site / "fake_pkg-9.9.dist-info").exists(), "stale dist-info must be removed on repair"
+    assert rs.verify_installed(["fake"])["fake"]["ok"] is True
+
+
+def test_smoke_gate_blocks_ready_until_training_check_passes(server: bytes, monkeypatch) -> None:
+    # A transformers-bearing install must prove training works (GC on) before
+    # the installer may say "ready".
+    monkeypatch.setitem(
+        rs.PACKAGES,
+        "transformers",
+        {"label": "transformers", "version": "1.0", "url": rs.PACKAGES["fake"]["url"],
+         "sha256": rs.PACKAGES["fake"]["sha256"], "size_bytes": len(server)},
+    )
+    calls: list[int] = []
+    monkeypatch.setattr(
+        rs, "run_smoke_training", lambda: calls.append(1) or {"ok": False, "error": "TypeError: boom"}
+    )
+    rs.install(["transformers"])
+    state = wait_for_terminal()
+    assert state["state"] == "smoke_failed" and calls == [1]
+    assert "TypeError: boom" in state["message"]
+    assert state["smoke"]["ok"] is False
+
+    monkeypatch.setattr(rs, "run_smoke_training", lambda: {"ok": True, "loss_lines": ["{'loss': 1.0}"]})
+    rs.install(["transformers"])
+    state = wait_for_terminal()
+    assert state["state"] == "ready", state
+    assert state["smoke"]["ok"] is True
+    assert "checked" in state["message"]
+
+
+def test_smoke_gate_skips_installs_without_transformers(server: bytes, monkeypatch) -> None:
+    def _boom() -> dict:
+        raise AssertionError("smoke must not run for a fake-only install")
+
+    monkeypatch.setattr(rs, "run_smoke_training", _boom)
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+
+
+def test_training_package_names_include_torchdata_but_not_torch_variants() -> None:
+    # Real manifest: torchdata starts with "torch" but is a training-closure
+    # package, not a torch build; it was silently dropped by a prefix filter.
+    names = rs._training_package_names()
+    assert "torchdata" in names
+    assert "transformers" in names
+    for variant_key in ("torch_cuda", "torch_cpu", "torch_cu126", "torchvision_cuda", "torchaudio_cpu"):
+        assert variant_key not in names
+
+
+def test_successful_install_deletes_temp_wheels(server: bytes) -> None:
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    downloads = rs.downloads_dir()
+    leftovers = [p.name for p in downloads.iterdir()] if downloads.is_dir() else []
+    assert leftovers == [], f"temp wheels must be deleted after install: {leftovers}"
+    # A stray partial from an interrupted earlier attempt is swept too, and
+    # the second install makes zero network requests (marker-keyed).
+    downloads.mkdir(parents=True, exist_ok=True)
+    (downloads / "fake-1.0.whl.part").write_bytes(b"partial")
+    assert rs.cleanup_temp_files() == len(b"partial")
+    assert list(downloads.iterdir()) == []
+    WheelHandler.seen_ranges.clear()
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert WheelHandler.seen_ranges == [], "second install must make zero requests once wheels are gone"
 
 
 def test_cancel_stops_before_download_and_retry_resumes(server: bytes) -> None:

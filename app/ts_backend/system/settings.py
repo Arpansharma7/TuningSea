@@ -9,14 +9,18 @@ to a 422 with the standard error envelope.
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..storage.db import connect, resolve_data_dir
+from ..storage.db import connect, default_data_dir, resolve_data_dir, write_pointer
 
-KNOWN_KEYS = frozenset({"data_directory", "mode"})
+KNOWN_KEYS = frozenset(
+    {"data_directory", "mode", "keep_all_checkpoints", "storage_location_chosen"}
+)
 MODES = frozenset({"simple", "advanced"})
+_BOOL_KEYS = frozenset({"keep_all_checkpoints", "storage_location_chosen"})
 
 
 def _default_data_directory() -> str:
@@ -47,11 +51,27 @@ def validate_settings(payload: dict[str, Any]) -> dict[str, str]:
         if raw_mode not in MODES:
             raise ValueError("mode must be 'simple' or 'advanced'")
         validated["mode"] = str(raw_mode)
+    for key in sorted(_BOOL_KEYS & payload.keys()):
+        raw_bool = payload[key]
+        if isinstance(raw_bool, bool):
+            validated[key] = "true" if raw_bool else "false"
+        elif isinstance(raw_bool, str) and raw_bool.strip().lower() in {"true", "false"}:
+            validated[key] = raw_bool.strip().lower()
+        else:
+            raise ValueError(f"{key} must be true or false")
     return validated
 
 
 def get_settings() -> dict[str, Any]:
-    settings: dict[str, Any] = {"data_directory": _default_data_directory(), "mode": "simple", "updated_at": None}
+    settings: dict[str, Any] = {
+        "data_directory": _default_data_directory(),
+        "mode": "simple",
+        "keep_all_checkpoints": False,
+        "storage_location_chosen": False,
+        "managed_root": str(resolve_data_dir()),
+        "managed_root_is_default": resolve_data_dir() == default_data_dir(),
+        "updated_at": None,
+    }
     conn = connect()
     try:
         rows = conn.execute("SELECT key, value, updated_at FROM settings ORDER BY key").fetchall()
@@ -61,6 +81,8 @@ def get_settings() -> dict[str, Any]:
         if row["key"] in KNOWN_KEYS:
             settings[row["key"]] = row["value"]
             settings["updated_at"] = row["updated_at"]
+    for key in _BOOL_KEYS:
+        settings[key] = str(settings.get(key)).lower() == "true"
     return settings
 
 
@@ -80,4 +102,14 @@ def update_settings(payload: dict[str, Any]) -> dict[str, Any]:
         conn.commit()
     finally:
         conn.close()
-    return get_settings()
+    current = get_settings()
+    # Mirror the chosen locations into the pointer file (uninstall and the
+    # next boot read it before the DB exists under the new root). Skipped
+    # under a TS_DATA_DIR test override unless a pointer path is explicit:
+    # tests must never write into the real default app-data folder.
+    if not os.environ.get("TS_DATA_DIR", "").strip():
+        try:
+            write_pointer(current["managed_root"], current["data_directory"])
+        except OSError:
+            pass  # the DB setting is authoritative; the pointer is a mirror
+    return current

@@ -30,7 +30,7 @@ from ..artifacts import adapter_files, directory_digest
 from ..datasets.import_data import dataset_fingerprints, validate_dataset_stem
 from ..models import download as model_download
 from ..models.catalog import get_model
-from ..observability.logging import get_logger
+from ..observability.logging import contains_traceback, get_logger, last_exception_line
 from ..storage.db import connect, resolve_data_dir
 from ..system.hardware import collect_gpu, collect_hardware, collect_ram
 from ..system.settings import get_settings
@@ -343,6 +343,13 @@ def _terminate_orphan(job_id: int, pid: Any) -> None:
         pass
 
 
+def _saved_progress_sentence(has_checkpoint: bool) -> str:
+    """The only honest progress claim: safe-to-resume iff a checkpoint exists."""
+    if has_checkpoint:
+        return "Your saved progress is safe — you can continue where it left off."
+    return "Nothing was saved yet. Start training again from the beginning."
+
+
 def reconcile() -> int:
     """Startup: jobs left active by a previous process become interrupted.
 
@@ -353,7 +360,7 @@ def reconcile() -> int:
     try:
         placeholders = ", ".join("?" for _ in RUN_ACTIVE)
         rows = conn.execute(
-            f"SELECT id, pid FROM runs WHERE status IN ({placeholders}) ORDER BY id",
+            f"SELECT id, pid, output_dir FROM runs WHERE status IN ({placeholders}) ORDER BY id",
             [s.value for s in RUN_ACTIVE],
         ).fetchall()
     finally:
@@ -361,6 +368,7 @@ def reconcile() -> int:
     moved = 0
     for row in rows:
         _terminate_orphan(int(row[0]), row[1])
+        has_checkpoint = bool(row[2]) and _latest_checkpoint(Path(str(row[2]))) is not None
         if _transition_run(
             int(row[0]),
             RunStatus.INTERRUPTED,
@@ -368,7 +376,7 @@ def reconcile() -> int:
             error_code="interrupted",
             error_plain=(
                 "Training stopped unexpectedly (the app closed). "
-                "Your saved progress is safe — you can continue where it left off."
+                + _saved_progress_sentence(has_checkpoint)
             ),
             finished_at=_now(),
         ):
@@ -568,23 +576,41 @@ def preflight(repo_id: str, dataset_stem: str, model: dict[str, Any], preset: di
     return blockers
 
 
-def classify_failure(log_text: str) -> tuple[str, str, dict[str, Any] | None]:
-    """Map a failed job's log to a plain code/message (+ lower preset offer)."""
+def traceback_detail(log_text: str, max_lines: int = 30) -> str | None:
+    """The last traceback block in a log (for "Show details"), or None."""
+    if not log_text or "Traceback (most recent call last):" not in log_text:
+        return None
+    start = log_text.rfind("Traceback (most recent call last):")
+    lines = log_text[start:].splitlines()
+    return "\n".join(lines[:max_lines]) or None
+
+
+def classify_failure(log_text: str, has_checkpoint: bool = False) -> tuple[str, str, dict[str, Any] | None]:
+    """Map a failed job's log to a plain code/message (+ lower preset offer).
+
+    When the log contains a Python traceback the message names the last
+    exception line verbatim and the code is never the generic ``crashed``.
+    Progress is only called safe when a checkpoint actually exists; with no
+    checkpoint the message says nothing was saved yet.
+    """
     lowered = log_text.lower()
+    exception = last_exception_line(log_text)
+    saved = _saved_progress_sentence(has_checkpoint)
     if "outofmemoryerror" in lowered or "cuda out of memory" in lowered or "out of memory" in lowered:
-        return "out_of_memory", (
-            "Training ran out of graphics memory. Your saved progress is safe. "
-            "You can continue with gentler settings that use less memory."
-        ), None
-    if "enospc" in lowered or "no space left" in lowered:
-        return (
-            "low_disk",
-            "Training ran out of disk space. Free up space, then continue from your saved progress.",
-            None,
+        lead = f"Training ran out of graphics memory ({exception}). " if exception else (
+            "Training ran out of graphics memory. "
         )
+        gentler = " You can continue with gentler settings that use less memory." if has_checkpoint else ""
+        return "out_of_memory", lead + saved + gentler, None
+    if "enospc" in lowered or "no space left" in lowered:
+        lead = f"Training ran out of disk space ({exception}). " if exception else "Training ran out of disk space. "
+        return "low_disk", lead + "Free up space first. " + saved, None
+    if exception or contains_traceback(log_text):
+        detail = f" ({exception})" if exception else ""
+        return "training_error", f"Training failed{detail}. {saved}", None
     return (
         "crashed",
-        "Training stopped unexpectedly. Your saved progress is safe — you can continue where it left off.",
+        "Training stopped unexpectedly. " + saved,
         None,
     )
 
@@ -651,6 +677,52 @@ def _latest_checkpoint(output_dir: Path) -> Path | None:
     if not candidates:
         return None
     return max(candidates, key=lambda item: item[0])[1]
+
+
+def prune_checkpoints(output_dir: Path, *, keep_all: bool = False) -> dict[str, Any]:
+    """After completion, keep only the last checkpoint (unless keep_all).
+
+    "Last" is the same definition resume uses: highest numeric checkpoint
+    with trainer_state.json. Every other checkpoint-* directory (earlier
+    saves and partials) is deleted; the adapter files at the output root
+    are the completed product and are never touched. With no checkpoint
+    carrying trainer state, nothing is deleted (fail-safe).
+    """
+    result: dict[str, Any] = {"kept": None, "removed": [], "freed_bytes": 0}
+    if keep_all or not output_dir.is_dir():
+        return result
+    latest = _latest_checkpoint(output_dir)
+    if latest is None:
+        return result
+    result["kept"] = latest.name
+    for child in sorted(output_dir.glob("checkpoint-*")):
+        if not child.is_dir() or not re.fullmatch(r"checkpoint-(\d+)", child.name):
+            continue
+        if _resolved(child) == _resolved(latest):
+            continue
+        freed = sum(p.stat().st_size for p in child.rglob("*") if p.is_file())
+        shutil.rmtree(child)
+        result["removed"].append(child.name)
+        result["freed_bytes"] += freed
+    if result["removed"]:
+        logger.info(
+            "old checkpoints pruned",
+            extra={
+                "extra": {
+                    "output_dir": str(output_dir),
+                    "removed": result["removed"],
+                    "freed_bytes": result["freed_bytes"],
+                }
+            },
+        )
+    return result
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path
 
 
 def _adapter_complete(output_dir: Path) -> bool:
@@ -743,10 +815,16 @@ def detailed_job(job_id: int) -> dict[str, Any] | None:
     ):
         lower_tier = LOWER_TIER.get(str(job.get("tier")), "unsupported")
         job["lower_preset_offer"] = {"tier": lower_tier, "preset": lower_preset(str(job.get("tier")))}
-    log_file = Path(job["log_path"])
-    if log_file.exists():
-        tail = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
-        job["log_tail"] = tail
+    checkpoint = _latest_checkpoint(Path(job["output_dir"])) if job.get("output_dir") else None
+    job["checkpoint"] = str(checkpoint) if checkpoint else None
+    job["has_checkpoint"] = checkpoint is not None
+    job["resumable"] = bool(job["has_checkpoint"] and job.get("status") in {s.value for s in RUN_RESUMABLE})
+    log_file = Path(job["log_path"]) if job.get("log_path") else None
+    job["error_detail"] = None
+    if log_file is not None and log_file.exists():
+        lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        job["log_tail"] = lines[-40:]
+        job["error_detail"] = traceback_detail("\n".join(lines))
     return job
 
 
@@ -836,12 +914,14 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
             stop_file_exists=stop_file.exists(),
             adapter_complete=(_adapter_complete(Path(fresh["output_dir"])) if fresh.get("output_dir") else False),
         )
+        output_path = Path(fresh["output_dir"]) if fresh.get("output_dir") else None
+        has_checkpoint = output_path is not None and _latest_checkpoint(output_path) is not None
         if target is RunStatus.FAILED and decision_error is None:
             log_text = ""
             log_path = Path(fresh["log_path"]) if fresh.get("log_path") else None
             if log_path is not None and log_path.exists():
                 log_text = log_path.read_text(encoding="utf-8", errors="replace")[-20000:]
-            code_name, plain, _ = classify_failure(log_text)
+            code_name, plain, _ = classify_failure(log_text, has_checkpoint=has_checkpoint)
             moved = _transition_run(
                 job["id"],
                 RunStatus.FAILED,
@@ -866,6 +946,20 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
                 error_plain=None,
                 adapter_fingerprint=adapter_fp or None,
             )
+            if moved:
+                # Disk hygiene: a completed run keeps only its last
+                # checkpoint unless the user opted to keep them all.
+                try:
+                    keep_all = bool(get_settings().get("keep_all_checkpoints"))
+                except Exception:  # noqa: BLE001 - pruning must never fail the run
+                    keep_all = False
+                try:
+                    prune_checkpoints(Path(fresh["output_dir"]), keep_all=keep_all)
+                except Exception:  # noqa: BLE001 - logged; run already completed honestly
+                    logger.exception(
+                        "checkpoint pruning failed",
+                        extra={"extra": {"job_id": job["id"]}},
+                    )
         elif target is RunStatus.FAILED:
             moved = _transition_run(
                 job["id"],
@@ -876,7 +970,7 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
                 error_code="incomplete_output",
                 error_plain=(
                     "Training ended without a usable saved model. "
-                    "Your examples are safe — continue training or start again."
+                    + _saved_progress_sentence(has_checkpoint)
                 ),
             )
         else:
@@ -1083,7 +1177,7 @@ def resume_job(job_id: int) -> dict[str, Any]:
     if checkpoint is None:
         raise JobError(
             "no_checkpoint",
-            "No saved progress was found for this run yet. Start training again from the beginning.",
+            "Nothing was saved yet. Start training again from the beginning.",
         )
     try:
         checkpoint.resolve().relative_to(output_root)

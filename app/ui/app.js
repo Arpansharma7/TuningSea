@@ -53,10 +53,14 @@ window.TS = window.TS || {};
       const res = await api.getSettings();
       if (api.ok(res) && res.data && res.data.mode) {
         window.TS.guided.state.mode = res.data.mode === 'advanced' ? 'advanced' : 'simple';
-        return;
+        if (window.TS.settings && typeof window.TS.settings.cacheFrom === 'function') {
+          window.TS.settings.state.cache = window.TS.settings.cacheFrom(res.data);
+        }
+        return res.data;
       }
     } catch { /* bridge unavailable: default stays guided-simple */ }
     window.TS.guided.state.mode = 'simple';
+    return null;
   }
 
   window.TS.shell = {
@@ -216,6 +220,37 @@ window.TS = window.TS || {};
     if (e.target.closest('#dropzone')) { window.TS.data.pickFile(); return; }
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
     if (action === 'settings-save') { window.TS.settings.saveSettings(); return; }
+    if (action === 'settings-keep-last') { window.TS.settings.setKeepCheckpoints(false); return; }
+    if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
+    if (action === 'storage-refresh') {
+      window.TS.settings.state.storage = null;
+      window.TS.settings.loadStorage().then(() => {
+        if (window.TS.shell.currentRoute() === 'settings') window.TS.settings.renderSettings();
+      });
+      return;
+    }
+    if (action.startsWith('storage-open:')) { window.TS.settings.openStorageFolder(action.slice('storage-open:'.length)); return; }
+    if (action.startsWith('storage-choose:')) {
+      const where = action.slice('storage-choose:'.length);
+      window.TS.settings.chooseFolder(where === 'first-run' ? 'first-run-path' : 'storage-new-location');
+      return;
+    }
+    if (action === 'storage-disk-check:settings') { window.TS.settings.diskCheck('storage-new-location', 'storage-disk-result'); return; }
+    if (action === 'first-run-check') {
+      const custom = ((h.$('input[name="first-run-choice"]:checked') || {}).value) === 'custom';
+      const target = custom ? ((h.$('#first-run-path') || {}).value || '') : (window.TS.settings.state.cache || {}).managed_root;
+      if (target) window.TS.settings.diskCheckFromValue(target, 'first-run-status', '');
+      return;
+    }
+    if (action === 'storage-move') { window.TS.settings.confirmMove(); return; }
+    if (action === 'storage-move-confirm') { window.TS.settings.doMove(); return; }
+    if (action === 'storage-move-cancel') { window.TS.settings.state.pendingMove = null; h.closeModal(); return; }
+    if (action.startsWith('storage-delete-model:')) { window.TS.settings.confirmDelete('model', action.slice('storage-delete-model:'.length)); return; }
+    if (action.startsWith('storage-delete-run:')) { window.TS.settings.confirmDelete('run', action.slice('storage-delete-run:'.length)); return; }
+    if (action.startsWith('storage-delete-export:')) { window.TS.settings.confirmDelete('export', action.slice('storage-delete-export:'.length)); return; }
+    if (action === 'storage-delete-confirm') { window.TS.settings.doDelete(); return; }
+    if (action === 'storage-delete-cancel') { window.TS.settings.state.pendingDelete = null; h.closeModal(); return; }
+    if (action === 'first-run-use') { window.TS.settings.useFirstRunChoice(); return; }
     if (action === 'settings-retry') {
       window.TS.settings.invalidate();
       window.TS.settings.renderSettings();
@@ -294,6 +329,13 @@ window.TS = window.TS || {};
         render(currentRoute);
       }
     });
-    initMode().then(() => render('projects'));
+    initMode().then((settingsData) => {
+      render('projects');
+      // First launch on this install: ask once where files should live
+      // (default C: folder, or another drive) before anything downloads.
+      if (settingsData && !settingsData.storage_location_chosen && window.TS.settings) {
+        setTimeout(() => window.TS.settings.maybeShowFirstRun(settingsData), 400);
+      }
+    });
   });
 })();

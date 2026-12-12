@@ -45,6 +45,73 @@ def _cached_snapshot() -> Path:
     return Path(path)
 
 
+def test_tiny_model_train_with_gradient_checkpointing(data_dir: Path, tmp_path: Path) -> None:
+    """Regression: the real user path with gradient_checkpointing=True.
+
+    transformers >=5.16 passes every_n_layers/offload from Trainer.train()
+    into LlamaFactory's monkey-patched gradient_checkpointing_enable, which
+    rejects them (TypeError at step 0, the reported RTX 2050 crash). This
+    runs the low-tier GC path (quantization/precision neutralised only so it
+    also runs on CPU) through jobs._spawn — the same runner users get.
+    """
+    from ts_backend.artifacts import adapter_is_complete
+    from ts_backend.datasets import import_data as imp
+    from ts_backend.storage import db
+    from ts_backend.training import jobs as jobs_mod
+    from ts_backend.training.presets import effective_preset
+
+    snapshot = _cached_snapshot()
+    source = tmp_path / "tiny.csv"
+    rows = "".join(f"Say hello {i},Hello number {i}\n" for i in range(8))
+    source.write_text(f"question,answer\n{rows}", encoding="utf-8")
+    summary = imp.import_file(str(source))
+    stem = Path(summary["file_name"]).stem
+
+    preset = {**effective_preset("low"), "quantization_bit": None, "precision": "none"}
+    assert preset["gradient_checkpointing"] is True
+    job_id = jobs_mod._insert_starting_run(
+        repo_id=REPO_ID,
+        dataset_stem=stem,
+        tier="low",
+        quantization_label="none",
+        preset=preset,
+        dataset_fingerprint=json.dumps(imp.dataset_fingerprints(stem), sort_keys=True),
+    )
+    output_dir = jobs_mod.runs_dir() / str(job_id) / "output"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    log_path = jobs_mod.runs_dir() / str(job_id) / "train.log"
+    conn = db.connect()
+    try:
+        conn.execute(
+            "UPDATE runs SET output_dir = ?, log_path = ? WHERE id = ?",
+            (str(output_dir), str(log_path), job_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    job = jobs_mod.get_job(job_id)
+    assert job is not None
+    args = jobs_mod.build_train_args(job, preset, TINY_MODEL_META, snapshot, data_dir, None)
+    assert args["gradient_checkpointing"] is True
+    assert "quantization_bit" not in args
+    jobs_mod._spawn(job, args)
+
+    deadline = time.monotonic() + 600
+    final = None
+    while time.monotonic() < deadline:
+        current = jobs_mod.get_job(job_id)
+        assert current is not None
+        if current["status"] in {"completed", "failed", "paused", "stopped", "interrupted"}:
+            final = current
+            break
+        time.sleep(2)
+    assert final is not None, "GC training subprocess did not finish within the test deadline"
+    assert final["status"] == "completed", (
+        f"GC training failed: {final.get('error_plain') or final.get('error_code')}"
+    )
+    assert adapter_is_complete(output_dir), "adapter files missing after GC training"
+
+
 def test_tiny_model_train_generate_merge_export(data_dir: Path, tmp_path: Path) -> None:
     from ts_backend.artifacts import adapter_is_complete, merged_is_complete
     from ts_backend.datasets import import_data as imp

@@ -6,7 +6,10 @@ app-data folder on first use: resumable HTTP downloads (Range), retries, a
 disk-space check before starting, and a plain offline message. Every wheel is
 verified against its sha256 and unpacked into
 ``<app data>/runtime/site-packages``, which is added to ``sys.path`` so the
-backend can import the 4-bit stack afterwards.
+backend can import the 4-bit stack afterwards. Installation is also verified
+against the *extracted* dist-info versions (see :func:`verify_installed`):
+a marker file alone never counts as installed, so a tampered, partial or
+stale extraction is repaired by re-downloading only the mismatched pieces.
 
 Nothing here runs training. The torch variant is chosen from the detected
 NVIDIA driver and stays a best guess until a real run confirms it.
@@ -27,10 +30,10 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from ..observability.logging import get_logger
+from ..observability.logging import get_logger, last_exception_line
 from ..storage.db import resolve_data_dir
 from .hardware import check_internet
-from .subprocess_env import runner_env, runner_paths
+from .subprocess_env import RUNNER_BOOTSTRAP, runner_env, runner_paths
 
 logger = get_logger("runtime")
 
@@ -79,6 +82,7 @@ _state: dict[str, Any] = {
     "percent": 0,
     "packages": [],
     "variant": None,
+    "smoke": None,
 }
 
 
@@ -96,6 +100,44 @@ def downloads_dir() -> Path:
 
 def _marker_path() -> Path:
     return runtime_dir() / "installed.json"
+
+
+def _smoke_marker_path() -> Path:
+    return runtime_dir() / "smoke.json"
+
+
+def _read_smoke_result() -> dict[str, Any] | None:
+    try:
+        data = json.loads(_smoke_marker_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_smoke_result(result: dict[str, Any]) -> None:
+    try:
+        _smoke_marker_path().parent.mkdir(parents=True, exist_ok=True)
+        _smoke_marker_path().write_text(json.dumps(result, indent=2), encoding="utf-8")
+    except OSError:
+        pass  # the in-memory state still carries the result for this session
+
+
+def _smoke_passed_for_current() -> bool:
+    """True only when a past smoke train passed on the current transformers pin."""
+    result = _read_smoke_result()
+    if not result or not result.get("ok"):
+        return False
+    transformers = PACKAGES.get("transformers") or {}
+    return not transformers or result.get("transformers_version") == transformers.get("version")
+
+
+def _smoke_needed_for(names: list[str]) -> bool:
+    """A full training-runtime install must prove itself with a smoke train.
+
+    Scoped installs that don't include transformers (unit-test fakes, single
+    light packages) skip the gate — there is no training stack to prove.
+    """
+    return "transformers" in PACKAGES and "transformers" in names
 
 
 def _disk_free() -> int:
@@ -138,9 +180,97 @@ def _torch_builds() -> list[tuple[str, list[str], int]]:
     return builds
 
 
+# Manifest keys for the torch wheel variants (all builds). Everything else —
+# including torchdata, which an earlier ``startswith("torch")`` filter
+# silently dropped from every install — is a training-closure package.
+_TORCH_VARIANT_KEYS = frozenset(
+    {
+        "torch_cuda",
+        "torchvision_cuda",
+        "torchaudio_cuda",
+        "torch_cu126",
+        "torchvision_cu126",
+        "torchaudio_cu126",
+        "torch_cpu",
+        "torchvision_cpu",
+        "torchaudio_cpu",
+    }
+)
+_TORCH_DIST_NAMES = {
+    "torch_cuda": "torch",
+    "torch_cu126": "torch",
+    "torch_cpu": "torch",
+    "torchvision_cuda": "torchvision",
+    "torchvision_cu126": "torchvision",
+    "torchvision_cpu": "torchvision",
+    "torchaudio_cuda": "torchaudio",
+    "torchaudio_cu126": "torchaudio",
+    "torchaudio_cpu": "torchaudio",
+}
+
+
+def _normalize_dist_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", str(name)).lower()
+
+
+def _dist_name_for(name: str, entry: Any = None) -> str:
+    """Distribution name on disk for a manifest key (marker wins, then torch trio)."""
+    if isinstance(entry, dict) and entry.get("dist_name"):
+        return _normalize_dist_name(str(entry["dist_name"]))
+    if name in _TORCH_DIST_NAMES:
+        return _TORCH_DIST_NAMES[name]
+    return _normalize_dist_name(name)
+
+
+def _on_disk_versions() -> dict[str, str]:
+    """Normalized dist name -> version, parsed from ``*.dist-info`` directory names."""
+    site = site_packages_dir()
+    versions: dict[str, str] = {}
+    if not site.is_dir():
+        return versions
+    for info in site.glob("*.dist-info"):
+        if not info.is_dir():
+            continue
+        base = info.name[: -len(".dist-info")]
+        dist, sep, version = base.rpartition("-")
+        if sep and dist and version:
+            versions[_normalize_dist_name(dist)] = version
+    return versions
+
+
+def _on_disk_version(name: str, entry: Any = None) -> str | None:
+    return _on_disk_versions().get(_dist_name_for(name, entry))
+
+
+def verify_installed(names: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Compare extracted dist-info versions against the manifest, per package.
+
+    This is the runtime's source of truth — the ``installed.json`` marker is
+    only a download receipt. ``state`` is ``ok`` | ``missing`` | ``mismatch``.
+    """
+    wanted = list(names) if names is not None else list(_plan()["packages"])
+    installed = _installed()
+    versions = _on_disk_versions()
+    result: dict[str, dict[str, Any]] = {}
+    for name in wanted:
+        package = PACKAGES.get(name)
+        if package is None:
+            continue
+        found = versions.get(_dist_name_for(name, installed.get(name)))
+        state = "ok" if found == package["version"] else ("missing" if found is None else "mismatch")
+        result[name] = {
+            "label": package["label"],
+            "expected_version": package["version"],
+            "found_version": found,
+            "ok": state == "ok",
+            "state": state,
+        }
+    return result
+
+
 def _training_package_names() -> list[str]:
-    """Every non-torch manifest package (bitsandbytes + the training closure)."""
-    rest = [name for name in PACKAGES if not name.startswith("torch")]
+    """Every non-torch-variant manifest package (bitsandbytes + the training closure)."""
+    rest = [name for name in PACKAGES if name not in _TORCH_VARIANT_KEYS]
     ordered = (["bitsandbytes"] if "bitsandbytes" in rest else []) + sorted(n for n in rest if n != "bitsandbytes")
     return ordered
 
@@ -204,7 +334,7 @@ def _installed() -> dict[str, Any]:
 
 
 def _is_installed(name: str) -> bool:
-    """Installed means: marker present AND its sha256 matches the manifest.
+    """Installed means: marker matches AND the extracted dist-info version matches.
 
     A lock/manifest update that changes one wheel therefore re-downloads only
     that piece; everything else stays (the runtime lives in app data, outside
@@ -219,11 +349,16 @@ def _is_installed(name: str) -> bool:
         return False
     package = PACKAGES.get(name) or {}
     expected = package.get("sha256")
-    if not expected:
+    if not expected or entry.get("version") != package.get("version"):
+        return False
+    # The marker is a receipt, not proof: the extracted dist-info must also
+    # carry the manifest version. Without this, a stale/tampered extraction
+    # (or a manifest bump) reads as "installed" forever.
+    if _on_disk_version(name, entry) != package.get("version"):
         return False
     if entry.get("sha256") == expected:
         return True
-    if not entry.get("sha256") and entry.get("version") == package.get("version"):
+    if not entry.get("sha256"):
         with _lock:
             installed = _installed()
             current = installed.get(name)
@@ -299,13 +434,17 @@ def status() -> dict[str, Any]:
     """Current download state plus what is installed and what fits on disk."""
     with _lock:
         state = dict(_state)
+    if state.get("smoke") is None:
+        state["smoke"] = _read_smoke_result()
+    plan = _plan()
     state.update(
         {
             "installed": _installed(),
             "site_packages": str(site_packages_dir()),
             "online": bool(check_internet().get("online")),
             "disk_free_bytes": _disk_free(),
-            "plan": _plan(),
+            "plan": plan,
+            "verification": verify_installed(plan["packages"]),
             "packages": {
                 name: {"label": pkg["label"], "version": pkg["version"], "size_bytes": pkg["size_bytes"]}
                 for name, pkg in PACKAGES.items()
@@ -330,7 +469,7 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         names = list(variant.get("packages") or []) + _training_package_names()
     else:
         names = list(packages)
-    needs_torch = any(name.startswith("torch") for name in names) or "bitsandbytes" in names
+    needs_torch = any(name in _TORCH_VARIANT_KEYS for name in names) or "bitsandbytes" in names
     if variant["blocked"] and needs_torch:
         _set_state(
             state="driver_too_old",
@@ -341,7 +480,7 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
             variant=variant,
         )
         return status()
-    if "bitsandbytes" in names and not any(name.startswith("torch") for name in names):
+    if "bitsandbytes" in names and not any(name in _TORCH_VARIANT_KEYS for name in names):
         names = list(variant.get("packages") or []) + names
     unknown = [name for name in names if name not in PACKAGES]
     if unknown:
@@ -379,9 +518,16 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         )
         return status()
 
+    # "Ready" requires proof, not just downloads: a full install must pass the
+    # gradient-checkpointing smoke train first (see run_smoke_training).
+    smoke_needed = _smoke_needed_for(names) and (bool(missing) or not _smoke_passed_for_current())
     _set_state(
-        state="downloading" if missing else "ready",
-        message=variant["message"] if missing else "4-bit support is already installed.",
+        state="downloading" if missing else ("smoke_testing" if smoke_needed else "ready"),
+        message=(
+            variant["message"]
+            if missing
+            else ("Checking training works…" if smoke_needed else "4-bit support is already installed.")
+        ),
         package=None,
         downloaded=0,
         total=total,
@@ -389,8 +535,10 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         packages=missing,
         variant=variant,
     )
-    if missing:
-        _worker = threading.Thread(target=_run, args=(missing,), name="runtime-download", daemon=True)
+    if missing or smoke_needed:
+        _worker = threading.Thread(
+            target=_run, args=(missing,), kwargs={"smoke": smoke_needed}, name="runtime-download", daemon=True
+        )
         _worker.start()
     return status()
 
@@ -405,7 +553,7 @@ class _Cancelled(Exception):
     pass
 
 
-def _run(names: list[str]) -> None:
+def _run(names: list[str], smoke: bool = False) -> None:
     for name in names:
         if _cancel.is_set():
             _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
@@ -415,8 +563,9 @@ def _run(names: list[str]) -> None:
         try:
             wheel = _download(name, pkg)
             _set_state(state="installing", message=f"Installing {pkg['label']}…")
-            _extract(wheel)
-            _mark_installed(name, pkg)
+            dist_name, _dist_version = _wheel_dist_info(wheel) or (_dist_name_for(name), pkg["version"])
+            _extract(wheel, dist_name)
+            _mark_installed(name, pkg, dist_name)
         except _Cancelled:
             _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
             return
@@ -439,7 +588,72 @@ def _run(names: list[str]) -> None:
         collect_torch.cache_clear()
     except Exception:  # noqa: BLE001 - cache invalidation is best-effort
         pass
-    _set_state(state="ready", message="4-bit support is installed. Run the computer check again.", percent=100)
+    # Verify what actually landed on disk before declaring success: the
+    # download receipt (marker) is not proof the extracted version matches.
+    mismatched = [name for name, result in verify_installed(names).items() if not result["ok"]]
+    if mismatched:
+        labels = ", ".join(str(PACKAGES[name]["label"]) for name in mismatched)
+        _set_state(
+            state="error",
+            message=f"Some installed parts don't match the expected versions ({labels}). Use Fix to repair them.",
+            package=mismatched[0],
+            percent=100,
+        )
+        return
+    if smoke:
+        _set_state(state="smoke_testing", message="Checking training works…", package=None, percent=100)
+        result = run_smoke_training()
+        result["transformers_version"] = (PACKAGES.get("transformers") or {}).get("version")
+        result["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        _write_smoke_result(result)
+        if not result.get("ok"):
+            reason = str(result.get("error") or "the training check failed")
+            logger.warning("runtime smoke training failed", extra={"extra": {"reason": reason}})
+            _set_state(
+                state="smoke_failed",
+                message=f"Training check failed: {reason} Use Fix to repair the training parts.",
+                package=None,
+                percent=100,
+                smoke=result,
+            )
+            return
+        _set_state(smoke=result)
+    # Installed + verified: the downloaded wheels/partials are pure temp
+    # files now (the marker is keyed by sha256, so a later repair simply
+    # re-downloads a changed/mismatched piece). Delete them so the first-run
+    # download does not leave a second full copy of the runtime on disk.
+    cleanup_temp_files()
+    _set_state(
+        state="ready",
+        message=(
+            "4-bit support is installed and training was checked on this computer."
+            if smoke
+            else "4-bit support is installed. Run the computer check again."
+        ),
+        percent=100,
+    )
+
+
+def cleanup_temp_files() -> int:
+    """Delete downloaded wheels + partials in the runtime downloads folder.
+
+    Returns freed bytes. Only called after a verified install (never while
+    a download could still resume from a .part file).
+    """
+    folder = downloads_dir()
+    freed = 0
+    if not folder.is_dir():
+        return 0
+    for entry in folder.iterdir():
+        if entry.is_file() and (entry.suffix == ".whl" or entry.name.endswith(".whl.part")):
+            try:
+                freed += int(entry.stat().st_size)
+                entry.unlink()
+            except OSError:
+                continue
+    if freed:
+        logger.info("runtime temp files deleted", extra={"extra": {"freed_bytes": freed}})
+    return freed
 
 
 def _download(name: str, pkg: dict[str, Any]) -> Path:
@@ -502,9 +716,81 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _extract(wheel: Path) -> None:
+def _wheel_dist_info(wheel: Path) -> tuple[str, str] | None:
+    """(dist name, version) from the wheel's own METADATA, or None."""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            for member in archive.namelist():
+                if member.endswith(".dist-info/METADATA"):
+                    text = archive.read(member).decode("utf-8", "replace")
+                    name = version = ""
+                    for line in text.splitlines():
+                        if line.startswith("Name:"):
+                            name = line.split(":", 1)[1].strip()
+                        elif line.startswith("Version:"):
+                            version = line.split(":", 1)[1].strip()
+                        if name and version:
+                            return name, version
+                    return None
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return None
+
+
+def _remove_installed_files(dist_name: str) -> None:
+    """Remove a package's previously extracted files (via its RECORD) before repair.
+
+    Extracting over the top of an older version leaves stale modules behind;
+    deleting the RECORD-listed files (and the dist-info itself) first makes a
+    repair a clean replacement instead of a merge.
+    """
+    site = site_packages_dir()
+    if not site.is_dir():
+        return
+    site_resolved = site.resolve()
+    wanted = _normalize_dist_name(dist_name)
+    for info in list(site.glob("*.dist-info")):
+        if not info.is_dir():
+            continue
+        base = info.name[: -len(".dist-info")]
+        dist, sep, _version = base.rpartition("-")
+        if not sep or _normalize_dist_name(dist) != wanted:
+            continue
+        record = info / "RECORD"
+        affected_parents: set[Path] = set()
+        if record.is_file():
+            try:
+                lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                lines = []
+            for line in lines:
+                relative = line.split(",", 1)[0].strip()
+                if not relative or relative.startswith(("/", "\\")) or ".." in Path(relative).parts:
+                    continue
+                target = site / relative
+                try:
+                    if target.is_file() and target.resolve().is_relative_to(site_resolved):
+                        target.unlink(missing_ok=True)
+                        affected_parents.add(target.parent)
+                except OSError:
+                    continue
+        shutil.rmtree(info, ignore_errors=True)
+        # Prune directories left empty by the removal (never the site root).
+        for parent in sorted(affected_parents, key=lambda p: len(str(p)), reverse=True):
+            current = parent
+            while current != site and current.is_relative_to(site):
+                try:
+                    current.rmdir()
+                except OSError:
+                    break
+                current = current.parent
+
+
+def _extract(wheel: Path, dist_name: str | None = None) -> None:
     target = site_packages_dir()
     target.mkdir(parents=True, exist_ok=True)
+    if dist_name:
+        _remove_installed_files(dist_name)
     with zipfile.ZipFile(wheel) as archive:
         for member in archive.infolist():
             # wheel "scripts" belong in the interpreter's Scripts dir, not here
@@ -513,14 +799,17 @@ def _extract(wheel: Path) -> None:
             archive.extract(member, target)
 
 
-def _mark_installed(name: str, pkg: dict[str, Any]) -> None:
+def _mark_installed(name: str, pkg: dict[str, Any], dist_name: str | None = None) -> None:
     with _lock:
         installed = _installed()
-        installed[name] = {
+        entry: dict[str, Any] = {
             "version": pkg["version"],
             "sha256": pkg["sha256"],
             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+        if dist_name:
+            entry["dist_name"] = dist_name
+        installed[name] = entry
         _marker_path().parent.mkdir(parents=True, exist_ok=True)
         _marker_path().write_text(json.dumps(installed, indent=2), encoding="utf-8")
 
@@ -554,39 +843,34 @@ logging_first_step: true
     return yaml_path
 
 
-def run_spike_training() -> dict[str, Any]:
-    """Tiny LlamaFactory run_exp through a subprocess (packaging-spike proof).
-
-    Builds a random tiny Llama + tokenizer + 16-row dataset under app data,
-    then runs llamafactory-cli train (4-bit when CUDA is available, plain
-    full-precision on CPU). Returns loss lines, artifacts and log tails.
-    """
-    ensure_runtime_path()
-    stage = resolve_data_dir() / "spike-training"
-    if stage.exists():
-        shutil.rmtree(stage)
-    (stage / "data").mkdir(parents=True)
-    (stage / "tiny-model").mkdir(parents=True)
-
-    try:
-        import torch
-        from tokenizers import Tokenizer, models, pre_tokenizers
-        from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
-    except ImportError as exc:
-        return {"ok": False, "error": f"training runtime is not installed yet ({exc})", "stage_dir": str(stage)}
-
-    cuda = bool(torch.cuda.is_available())
-    rows = [
+def _tiny_rows() -> list[dict[str, str]]:
+    return [
         {"instruction": "Say hello", "output": "hello there"},
         {"instruction": "Add one and one", "output": "two"},
         {"instruction": "Name a color", "output": "the sky is blue"},
         {"instruction": "Say goodbye", "output": "goodbye now"},
     ] * 4
+
+
+def _build_tiny_stage(stage: Path, dataset_name: str) -> bool:
+    """Write a tiny random Llama + tokenizer + 16-row dataset under `stage`.
+
+    Returns whether CUDA is available. Raises ImportError when the training
+    runtime is not importable in this process.
+    """
+    import torch
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
+
+    cuda = bool(torch.cuda.is_available())
+    rows = _tiny_rows()
+    (stage / "data").mkdir(parents=True, exist_ok=True)
+    (stage / "tiny-model").mkdir(parents=True, exist_ok=True)
     (stage / "data" / "tiny.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     (stage / "data" / "dataset_info.json").write_text(
         json.dumps(
             {
-                "tiny_spike": {
+                dataset_name: {
                     "file_name": "tiny.jsonl",
                     "formatting": "alpaca",
                     "columns": {"prompt": "instruction", "response": "output"},
@@ -614,6 +898,26 @@ def run_spike_training() -> dict[str, Any]:
         max_position_embeddings=128,
     )
     LlamaForCausalLM(config).save_pretrained(stage / "tiny-model")
+    return cuda
+
+
+def run_spike_training() -> dict[str, Any]:
+    """Tiny LlamaFactory run_exp through a subprocess (packaging-spike proof).
+
+    Builds a random tiny Llama + tokenizer + 16-row dataset under app data,
+    then runs llamafactory-cli train (4-bit when CUDA is available, plain
+    full-precision on CPU). Returns loss lines, artifacts and log tails.
+    """
+    ensure_runtime_path()
+    stage = resolve_data_dir() / "spike-training"
+    if stage.exists():
+        shutil.rmtree(stage)
+
+    try:
+        cuda = _build_tiny_stage(stage, "tiny_spike")
+        import torch
+    except ImportError as exc:
+        return {"ok": False, "error": f"training runtime is not installed yet ({exc})", "stage_dir": str(stage)}
 
     yaml_path = _spike_yaml(stage, cuda)
     # Spike variant: same ordered paths, minus the app root (the child only
@@ -654,6 +958,107 @@ def run_spike_training() -> dict[str, Any]:
     }
 
 
+SMOKE_RUNNER_TEMPLATE = (
+    """import json
+import os
+import sys
+from pathlib import Path
+
+"""
+    + RUNNER_BOOTSTRAP
+    + '''
+from llamafactory.train.tuner import run_exp  # noqa: E402
+
+job_file = Path(sys.argv[1])
+payload = json.loads(job_file.read_text(encoding="utf-8"))
+run_exp(payload["args"])
+'''
+)
+
+
+def run_smoke_training() -> dict[str, Any]:
+    """Two-step proof train through the exact user code path, GC on.
+
+    Builds the same tiny stage as the spike, then runs a subprocess with a
+    ``run_exp`` args payload carrying ``gradient_checkpointing: True`` (the
+    Guided low/medium setting that crash-looped on transformers 5.17) and
+    ``max_steps: 2`` — the smallest run that still exercises
+    ``Trainer.train()``'s gradient-checkpointing call against LlamaFactory's
+    monkey-patch. Only a verified-ok result lets the installer say "ready".
+    """
+    ensure_runtime_path()
+    stage = resolve_data_dir() / "smoke-training"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        cuda = _build_tiny_stage(stage, "tiny_smoke")
+        import torch
+    except ImportError as exc:
+        return {"ok": False, "error": f"training parts are missing ({exc})", "stage_dir": str(stage)}
+    except Exception as exc:  # noqa: BLE001 - plain reason for the UI
+        return {"ok": False, "error": str(exc)[:300], "stage_dir": str(stage)}
+
+    args: dict[str, Any] = {
+        "stage": "sft",
+        "do_train": True,
+        "model_name_or_path": str(stage / "tiny-model"),
+        "dataset": "tiny_smoke",
+        "dataset_dir": str(stage / "data"),
+        "template": "default",
+        "cutoff_len": 64,
+        "max_steps": 2,
+        "per_device_train_batch_size": 2,
+        "gradient_accumulation_steps": 1,
+        "learning_rate": 0.001,
+        "logging_steps": 1,
+        "save_strategy": "steps",
+        "save_steps": 2,
+        "output_dir": str(stage / "out"),
+        "overwrite_output_dir": True,
+        "report_to": [],
+        "logging_first_step": True,
+        "optim": "adamw_torch",
+        "gradient_checkpointing": True,
+        "fp16": bool(cuda),
+        "bf16": False,
+    }
+    if cuda:
+        args["quantization_bit"] = 4
+    payload_path = stage / "smoke_job.json"
+    payload_path.write_text(json.dumps({"args": args}), encoding="utf-8")
+    runner = stage / "smoke_runner.py"
+    runner.write_text(SMOKE_RUNNER_TEMPLATE, encoding="utf-8")
+
+    paths = runner_paths()
+    env = runner_env(paths)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-X", "utf8", str(runner), str(payload_path)],
+            capture_output=True,
+            text=True,
+            timeout=900,
+            cwd=str(stage),
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "the training check timed out", "stage_dir": str(stage), "cuda": cuda}
+    combined = (result.stdout or "") + (result.stderr or "")
+    loss_lines = [ln.strip() for ln in combined.splitlines() if "'loss'" in ln][-4:]
+    ok = result.returncode == 0 and bool(loss_lines)
+    failure = None
+    if not ok:
+        failure = last_exception_line(combined) or "training ended without learning steps"
+    return {
+        "ok": ok,
+        "error": failure,
+        "exit_code": result.returncode,
+        "cuda": cuda,
+        "torch_version": torch.__version__,
+        "loss_lines": loss_lines,
+        "stage_dir": str(stage),
+    }
+
+
 def _reset_for_tests() -> None:
     global _worker
     _cancel.clear()
@@ -671,5 +1076,6 @@ def _reset_for_tests() -> None:
                 "percent": 0,
                 "packages": [],
                 "variant": None,
+                "smoke": None,
             }
         )

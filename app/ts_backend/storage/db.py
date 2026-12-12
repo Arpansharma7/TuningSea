@@ -8,6 +8,7 @@ ever drops or rewrites user data.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from datetime import UTC, datetime
@@ -123,11 +124,13 @@ MIGRATIONS: dict[int, str] = {
 }
 
 
-def resolve_data_dir() -> Path:
-    """App-data directory: TS_DATA_DIR override (tests), else per-user app data."""
-    override = os.environ.get("TS_DATA_DIR", "").strip()
-    if override:
-        return Path(override)
+def default_data_dir() -> Path:
+    """The always-known default app-data directory (no env/pointer override).
+
+    On Windows this is ``%LOCALAPPDATA%\\TuningSea`` — the C: location the
+    first-run choice offers by default, and where the small pointer file
+    that records a chosen non-default location lives.
+    """
     if os.name == "nt":
         local = os.environ.get("LOCALAPPDATA", "")
         base = Path(local) if local else Path.home() / "AppData" / "Local"
@@ -135,6 +138,84 @@ def resolve_data_dir() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", "")
     base = Path(xdg) if xdg else Path.home() / ".local" / "share"
     return base / "tuningsea"
+
+
+def pointer_path() -> Path:
+    """Where the data-location pointer file lives (survives a move)."""
+    override = os.environ.get("TS_STORAGE_POINTER", "").strip()
+    if override:
+        return Path(override)
+    return default_data_dir() / "storage-location.json"
+
+
+def read_pointer() -> dict | None:
+    """Parsed storage-location pointer, or None when absent/invalid."""
+    try:
+        data = json.loads(pointer_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    root = data.get("managed_root")
+    if not isinstance(root, str) or not root.strip() or not Path(root).is_absolute():
+        return None
+    return data
+
+
+def write_pointer(managed_root: Path | str, data_directory: str | None = None) -> Path:
+    """Record the chosen managed root in the pointer file (atomic replace)."""
+    target = pointer_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload: dict[str, object] = {"managed_root": str(managed_root), "version": 1}
+    if data_directory:
+        payload["data_directory"] = str(data_directory)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp.replace(target)
+    return target
+
+
+def resolve_data_dir() -> Path:
+    """App-data directory: TS_DATA_DIR override (tests), else the pointer
+    file's chosen location, else the per-user default app data."""
+    override = os.environ.get("TS_DATA_DIR", "").strip()
+    if override:
+        return Path(override)
+    pointer = read_pointer()
+    if pointer is not None:
+        return Path(str(pointer["managed_root"]))
+    return default_data_dir()
+
+
+def cache_root() -> Path:
+    """All library caches (HF hub/datasets, torch) live under the data root."""
+    return resolve_data_dir() / "cache"
+
+
+def apply_cache_env(root: Path | None = None, *, force: bool = False) -> dict[str, str]:
+    """Point HF/torch cache env vars at ``<data root>/cache`` (idempotent).
+
+    Pre-existing values (Electron main already resolved the same roots, or a
+    user deliberately set HF_HOME) are respected unless ``force`` is set —
+    the storage-move path forces them onto the new root. Returns the values.
+    """
+    base = Path(root) if root is not None else resolve_data_dir()
+    cache = base / "cache"
+    hf_home = cache / "huggingface"
+    values = {
+        "HF_HOME": str(hf_home),
+        "HF_HUB_CACHE": str(hf_home / "hub"),
+        "HUGGINGFACE_HUB_CACHE": str(hf_home / "hub"),
+        "TRANSFORMERS_CACHE": str(hf_home / "hub"),
+        "HF_DATASETS_CACHE": str(hf_home / "datasets"),
+        "HF_ASSETS_CACHE": str(hf_home / "assets"),
+        "TORCH_HOME": str(cache / "torch"),
+        "XDG_CACHE_HOME": str(cache),
+    }
+    for key, value in values.items():
+        if force or not os.environ.get(key, "").strip():
+            os.environ[key] = value
+    return values
 
 
 def db_path(data_dir: Path | None = None) -> Path:

@@ -266,7 +266,11 @@ def _model_cache_dir() -> Path:
     override = os.environ.get("HF_HOME", "").strip()
     if override:
         return Path(override)
-    return Path.home() / ".cache" / "huggingface"
+    # Caches follow the chosen data root (<root>/cache/huggingface), so the
+    # reported cache is the one the app actually writes to — not ~/.cache.
+    from ..storage.db import cache_root
+
+    return cache_root() / "huggingface"
 
 
 def collect_disk(data_directory: str) -> dict[str, Any]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from typing import Any
 
@@ -59,3 +60,27 @@ def configure_logging(level: int = logging.INFO) -> None:
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
+
+_EXCEPTION_LINE_RE = re.compile(
+    r"^(?:[A-Za-z_][\w.]*?(?:Error|Exception|Interrupt|Timeout|Failure|KeyboardInterrupt))(?::\s*.*)?$"
+)
+
+
+def last_exception_line(text: str) -> str | None:
+    """Last line of `text` that looks like a Python exception headline, or None.
+
+    Used to surface the real failure reason (e.g. the final ``TypeError: …``
+    of a traceback) instead of a generic crash message. Truncated to 300
+    characters; callers pass the result through their log redaction.
+    """
+    if not text:
+        return None
+    for line in reversed(str(text).splitlines()):
+        stripped = line.strip()
+        if stripped and _EXCEPTION_LINE_RE.match(stripped):
+            return stripped[:300]
+    return None
+
+
+def contains_traceback(text: str) -> bool:
+    return "Traceback (most recent call last):" in (text or "")

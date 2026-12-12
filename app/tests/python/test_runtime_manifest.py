@@ -62,6 +62,25 @@ def test_manifest_training_entries_match_uv_lock_for_target() -> None:
         assert entry["sha256"] == picked["sha256"], name
 
 
+def test_transformers_pin_matches_manifest_lock_and_trainer_signature() -> None:
+    # Regression (docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md): LlamaFactory at
+    # the pinned commit monkey-patches gradient_checkpointing_enable without
+    # every_n_layers/offload; transformers >=5.16 Trainer passes those kwargs
+    # and crash-loops at step 0 on every gradient-checkpointing preset. The
+    # direct pin, the lock and the downloaded-runtime manifest must therefore
+    # agree on a <5.16 transformers, or this test fails.
+    project = tomllib.loads((APP / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    declared = [dep for dep in project["dependencies"] if dep.startswith("transformers==")]
+    assert declared == ["transformers==5.15.1"]
+    pinned = declared[0].split("==", 1)[1]
+    major, minor = (int(part) for part in pinned.split(".")[:2])
+    assert (major, minor) < (5, 16), "transformers >=5.16 breaks LlamaFactory's GC monkey-patch"
+    assert rs.PACKAGES["transformers"]["version"] == pinned
+    lock = gen.load_lock()
+    locked = {str(p["version"]) for p in lock["package"] if p["name"] == "transformers"}
+    assert locked == {pinned}
+
+
 def test_bitsandbytes_version_matches_pyproject() -> None:
     project = tomllib.loads((APP / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     declared = [dep for dep in project["dependencies"] if dep.startswith("bitsandbytes==")]

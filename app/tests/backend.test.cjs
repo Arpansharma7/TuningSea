@@ -487,6 +487,66 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     const afterMode = await (await fetch(stPath, { headers: auth(token) })).json();
     assert.equal(afterMode.data_directory, newDir, 'mode switch keeps data_directory');
 
+    // storage (Settings screen): overview categories, disk check, bool
+    // settings, guarded deletes, and choose-current-location marking.
+    assert.equal(afterMode.keep_all_checkpoints, false, 'keep_all_checkpoints defaults false');
+    assert.equal(afterMode.storage_location_chosen, false, 'location not chosen yet on a fresh install');
+    assert.equal(afterMode.managed_root, dataDir, 'managed root reported');
+    const storageUnauth = await fetch(`${base}/v1/system/storage`);
+    assert.equal(storageUnauth.status, 401, 'storage requires the launch token');
+    const storageRes = await fetch(`${base}/v1/system/storage`, { headers: auth(token) });
+    assert.equal(storageRes.status, 200);
+    const storage = await storageRes.json();
+    for (const key of ['runtime', 'models', 'runs', 'exports', 'caches', 'logs']) {
+      assert.ok(storage.categories[key] && typeof storage.categories[key].bytes === 'number', `category ${key} reported`);
+    }
+    assert.ok(storage.total_bytes >= 0 && storage.disk.managed_root.free_bytes >= 0);
+    const diskCheckRes = await fetch(`${base}/v1/system/storage/disk-check`, {
+      method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ path: path.join(dataDir, 'elsewhere') }),
+    });
+    assert.equal(diskCheckRes.status, 200);
+    const diskCheck = await diskCheckRes.json();
+    assert.ok(diskCheck.free_bytes > 0 && diskCheck.current_data_bytes >= 0);
+    const diskBad = await fetch(`${base}/v1/system/storage/disk-check`, {
+      method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'relative/path' }),
+    });
+    assert.equal(diskBad.status, 422);
+    assert.equal((await diskBad.json()).error.code, 'invalid_path');
+    const keepPut = await fetch(stPath, {
+      method: 'PUT', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ keep_all_checkpoints: true }),
+    });
+    assert.equal((await keepPut.json()).keep_all_checkpoints, true, 'keep-all checkpoints persists');
+    await fetch(stPath, {
+      method: 'PUT', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ keep_all_checkpoints: false }),
+    }).then((r) => r.json());
+    const delModel404 = await fetch(`${base}/v1/system/storage/delete-model`, {
+      method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ repo_id: 'Nobody/Nothing-1B' }),
+    });
+    assert.equal(delModel404.status, 404);
+    const delRun404 = await fetch(`${base}/v1/system/storage/delete-run`, {
+      method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ run_id: 987654 }),
+    });
+    assert.equal(delRun404.status, 404);
+    const delExport404 = await fetch(`${base}/v1/system/storage/delete-export`, {
+      method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ export_id: 987654 }),
+    });
+    assert.equal(delExport404.status, 404);
+    const chooseHere = await fetch(`${base}/v1/system/storage/location`, {
+      method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ path: dataDir }),
+    });
+    assert.equal(chooseHere.status, 200);
+    const chooseHereBody = await chooseHere.json();
+    assert.equal(chooseHereBody.moved, false, 'choosing the current folder marks it chosen without a copy');
+    assert.equal(chooseHereBody.settings.storage_location_chosen, true);
+
     // datasets (slice 2): template, example import, plain error codes
     const tpl = await fetch(`${base}/v1/system/datasets/template`, { headers: auth(token) });
     assert.equal(tpl.status, 200);

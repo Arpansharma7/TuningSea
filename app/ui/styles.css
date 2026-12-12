@@ -546,3 +546,12 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
   .hero-wordmark-card { min-height: 150px; }
   .hero-wordmark-card.hero-collapsed { min-height: 56px; }
 }
+
+/* 12. Storage screen (Settings): per-category sizes + deletable items. */
+.field label input[type="radio"] { width: auto; height: auto; margin-right: 8px; vertical-align: middle; accent-color: var(--hi); }
+.storage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.storage-size { font-weight: 700; white-space: nowrap; }
+@media (max-width: 640px) {
+  .storage-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .storage-row > div:last-child { grid-column: 1 / -1; }
+}

@@ -39,13 +39,15 @@ window.TS = window.TS || {};
     const status = String(record.status || '');
     if (status === 'completed') {
       const label = plain ? (h.simple().saveCopyReady || 'Your copy is saved here: {path}') : 'Saved here: {path}';
-      return `<span class="status complete">Done</span> <span class="meta">${esc(label.replace('{path}', record.dest_path || ''))}</span>`;
+      const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
+      return `<span class="status complete">Done</span> <span class="meta">${esc(label.replace('{path}', record.dest_path || ''))}</span>${del}`;
     }
     if (status === 'failed' || status === 'cancelled') {
       const offerAdapter = record.offer_adapter_only
         ? ` ${h.button(plain ? (h.simple().saveCopyButton || 'Save a copy of my model') : 'Export adapter instead', `library-export:adapter:${record.run_id}`, 'small')}`
         : '';
-      return `<span class="status blocked">${esc(status)}</span> <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}`;
+      const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
+      return `<span class="status blocked">${esc(status)}</span> <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}${del}`;
     }
     const active = ACTIVE.includes(status);
     const label = status === 'queued' ? 'Waiting to start'

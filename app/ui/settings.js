@@ -1,7 +1,8 @@
 'use strict';
 /* settings.js — Settings screen on the original page-head/grid layout.
- * The one real storage setting (data_directory) plus mode and the HF token;
- * the original fake privacy toggles are gone (they never did anything).
+ * Mode, the HF token, the data_directory setting, checkpoint retention,
+ * the Storage section (per-category sizes, open-folder, guarded deletes,
+ * move-location) and the first-run location wizard.
  */
 window.TS = window.TS || {};
 
@@ -9,10 +10,19 @@ window.TS = window.TS || {};
   const h = window.TS.h;
   const api = window.TS.api;
 
-  const state = { cache: null };
+  const state = { cache: null, storage: null, pendingDelete: null, pendingMove: null };
   let tokenBusy = false;
 
-  function invalidate() { state.cache = null; }
+  function invalidate() { state.cache = null; state.storage = null; }
+
+  function fmtSize(bytes) {
+    const n = Number(bytes || 0);
+    if (!Number.isFinite(n) || n <= 0) return '0 bytes';
+    if (n < 1024) return `${n} bytes`;
+    if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+    return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  }
 
   // Original privacy/reliability toggles: kept visible, disabled, until a
   // backend setting exists for each (frontend is the spec).
@@ -20,11 +30,73 @@ window.TS = window.TS || {};
     return `<div class="setting-row"><div><div class="item-title">${h.esc(title)} <span class="pill">Coming soon</span></div><div class="muted">${h.esc(copy)}</div></div><button class="toggle" type="button" disabled title="Coming soon" aria-label="Coming soon: ${h.esc(title)}"><i></i></button></div>`;
   }
 
+  const CATEGORY_KINDS = {
+    runtime: 'runtime', models: 'models', runs: 'runs', exports: 'exports',
+    caches: 'cache', logs: 'logs', datasets: 'data', database: 'root', other: 'data',
+  };
+
+  function storagePanelHtml() {
+    const ov = state.storage;
+    if (!ov) {
+      return `<div class="label" style="margin-top:16px">Storage on this computer</div>
+        <p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`;
+    }
+    const cats = ov.categories || {};
+    const disk = (ov.disk && ov.disk.managed_root) || {};
+    const catRow = (key, extra) => {
+      const c = cats[key];
+      if (!c) return '';
+      return `<div class="storage-row"><div><div class="item-title">${h.esc(c.label || key)}</div>
+        <div class="meta">${h.esc(c.path || '')}${extra || ''}</div></div>
+        <div class="storage-size">${h.esc(fmtSize(c.bytes))}</div>
+        <div>${h.button('Open folder', `storage-open:${CATEGORY_KINDS[key] || 'root'}`, 'ghost small')}</div></div>`;
+    };
+    const modelRows = (ov.models || []).map((m) => `<div class="storage-row">
+        <div><div class="item-title">${h.esc(m.display_name || m.repo_id)}</div><div class="meta">${h.esc(m.repo_id)} · ${h.esc(m.path || '')}</div></div>
+        <div class="storage-size">${h.esc(fmtSize(m.bytes))}</div>
+        <div>${m.downloading
+          ? '<span class="status">Downloading…</span>'
+          : h.button('Delete', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
+    const runRows = (ov.runs || []).map((r) => `<div class="storage-row">
+        <div><div class="item-title">Run #${h.esc(r.id)} · ${h.esc(r.repo_id)}</div>
+        <div class="meta">${h.esc(r.status)} · checkpoints ${h.esc(fmtSize(r.checkpoints_bytes))} · adapter ${h.esc(fmtSize(r.adapter_bytes))} · ${h.esc(r.path || '')}${r.shared_output ? ' · shares its folder with a resumed run' : ''}</div></div>
+        <div class="storage-size">${h.esc(fmtSize(r.bytes))}</div>
+        <div>${r.active
+          ? '<span class="status blocked" title="Stop or pause this run before deleting it">Running</span>'
+          : h.button('Delete', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
+    const exportRows = (ov.exports || []).map((e) => `<div class="storage-row">
+        <div><div class="item-title">Export #${h.esc(e.id)} · ${h.esc(e.kind)} · run #${h.esc(e.run_id)}</div>
+        <div class="meta">${h.esc(e.status)} · ${h.esc(e.dest_path || '')}</div></div>
+        <div class="storage-size">${h.esc(fmtSize(e.bytes))}</div>
+        <div>${e.active
+          ? '<span class="status">In progress</span>'
+          : h.button('Delete', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
+    const listBlock = (title, rows, empty) => `<div class="label" style="margin-top:14px">${h.esc(title)}</div>${rows || `<p class="muted">${h.esc(empty)}</p>`}`;
+    return `<div class="label" style="margin-top:16px">Storage on this computer</div>
+      <div class="meta">App data folder: ${h.esc(ov.managed_root || '')}<br>
+      ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: ${h.esc(ov.data_directory)}<br>` : ''}
+      Total counted: <strong>${h.esc(fmtSize(ov.total_bytes))}</strong>${disk.free_bytes != null ? ` · ${h.esc(fmtSize(disk.free_bytes))} free on that drive` : ''}</div>
+      ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? ` · includes ${fmtSize(cats.runtime.temp_bytes)} of temp download files` : '')}
+      ${catRow('models')}
+      ${catRow('runs', cats.runs ? ` · checkpoints ${fmtSize(cats.runs.checkpoints_bytes)}, adapters ${fmtSize(cats.runs.adapters_bytes)}` : '')}
+      ${catRow('exports')}
+      ${catRow('caches')}
+      ${catRow('logs')}
+      ${catRow('datasets')}
+      ${catRow('database')}
+      ${catRow('other')}
+      <div style="margin-top:8px">${h.button('Open data folder', 'storage-open:root', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
+      ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.')}
+      ${listBlock('Training runs', runRows, 'No training runs yet.')}
+      ${listBlock('Exports', exportRows, 'No exports yet.')}`;
+  }
+
   function screenHtml(s, hasGatedModel) {
     const updated = s.updated_at
       ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
       : '<div class="meta">Using the default location.</div>';
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
+    const keepAll = Boolean(s.keep_all_checkpoints);
     return `<div class="page">
       ${h.pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
       <div class="grid">
@@ -48,10 +120,24 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets and exports live here. Downloaded models, the app database, and the first-run setup stay in TuningSea's managed app folder — changing this setting does not move them, and older training runs stay where they were saved. Enter an absolute path, for example C:\\Users\\you\\TuningSea.</div>
+          <div class="meta">Datasets and exports live here. Downloaded models, the app database, caches, and the training runtime live in the app data folder shown below — use “Move data folder” to move everything (including those) to another drive.</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
+          <div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
+          <div class="row" style="margin:8px 0">
+            <span class="muted">Older checkpoints take gigabytes. Keeping only the last one frees space after each finished run; the trained adapter is always kept.</span>
+            <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
+          </div>
+          ${storagePanelHtml()}
+          <div class="label" style="margin-top:16px">Move data folder (another drive)</div>
+          <div class="field" style="margin-top:8px">
+            <label for="storage-new-location">New folder for the app data above</label>
+            <input id="storage-new-location" type="text" value="${h.esc(s.managed_root || s.data_directory)}" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="meta">Moving copies everything to the new folder, verifies every file, then removes the old copy. Nothing is deleted until the copy checks out, and training/exports/downloads must not be running.</div>
+          <div class="meta" id="storage-disk-result" role="status"></div>
+          <div style="margin-top:10px">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
           <div style="margin-top:16px">${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</div>
         </section>
         ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
@@ -64,6 +150,25 @@ window.TS = window.TS || {};
     if (!el) return;
     el.textContent = message;
     el.hidden = false;
+  }
+
+  function cacheFrom(data) {
+    return {
+      data_directory: data.data_directory,
+      updated_at: data.updated_at || null,
+      mode: data.mode || 'simple',
+      keep_all_checkpoints: Boolean(data.keep_all_checkpoints),
+      storage_location_chosen: Boolean(data.storage_location_chosen),
+      managed_root: data.managed_root || data.data_directory,
+    };
+  }
+
+  async function loadStorage() {
+    try {
+      const res = await api.storage();
+      if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
+    } catch { state.storage = null; }
+    return state.storage;
   }
 
   async function renderSettings() {
@@ -81,7 +186,7 @@ window.TS = window.TS || {};
         const res = await api.getSettings();
         if (h.isStale(generation)) return;
         if (api.ok(res) && typeof res.data.data_directory === 'string') {
-          state.cache = { data_directory: res.data.data_directory, updated_at: res.data.updated_at || null };
+          state.cache = cacheFrom(res.data);
           if (res.data.mode && window.TS.guided) window.TS.guided.state.mode = res.data.mode === 'advanced' ? 'advanced' : 'simple';
         } else {
           view.innerHTML = h.messageScreen('Settings unavailable',
@@ -99,6 +204,8 @@ window.TS = window.TS || {};
       } catch { /* no gated models assumed */ }
       if (h.isStale(generation)) return;
       await window.TS.machine.ensureHardware().catch(() => null);
+      if (h.isStale(generation)) return;
+      await loadStorage();
       if (h.isStale(generation)) return;
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
     } catch (err) {
@@ -127,7 +234,8 @@ window.TS = window.TS || {};
     try {
       const res = await api.updateSettings(value);
       if (api.ok(res)) {
-        state.cache = { data_directory: res.data.data_directory, updated_at: res.data.updated_at || null };
+        state.cache = cacheFrom(res.data);
+        state.storage = null;
         window.TS.machine.invalidateHardware();
         if (window.TS.shell && window.TS.shell.currentRoute() === 'settings') renderSettings();
         h.toast('Storage location saved.');
@@ -142,6 +250,211 @@ window.TS = window.TS || {};
       showError(`Couldn't save: ${err && err.message ? err.message : 'unknown error'}`);
       if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
     }
+  }
+
+  async function setKeepCheckpoints(keepAll) {
+    if (!api.available()) return;
+    try {
+      const res = await api.updateSettingsValues({ keep_all_checkpoints: Boolean(keepAll) });
+      if (api.ok(res)) {
+        if (state.cache) state.cache.keep_all_checkpoints = Boolean(keepAll);
+        if (window.TS.shell && window.TS.shell.currentRoute() === 'settings') renderSettings();
+        h.toast(keepAll ? 'All checkpoints will be kept after runs finish.' : 'Only the last checkpoint will be kept after runs finish.');
+      } else {
+        h.toast((res.data && res.data.error && res.data.error.message) || 'Could not save that setting.');
+      }
+    } catch { h.toast("Couldn't save that setting."); }
+  }
+
+  async function openStorageFolder(kind) {
+    try {
+      const res = await api.openStorageFolder(kind);
+      if (!res || !res.ok) h.toast("Couldn't open that folder.");
+    } catch { h.toast("Couldn't open that folder."); }
+  }
+
+  async function chooseFolder(inputId) {
+    try {
+      const chosen = await api.chooseDataFolder();
+      const input = h.$(`#${inputId}`);
+      if (chosen && input) input.value = chosen;
+    } catch { h.toast("Couldn't open the folder picker."); }
+  }
+
+  async function diskCheck(inputId, resultId) {
+    const input = h.$(`#${inputId}`);
+    const out = h.$(`#${resultId}`);
+    if (!input || !api.available()) return;
+    const path = input.value.trim();
+    if (!path) { if (out) out.textContent = 'Enter a path first.'; return; }
+    if (out) out.textContent = 'Checking…';
+    try {
+      const res = await api.storageDiskCheck(path);
+      if (api.ok(res) && res.data) {
+        const d = res.data;
+        if (out) out.textContent = `${fmtSize(d.free_bytes)} free there; your data here is ${fmtSize(d.current_data_bytes)} — ${d.enough_for_move ? 'enough space for a move.' : 'not enough space for a move yet.'}`;
+      } else if (out) {
+        out.textContent = (res.data && res.data.error && res.data.error.message) || 'Could not check that location.';
+      }
+    } catch { if (out) out.textContent = "Couldn't check that location."; }
+  }
+
+  function confirmMove() {
+    const input = h.$('#storage-new-location');
+    if (!input || !input.value.trim()) { h.toast('Enter or choose the new data folder first.'); return; }
+    const target = input.value.trim();
+    state.pendingMove = target;
+    h.openModal(`<div class="label">Move data folder</div>
+      <h2>Move everything to ${h.esc(target)}?</h2>
+      <p class="muted">TuningSea will copy your models, training runtime, runs, exports and caches to the new folder, verify every file, and only then remove the old copy. This can take a while for large models. Training, exports and downloads must not be running.</p>
+      <div class="row" style="margin-top:12px"><span></span><span>${h.button('Cancel', 'storage-move-cancel', 'ghost small')} ${h.button('Move data here', 'storage-move-confirm', 'small')}</span></div>`);
+  }
+
+  async function doMove() {
+    const target = state.pendingMove;
+    h.closeModal();
+    if (!target) return;
+    h.toast('Moving your data… this can take a while.');
+    try {
+      const res = await api.storageSetLocation(target);
+      if (api.ok(res) && res.data) {
+        state.pendingMove = null;
+        state.cache = null;
+        state.storage = null;
+        window.TS.machine.invalidateHardware();
+        if (window.TS.models) window.TS.models.state.download = null;
+        h.toast(res.data.moved ? `Data moved to ${res.data.to}.` : 'Location saved.');
+        if (res.data.warnings && res.data.warnings.length) h.toast(res.data.warnings[0]);
+        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      } else {
+        h.toast((res.data && res.data.error && res.data.error.message) || 'The move could not be completed. Nothing was changed.');
+      }
+    } catch { h.toast('The move could not be completed. Nothing was changed.'); }
+  }
+
+  function findItemLabel(kind, id) {
+    const ov = state.storage || {};
+    if (kind === 'model') {
+      const hit = (ov.models || []).find((m) => m.repo_id === id)
+        || ((window.TS.models && window.TS.models.state.catalog) || []).find((m) => m.id === id);
+      return { label: hit ? (hit.display_name || hit.repo_id || id) : id, size: hit ? hit.bytes : null, path: hit ? hit.path : '' };
+    }
+    if (kind === 'run') {
+      const hit = (ov.runs || []).find((r) => Number(r.id) === Number(id))
+        || (window.TS.training && (window.TS.training.state.jobs || []).find((r) => Number(r.id) === Number(id)))
+        || (window.TS.training && window.TS.training.state.job && Number(window.TS.training.state.job.id) === Number(id) ? window.TS.training.state.job : null);
+      return { label: `Run #${id}${hit && hit.repo_id ? ` · ${hit.repo_id}` : ''}`, size: hit ? hit.bytes : null, path: hit ? (hit.path || hit.output_dir) : '' };
+    }
+    const hit = (ov.exports || []).find((e) => Number(e.id) === Number(id))
+      || (window.TS.library && (window.TS.library.state.exports || []).find((e) => Number(e.id) === Number(id)));
+    return { label: `Export #${id}${hit && hit.kind ? ` · ${hit.kind}` : ''}`, size: hit ? hit.bytes : null, path: hit ? hit.dest_path : '' };
+  }
+
+  function confirmDelete(kind, id) {
+    const { label, size, path } = findItemLabel(kind, id);
+    state.pendingDelete = { kind, id };
+    const noun = kind === 'model' ? 'downloaded model' : kind === 'run' ? 'training run' : 'export';
+    h.openModal(`<div class="label">Delete</div>
+      <h2>Delete this ${noun}?</h2>
+      <p><strong>${h.esc(label)}</strong></p>
+      ${size != null ? `<p class="muted">Size: ${h.esc(fmtSize(size))}</p>` : ''}
+      ${path ? `<p class="meta">${h.esc(path)}</p>` : ''}
+      <p class="muted">This permanently deletes its files on this computer. This cannot be undone.${kind === 'run' ? ' A run that is still running can never be deleted — stop or pause it first.' : ''}</p>
+      <div class="row" style="margin-top:12px"><span></span><span>${h.button('Cancel', 'storage-delete-cancel', 'ghost small')} ${h.button('Delete', 'storage-delete-confirm', 'danger small')}</span></div>`);
+  }
+
+  async function doDelete() {
+    const pending = state.pendingDelete;
+    h.closeModal();
+    if (!pending) return;
+    state.pendingDelete = null;
+    try {
+      let res = null;
+      if (pending.kind === 'model') {
+        res = await api.deleteModel(pending.id);
+        if (window.TS.models) window.TS.models.state.download = null;
+      } else if (pending.kind === 'run') {
+        res = await api.deleteRun(Number(pending.id));
+        if (window.TS.training) { window.TS.training.state.job = null; window.TS.training.state.jobs = []; }
+        if (window.TS.library) window.TS.library.state.loaded = false;
+      } else {
+        res = await api.deleteExport(Number(pending.id));
+        if (window.TS.library) window.TS.library.state.loaded = false;
+      }
+      if (api.ok(res) && res.data) {
+        h.toast(`Deleted. Freed ${fmtSize(res.data.freed_bytes)}.`);
+      } else {
+        h.toast((res.data && res.data.error && res.data.error.message) || 'Delete could not be completed.');
+      }
+    } catch { h.toast('Delete could not be completed.'); }
+    state.storage = null;
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+  }
+
+  function showFirstRunWizard(settingsData) {
+    const current = (settingsData && (settingsData.managed_root || settingsData.data_directory)) || '';
+    const modal = h.$('#modal');
+    if (modal && !modal.dataset.wizardGuard) {
+      modal.dataset.wizardGuard = '1';
+      modal.addEventListener('cancel', (e) => {
+        if (modal.dataset.wizardOpen === '1') e.preventDefault();
+      });
+    }
+    if (modal) modal.dataset.wizardOpen = '1';
+    h.openModal(`<div class="label">Welcome to TuningSea</div>
+      <h2>Where should TuningSea keep its files?</h2>
+      <p class="muted">Models, the training runtime (about 3 GB), runs, exports and caches are stored here. The default is this computer's app folder on the C: drive — pick another folder or drive if C: is small.</p>
+      <div class="field" style="margin-top:10px">
+        <label><input type="radio" name="first-run-choice" value="default" checked> Keep the default folder<br><span class="meta">${h.esc(current)}</span></label>
+      </div>
+      <div class="field">
+        <label><input type="radio" name="first-run-choice" value="custom"> Use another folder or drive</label>
+        <input id="first-run-path" type="text" autocomplete="off" spellcheck="false" placeholder="D:\\TuningSeaData" />
+      </div>
+      <div class="meta" id="first-run-status" role="status"></div>
+      <div class="row" style="margin-top:12px"><span>${h.button('Choose folder…', 'storage-choose:first-run', 'ghost small')} ${h.button('Check disk space', 'first-run-check', 'ghost small')}</span><span>${h.button('Use this location', 'first-run-use', 'small')}</span></div>`);
+    setTimeout(() => diskCheckFromValue(current, 'first-run-status', 'Current folder: '), 50);
+  }
+
+  async function diskCheckFromValue(path, resultId, prefix) {
+    const out = h.$(`#${resultId}`);
+    if (!out || !path || !api.available()) return;
+    try {
+      const res = await api.storageDiskCheck(path);
+      if (api.ok(res) && res.data) out.textContent = `${prefix}${fmtSize(res.data.free_bytes)} free there.`;
+    } catch { /* status line stays as-is */ }
+  }
+
+  async function useFirstRunChoice() {
+    const choice = (h.$('input[name="first-run-choice"]:checked') || {}).value || 'default';
+    const status = h.$('#first-run-status');
+    let target = state.cache && state.cache.managed_root;
+    if (choice === 'custom') {
+      target = ((h.$('#first-run-path') || {}).value || '').trim();
+      if (!target) { if (status) status.textContent = 'Choose another folder, or keep the default above.'; return; }
+    }
+    if (status) status.textContent = 'Saving…';
+    try {
+      const res = await api.storageSetLocation(target);
+      if (api.ok(res)) {
+        const modal = h.$('#modal');
+        if (modal) modal.dataset.wizardOpen = '';
+        h.closeModal();
+        state.cache = res.data && res.data.settings ? cacheFrom(res.data.settings) : null;
+        state.storage = null;
+        if (window.TS.models) window.TS.models.state.download = null;
+        window.TS.machine.invalidateHardware();
+        h.toast('Storage location saved.');
+        if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      } else if (status) {
+        status.textContent = (res.data && res.data.error && res.data.error.message) || 'Could not save that location.';
+      }
+    } catch { if (status) status.textContent = "Couldn't save that location."; }
+  }
+
+  function maybeShowFirstRun(settingsData) {
+    if (!settingsData || settingsData.storage_location_chosen) return;
+    showFirstRunWizard(settingsData);
   }
 
   async function saveToken() {
@@ -170,5 +483,11 @@ window.TS = window.TS || {};
     }
   }
 
-  window.TS.settings = { state, invalidate, renderSettings, saveSettings, saveToken, showError };
+  window.TS.settings = {
+    state, invalidate, renderSettings, saveSettings, saveToken, showError,
+    fmtSize, storagePanelHtml, loadStorage, setKeepCheckpoints,
+    openStorageFolder, chooseFolder, diskCheck, confirmMove, doMove,
+    confirmDelete, doDelete, showFirstRunWizard, maybeShowFirstRun, useFirstRunChoice,
+    diskCheckFromValue, cacheFrom,
+  };
 })();

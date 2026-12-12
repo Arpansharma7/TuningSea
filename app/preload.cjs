@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('tuningSea', {
   trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${encodeURIComponent(String(id))}` }),
   stopTraining: (jobId, pause) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/stop', body: { job_id: jobId, pause } }),
   resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
+  trainingEstimate: (payload) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/estimate', body: payload }),
   // slice 5: compare base vs tuned, score validation / held-out splits
   askModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/ask', body: { run_id: runId, prompt } }),
   scoreRun: (runId, split, metric) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/score', body: { run_id: runId, split, metric: metric || 'similarity' } }),

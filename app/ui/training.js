@@ -16,6 +16,9 @@ window.TS = window.TS || {};
     pollGen: 0,
     starting: false,
     batteryNote: '',
+    estimate: null,
+    estimateKey: '',
+    sampleRows: 0,
   };
 
   const TERMINAL = ['completed', 'failed', 'paused', 'stopped', 'interrupted'];
@@ -52,6 +55,50 @@ window.TS = window.TS || {};
   function errorDetailHtml(job) {
     if (!job || !job.error_detail) return '';
     return `<details class="details"><summary>Show details</summary><pre class="log">${h.esc(job.error_detail)}</pre></details>`;
+  }
+
+  async function loadEstimate(repoId, stem, tier) {
+    if (!api.available() || !repoId || !stem) { state.estimate = null; return null; }
+    const overrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
+    const key = [repoId, stem, tier, state.sampleRows || 0, JSON.stringify(overrides)].join('|');
+    if (state.estimateKey === key && state.estimate) return state.estimate;
+    state.estimateKey = key;
+    try {
+      const res = await api.trainingEstimate({
+        repo_id: repoId, dataset_stem: stem, tier, overrides,
+        sample_rows: state.sampleRows || undefined,
+      });
+      state.estimate = res && res.status === 200 ? res.data : null;
+    } catch { state.estimate = null; }
+    return state.estimate;
+  }
+
+  function estimateHtml() {
+    const e = state.estimate;
+    if (!e) return '';
+    if (state.sampleRows) {
+      return `<div class="meta"><strong>Using a ${h.esc(state.sampleRows)}-row sample:</strong> about ${h.esc(e.total_steps)} steps, about ${h.esc(e.estimated_minutes)} minutes (estimate). ${h.button('Use all examples', 'train-use-full', 'ghost small')}</div>`;
+    }
+    if (e.large) {
+      return `<div class="meta"><strong>Large run:</strong> ${h.esc(e.message)} ${h.button(`Use a ${h.esc(e.sample_rows)}-row sample`, 'train-use-sample', 'small')}</div>`;
+    }
+    return `<div class="meta">About ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>`;
+  }
+
+  function useSample() {
+    const suggested = state.estimate && state.estimate.sample_rows;
+    if (!suggested) return;
+    state.sampleRows = suggested;
+    state.estimate = null;
+    state.estimateKey = '';
+    if (window.TS.shell) window.TS.shell.render();
+  }
+
+  function clearSample() {
+    state.sampleRows = 0;
+    state.estimate = null;
+    state.estimateKey = '';
+    if (window.TS.shell) window.TS.shell.render();
   }
 
   async function ensureJob() {
@@ -182,7 +229,9 @@ window.TS = window.TS || {};
       const tier = hw && hw.machine_sense ? hw.machine_sense.tier : 'low';
       const goalOverrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
       const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
-      const res = await api.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: goalOverrides, goal });
+      const payload = { repo_id: repoId, dataset_stem: stem, tier, overrides: goalOverrides, goal };
+      if (state.sampleRows) payload.sample_rows = state.sampleRows;
+      const res = await api.startTraining(payload);
       if (res.status !== 200) {
         const msg = (res.data && res.data.error && res.data.error.message) || S.errorsTitle || 'Something went wrong';
         if (errEl) errEl.innerHTML = `<p><strong>${h.esc(S.errorsTitle || '')}</strong> ${h.esc(msg)}</p>`;
@@ -285,6 +334,8 @@ window.TS = window.TS || {};
     const tier = hw && hw.machine_sense ? hw.machine_sense.tier : 'low';
     const installedMap = (window.TS.models.state.download && window.TS.models.state.download.installed) || {};
     const firstDownloaded = catalog.find((m) => installedMap[m.id] && installedMap[m.id].downloaded);
+    await loadEstimate(firstDownloaded && firstDownloaded.id, window.TS.data.datasetStem(), tier);
+    if (h.isStale(generation)) return;
     const options = catalog.map((m) => {
       const dl = installedMap[m.id] && installedMap[m.id].downloaded;
       const selected = firstDownloaded && m.id === firstDownloaded.id;
@@ -308,6 +359,7 @@ window.TS = window.TS || {};
           </select></div>
           ${window.TS.models.goalPresetText && window.TS.models.goalPresetText() ? `<div class="meta">Guided goal preset: ${h.esc(window.TS.models.goalPresetText())}. Changing memory-saving mode above overrides that part for this run.</div>` : ''}
           <div class="meta">Settings come from presets for your computer level. Changing memory-saving mode, rounds, speed, or text length uses validated preset values only — anything else is rejected with a plain explanation.</div>
+          <div id="train-estimate" class="meta" role="status">${estimateHtml()}</div>
           <div id="train-error" class="meta" role="alert"></div>
           <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>
         </section>
@@ -337,6 +389,9 @@ window.TS = window.TS || {};
     await window.TS.models.ensureDownloadStatus();
     if (!state.job) await ensureJob();
     const downloadedRepo = window.TS.models.installedRepo();
+    const hwForTier = window.TS.machine && window.TS.machine.state.hardware;
+    const tierForEstimate = hwForTier && hwForTier.machine_sense ? hwForTier.machine_sense.tier : 'low';
+    await loadEstimate(downloadedRepo, window.TS.data.datasetStem(), tierForEstimate);
     const running = state.job && RUNNING.includes(state.job.status);
     const canStart = downloadedRepo && window.TS.data.state.result && !running && !(state.job && state.job.status === 'completed');
     return `<section class="card span-12"><div class="label">${h.esc((S.steps || [])[3] || 'Train')}</div><h1>${h.esc(S.trainHeading || 'Train your model')}</h1>
@@ -347,12 +402,13 @@ window.TS = window.TS || {};
       ${downloadedRepo && window.TS.data.state.result ? `<p class="muted">${h.esc(S.trainReadyNote || '')}</p>` : ''}
       ${!downloadedRepo ? `<p>${h.esc(S.trainNeedModel || '')}</p>` : ''}
       ${!window.TS.data.state.result ? `<p>${h.esc(S.trainNeedData || '')}</p>` : ''}
+      ${estimateHtml()}
       <button class="button big-action" data-action="train-start" type="button" ${canStart ? '' : 'disabled'}>${h.esc(S.trainStart || 'Start training')}</button>` : ''}
     </section>`;
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, ensureJob, panelHtml, advancedJobHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, panelHtml, advancedJobHtml,
     poll, startFlow, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

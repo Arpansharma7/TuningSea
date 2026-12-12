@@ -577,6 +577,104 @@ def preflight(repo_id: str, dataset_stem: str, model: dict[str, Any], preset: di
     return blockers
 
 
+# Rough seconds per optimizer step at the preset's batch/accumulation, for a
+# 0.5B model at cutoff 512. Estimates scale with sqrt(params) and
+# sqrt(cutoff); they are labelled estimates everywhere they are shown.
+_EST_SECONDS_PER_STEP = {"high": 12.0, "medium": 16.0, "low": 20.0, "unsupported": 45.0}
+SAMPLE_ROW_CHOICES = (500, 1000)
+
+
+def _validate_sample_rows(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 100 <= value <= 1000:
+        raise JobError("invalid_settings", "Choose a sample of 100 to 1,000 examples, or use all your examples.")
+    return value
+
+
+def _estimate_for_rows(
+    rows: int, total_rows: int, tier: str, preset: dict[str, Any], model: dict[str, Any]
+) -> dict[str, Any]:
+    per_step = max(
+        1,
+        int(preset.get("per_device_train_batch_size", 1)) * int(preset.get("gradient_accumulation_steps", 1)),
+    )
+    epochs = int(preset.get("epochs", 1))
+    total_steps = max(1, math.ceil(rows / per_step) * epochs) if rows else 0
+    params_scale = math.sqrt(max(0.1, float(model.get("params_b") or 0.5) / 0.5))
+    cutoff_scale = math.sqrt(max(1, int(preset.get("cutoff_len", 512))) / 512)
+    quant_scale = 1.4 if preset.get("quantization_bit") is None and tier != "unsupported" else 1.0
+    seconds = total_steps * _EST_SECONDS_PER_STEP.get(tier, 20.0) * params_scale * cutoff_scale * quant_scale
+    estimated_minutes = max(1, round(seconds / 60)) if total_steps else 0
+    large = bool(
+        rows
+        and (
+            estimated_minutes > 180
+            or (tier in ("low", "unsupported") and rows > 2000)
+            or (tier == "medium" and rows > 5000)
+        )
+    )
+    suggested = 500 if tier in ("low", "medium", "unsupported") else 1000
+    if large:
+        message = (
+            f"This will take about {estimated_minutes} minutes (about {total_steps:,} steps) "
+            f"with {total_rows:,} examples. For a first run, use a {suggested}-row sample "
+            "instead — or continue with all examples if you mean to."
+        )
+    else:
+        message = f"About {total_steps:,} steps, about {estimated_minutes} minutes (estimate)."
+    return {
+        "rows": rows,
+        "total_rows": total_rows,
+        "total_steps": total_steps,
+        "estimated_minutes": estimated_minutes,
+        "large": large,
+        "sample_rows": suggested if large else None,
+        "message": message,
+    }
+
+
+def training_estimate(
+    repo_id: Any,
+    dataset_stem: Any,
+    tier: Any,
+    overrides: Any = None,
+    sample_rows: Any = None,
+) -> dict[str, Any]:
+    """Preflight estimate (steps/time) shown before training starts.
+
+    Advisory only: it never blocks. When the run is large for the machine a
+    one-click sample (500–1,000 rows) is offered via ``sample_rows`` in the
+    start payload, which caps training with LlamaFactory's ``max_samples``.
+    """
+    if not isinstance(repo_id, str) or get_model(repo_id) is None:
+        raise JobError("unknown_model", "That model is not in the approved list.")
+    stem = validate_dataset_stem(dataset_stem)
+    if stem is None:
+        raise JobError("invalid_dataset", "Choose your examples first, then train.")
+    if not isinstance(tier, str) or tier not in TIERS:
+        raise JobError("invalid_settings", "Choose a preset for your computer level, then train.")
+    if overrides is not None and not isinstance(overrides, dict):
+        raise JobError("invalid_settings", "Training settings are invalid.")
+    try:
+        preset = effective_preset(tier, overrides or {})
+    except ValueError as exc:
+        raise JobError("invalid_settings", str(exc)) from exc
+    sample = _validate_sample_rows(sample_rows)
+    rows = _dataset_rows(stem)
+    if rows == 0:
+        raise JobError(
+            "dataset_invalid",
+            "Your examples file is missing or has no usable examples. Add your data again, then train.",
+        )
+    model = get_model(repo_id)
+    assert model is not None
+    effective_rows = min(rows, sample) if sample else rows
+    result = _estimate_for_rows(effective_rows, rows, tier, preset, model)
+    result.update({"repo_id": repo_id, "dataset_stem": stem, "tier": tier, "sample_applied": sample})
+    return result
+
+
 def traceback_detail(log_text: str, max_lines: int = 30) -> str | None:
     """The last traceback block in a log (for "Show details"), or None."""
     if not log_text or "Traceback (most recent call last):" not in log_text:
@@ -624,6 +722,7 @@ def build_train_args(
     model_dir: Path,
     data_directory: Path,
     resume_from: str | None,
+    sample_rows: int | None = None,
 ) -> dict[str, Any]:
     """Assemble the run_exp argument dict from a preset (validated settings only)."""
     args: dict[str, Any] = {
@@ -662,6 +761,11 @@ def build_train_args(
         args["fp16"], args["bf16"] = False, False
     if preset.get("quantization_bit"):
         args["quantization_bit"] = preset["quantization_bit"]
+    if sample_rows:
+        # One-click sample for large data on small machines. The registered
+        # train split is shuffled at import time, so the first N rows are a
+        # representative sample, not the first N in file order.
+        args["max_samples"] = int(sample_rows)
     if resume_from:
         args["resume_from_checkpoint"] = resume_from
     return args
@@ -821,6 +925,16 @@ def detailed_job(job_id: int) -> dict[str, Any] | None:
     job["checkpoint"] = str(checkpoint) if checkpoint else None
     job["has_checkpoint"] = checkpoint is not None
     job["resumable"] = bool(job["has_checkpoint"] and job.get("status") in {s.value for s in RUN_RESUMABLE})
+    try:
+        _model = get_model(str(job.get("repo_id") or ""))
+        _rows = _dataset_rows(str(job.get("dataset_stem") or ""))
+        job["estimate"] = (
+            _estimate_for_rows(_rows, _rows, str(job.get("tier") or "low"), job.get("preset") or {}, _model)
+            if _model is not None and _rows
+            else None
+        )
+    except Exception:  # noqa: BLE001 - an estimate must never break job detail
+        job["estimate"] = None
     log_file = Path(job["log_path"]) if job.get("log_path") else None
     job["error_detail"] = None
     if log_file is not None and log_file.exists():
@@ -1037,6 +1151,7 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     overrides = payload.get("overrides") or {}
     if not isinstance(overrides, dict):
         raise JobError("invalid_settings", "Training settings are invalid.")
+    sample_rows = _validate_sample_rows(payload.get("sample_rows"))
     goal = payload.get("goal")
     goal_label = goal if isinstance(goal, str) and goal in GOALS else None
     if goal is not None and goal_label is None:
@@ -1084,7 +1199,7 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     job = get_job(job_id)
     assert job is not None
     model_dir = model_download.models_dir() / repo_id
-    args = build_train_args(job, preset, model, model_dir, data_directory, None)
+    args = build_train_args(job, preset, model, model_dir, data_directory, None, sample_rows=sample_rows)
     _spawn(job, args)
     detailed = detailed_job(job_id)
     assert detailed is not None

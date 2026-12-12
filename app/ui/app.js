@@ -184,7 +184,9 @@ window.TS = window.TS || {};
       const quant = (h.$('#train-quant') || {}).value || '4bit';
       const errEl = h.$('#train-error');
       const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
-      api.startTraining({ repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant }, goal })
+      const advPayload = { repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant }, goal };
+      if (window.TS.training.state.sampleRows) advPayload.sample_rows = window.TS.training.state.sampleRows;
+      api.startTraining(advPayload)
         .then((res) => {
           if (res.status === 200) {
             window.TS.training.state.job = res.data;
@@ -202,6 +204,8 @@ window.TS = window.TS || {};
     if (action === 'train-pause') { window.TS.training.pause(); return; }
     if (action === 'train-stop') { window.TS.training.stop(); return; }
     if (action === 'train-resume') { window.TS.training.resume(); return; }
+    if (action === 'train-use-sample') { window.TS.training.useSample(); return; }
+    if (action === 'train-use-full') { window.TS.training.clearSample(); return; }
     if (action === 'data-import') {
       const path = (h.$('#data-path') || {}).value || '';
       window.TS.data.runImport(path.trim());

@@ -173,11 +173,20 @@ window.TS = window.TS || {};
     if (h.isStale(generation)) return;
     const hw = window.TS.machine.state.hardware;
     const fits = rec ? rec.fits : {};
+    const installedMap = (state.download && state.download.installed) || {};
+    const isDownloaded = (id) => Boolean(installedMap[id] && installedMap[id].downloaded);
+    const isDownloading = (id) => Boolean(
+      state.download && state.download.state === 'downloading' && state.download.repo_id === id,
+    );
     const rows = catalog.map((m) => `<div class="model-row">
         <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${h.esc(m.params_b)}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${h.esc(m.est_4bit_gb)} GB at 4-bit</div></div>
         <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">template ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
         <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
-        ${h.button('Download', `model-download:${m.id}`, 'small')}
+        ${isDownloaded(m.id)
+          ? '<span class="status complete">Downloaded</span>'
+          : isDownloading(m.id)
+            ? h.button('Downloading…', `model-download:${m.id}`, 'small', true)
+            : h.button('Download', `model-download:${m.id}`, 'small')}
       </div>`).join('');
     const recModel = rec && rec.model ? catalog.find((m) => m.id === rec.model.id) : null;
     const gpuGb = hw && hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
@@ -187,7 +196,11 @@ window.TS = window.TS || {};
         <p>Best estimated fit for this computer from the approved catalog${rec.estimated ? ' (estimate — unverified until a real run confirms it)' : ''}.</p>
         <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${h.esc(recModel.est_4bit_gb)} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
         <p class="muted">TuningSea will use a memory-saving training method ${h.info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
-        ${h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
+        ${isDownloaded(recModel.id)
+          ? '<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span></p>'
+          : isDownloading(recModel.id)
+            ? h.button('Downloading…', `model-download:${recModel.id}`, 'full', true)
+            : h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
       </section>` : '';
     view.innerHTML = `<div class="page">
       ${h.pageHead('Choose a base model', 'Models', 'Only approved models are listed. Fit is estimated from measured hardware and stays estimated until a real run confirms it.')}

@@ -6,7 +6,18 @@
  * from a clean checkout:
  *
  *   npm run e2e:packaged     # installer build in app/out (npm run make first)
+ *   npm run e2e:packaged:slow  # SLOW, opt-in: + real 2-step GC training (below)
  *   npm run e2e:dev          # unpackaged Electron + .venv backend
+ *
+ * SLOW --real-training step: runs a real 2-step LlamaFactory training with
+ * gradient_checkpointing:true on the cached llamafactory/tiny-random-Llama-3
+ * snapshot, through the PACKAGED python + bundled LlamaFactory + the
+ * installed runtime site-packages (the stack packaged training actually
+ * uses). This is the step whose absence let the transformers>=5.16
+ * every_n_layers crash ship. Needs the installed runtime (env
+ * TS_E2E_RUNTIME_SITE_PACKAGES, else %LOCALAPPDATA%\TuningSea\runtime\
+ * site-packages, else app/.venv) and a tiny-model snapshot (env
+ * TS_E2E_TINY_MODEL, else the local HF cache). Nightly CI runs it.
  *   node tests/e2e/packaged_app_clicks.cjs --target packaged --shots <dir>
  *
  * Scenarios: drag-and-drop dataset import, Guided/Advanced mode switch
@@ -15,7 +26,7 @@
  * Projects history (seeded run -> filter -> detail -> diagnostics bundle).
  * Everything runs against a fresh temporary TS_DATA_DIR; synthetic data only.
  */
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn, execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -34,6 +45,7 @@ if (!['dev', 'packaged'].includes(target)) {
 const port = Number(argValue('--port', '9237'));
 const shotsDir = argValue('--shots', null);
 const keepData = argv.includes('--keep-data');
+const realTraining = argv.includes('--real-training'); // SLOW opt-in, see header
 
 const exe = target === 'packaged'
   ? path.resolve(argValue('--exe', path.join(appRoot, 'out', 'TuningSea Studio-win32-x64', 'TuningSea Studio.exe')))
@@ -101,6 +113,148 @@ function seedRun() {
   ].join('\n');
   execFileSync(seedPython, ['-c', update, path.join(dataDir, 'ts_backend.db'), outputDir, logPath, String(runId)], { encoding: 'utf8' });
   return runId;
+}
+
+function firstDirWithConfig(parent) {
+  if (!parent || !fs.existsSync(parent)) return null;
+  for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+    const candidate = path.join(parent, entry.name);
+    if (entry.isDirectory() && fs.existsSync(path.join(candidate, 'config.json'))) return candidate;
+  }
+  return null;
+}
+
+function resolveTinySnapshot() {
+  const fromEnv = process.env.TS_E2E_TINY_MODEL;
+  if (fromEnv && fs.existsSync(path.join(fromEnv, 'config.json'))) return fromEnv;
+  const hub = 'models--llamafactory--tiny-random-Llama-3';
+  const roots = [
+    path.join(os.homedir(), '.cache', 'huggingface', 'hub', hub, 'snapshots'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'TuningSea', 'cache', 'huggingface', 'hub', hub, 'snapshots'),
+  ];
+  for (const root of roots) {
+    const found = firstDirWithConfig(root);
+    if (found) return found;
+  }
+  return null;
+}
+
+function resolveRuntimeSitePackages() {
+  const candidates = [
+    process.env.TS_E2E_RUNTIME_SITE_PACKAGES,
+    target === 'packaged' && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'TuningSea', 'runtime', 'site-packages')
+      : null,
+    path.join(appRoot, '.venv', 'Lib', 'site-packages'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'TuningSea', 'runtime', 'site-packages'),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'transformers')) && fs.existsSync(path.join(candidate, 'torch'))) return candidate;
+  }
+  return null;
+}
+
+function transformersVersionOf(sitePackages) {
+  if (!sitePackages) return null;
+  const entry = fs.readdirSync(sitePackages).find((n) => /^transformers-.+\.dist-info$/.test(n));
+  return entry ? entry.slice('transformers-'.length, -'.dist-info'.length) : null;
+}
+
+// SLOW: real 2-step training with gradient checkpointing on, through the
+// packaged interpreter + bundled LlamaFactory + installed runtime. Runs as a
+// subprocess in the same packaged_app_clicks harness (opt-in --real-training)
+// so the packaged build, not just .venv, proves the GC path end to end.
+function runRealTrainingStep() {
+  console.log('--- SLOW real-training step (--real-training) ---');
+  const bundledRuntime = target === 'packaged'
+    ? path.join(path.dirname(exe), 'resources', 'runtime')
+    : path.join(appRoot, 'runtime');
+  const pythonExe = target === 'packaged'
+    ? path.join(bundledRuntime, 'python', 'python.exe')
+    : seedPython;
+  const runtimeSite = resolveRuntimeSitePackages();
+  const tinyModel = resolveTinySnapshot();
+  const version = transformersVersionOf(runtimeSite);
+  const [major, minor] = version ? version.split('.').map((p) => parseInt(p, 10)) : [NaN, NaN];
+  check(
+    'real-training: installed runtime transformers is Trainer-compatible (<5.16)',
+    Boolean(version) && (major < 5 || (major === 5 && minor < 16)),
+    `site=${runtimeSite} transformers=${version}`,
+  );
+  check('real-training: tiny cached model found', Boolean(tinyModel), String(tinyModel));
+  check('real-training: packaged python found', fs.existsSync(pythonExe), pythonExe);
+  if (!runtimeSite || !tinyModel || !fs.existsSync(pythonExe)) return;
+
+  const stage = path.join(dataDir, 'real-training');
+  fs.mkdirSync(path.join(stage, 'data'), { recursive: true });
+  const rows = Array.from({ length: 4 }, (_, i) => [
+    { instruction: `Say hello ${i}`, output: `hello number ${i}` },
+    { instruction: 'Add one and one', output: 'two' },
+    { instruction: 'Name a color', output: 'blue' },
+    { instruction: 'Say goodbye', output: 'goodbye now' },
+  ]).flat();
+  fs.writeFileSync(path.join(stage, 'data', 'tiny.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  fs.writeFileSync(
+    path.join(stage, 'data', 'dataset_info.json'),
+    JSON.stringify({ tiny_gc: { file_name: 'tiny.jsonl', formatting: 'alpaca', columns: { prompt: 'instruction', response: 'output' } } }),
+  );
+  const payload = {
+    args: {
+      stage: 'sft', do_train: true,
+      model_name_or_path: tinyModel,
+      dataset: 'tiny_gc', dataset_dir: path.join(stage, 'data'),
+      template: 'llama3', cutoff_len: 128, max_steps: 2,
+      per_device_train_batch_size: 2, gradient_accumulation_steps: 1,
+      learning_rate: 5e-5, num_train_epochs: 1.0, logging_steps: 1,
+      save_strategy: 'steps', save_steps: 2,
+      output_dir: path.join(stage, 'out'), overwrite_output_dir: true,
+      report_to: [], logging_first_step: true, optim: 'adamw_torch',
+      gradient_checkpointing: true, fp16: false, bf16: false,
+    },
+  };
+  const payloadPath = path.join(stage, 'job.json');
+  fs.writeFileSync(payloadPath, JSON.stringify(payload));
+  const runnerPath = path.join(stage, 'runner.py');
+  fs.writeFileSync(runnerPath, [
+    'import json, os, sys',
+    'from pathlib import Path',
+    'for p in json.loads(os.environ.get("TS_RUNNER_PATHS", "[]")):',
+    '    if p not in sys.path:',
+    '        sys.path.insert(0, p)',
+    'import torch',
+    'from llamafactory.train.tuner import run_exp',
+    'payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))',
+    'if torch.cuda.is_available():',
+    '    payload["args"]["quantization_bit"] = 4',
+    '    payload["args"]["fp16"] = True',
+    'run_exp(payload["args"])',
+    '',
+  ].join('\n'));
+  const paths = [runtimeSite, bundledRuntime];
+  const childEnv = { ...env };
+  for (const k of Object.keys(childEnv)) if (k.toUpperCase().startsWith('PYTHON')) delete childEnv[k];
+  childEnv.PYTHONUTF8 = '1';
+  childEnv.TS_RUNNER_PATHS = JSON.stringify(paths);
+  const started = Date.now();
+  const result = spawnSync(pythonExe, ['-X', 'utf8', runnerPath, payloadPath], {
+    cwd: stage, env: childEnv, encoding: 'utf8', timeout: 900000, maxBuffer: 64 * 1024 * 1024,
+  });
+  const combined = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const seconds = Math.round((Date.now() - started) / 1000);
+  check('real-training: 2-step GC training exit 0', result.status === 0, `exit=${result.status} ${seconds}s ${result.error ? result.error.message : ''}`.trim());
+  check('real-training: loss logged', combined.includes("'loss'"), combined.split('\n').filter((l) => l.includes("'loss'")).slice(-1)[0] || '');
+  check('real-training: no every_n_layers TypeError', !combined.includes('every_n_layers') || combined.includes("'loss'"), '');
+  const adapterConfig = path.join(stage, 'out', 'adapter_config.json');
+  const adapterWeights = path.join(stage, 'out', 'adapter_model.safetensors');
+  check(
+    'real-training: adapter saved',
+    fs.existsSync(adapterConfig) && fs.existsSync(adapterWeights) && fs.statSync(adapterWeights).size > 0,
+    fs.existsSync(adapterWeights) ? `adapter_model.safetensors ${fs.statSync(adapterWeights).size} bytes` : 'missing',
+  );
+  if (result.status !== 0) {
+    const tail = combined.split('\n').slice(-25).join('\n');
+    console.log(`real-training failure tail:\n${tail}`);
+  }
 }
 
 async function main() {
@@ -293,6 +447,11 @@ async function main() {
     15,
   );
   await shot(`e2e-storage-settings-${target}.png`);
+
+  // --- SLOW scenario: real 2-step training, gradient checkpointing on -------
+  // Opt-in (--real-training / npm run e2e:packaged:slow); nightly CI runs it.
+  // Default packaged e2e stays fast and keeps the seeded fake run above.
+  if (realTraining) runRealTrainingStep();
 
   // --- Scenario: single-scroll layout at three window sizes ----------------
   // At most one scrollable element per screen (the content pane). Form

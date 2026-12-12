@@ -19,6 +19,7 @@
     "test:coverage": "uv run pytest -q -m \"not slow\" --cov=ts_backend.security.auth --cov=ts_backend.storage.db --cov=ts_backend.training --cov=ts_backend.exports.service --cov-report=term-missing",
     "e2e": "node tests/e2e/packaged_app_clicks.cjs --target packaged",
     "e2e:packaged": "node tests/e2e/packaged_app_clicks.cjs --target packaged",
+    "e2e:packaged:slow": "node tests/e2e/packaged_app_clicks.cjs --target packaged --real-training",
     "e2e:dev": "node tests/e2e/packaged_app_clicks.cjs --target dev",
     "lint:python": "uv run ruff check ts_backend tests/python"
   },

@@ -1,0 +1,71 @@
+name: Nightly
+
+on:
+  schedule:
+    # Daily 03:00 UTC. Slow packaged checks live here, not in PR CI.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  packaged-real-training:
+    name: Packaged e2e + real 2-step GC training (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "app/uv.lock"
+
+      - name: Install dependencies (locked)
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/logs"
+          { uv sync --locked --python 3.13.15 && npm ci; } 2>&1 | tee "$GITHUB_WORKSPACE/logs/install.log"
+
+      - name: Download tiny cached model for the real-training step
+        shell: bash
+        run: |
+          set -o pipefail
+          SNAPSHOT=$(.venv/Scripts/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('llamafactory/tiny-random-Llama-3'))")
+          echo "TS_E2E_TINY_MODEL=$SNAPSHOT" >> "$GITHUB_ENV"
+          echo "tiny model: $SNAPSHOT"
+
+      - name: Build bundled runtime + installer package
+        shell: bash
+        run: |
+          set -o pipefail
+          { powershell -ExecutionPolicy Bypass -File scripts/build_runtime.ps1 && npm run make; } 2>&1 | tee "$GITHUB_WORKSPACE/logs/package.log"
+
+      - name: Packaged e2e (fast scenarios + SLOW real training)
+        shell: bash
+        env:
+          # The locked .venv training stack stands in for a user-installed
+          # runtime on CI (same pins/versions the first-run installer ships);
+          # locally the step defaults to %LOCALAPPDATA%\TuningSea\runtime.
+          TS_E2E_RUNTIME_SITE_PACKAGES: ${{ github.workspace }}/app/.venv/Lib/site-packages
+        run: |
+          set -o pipefail
+          npm run e2e:packaged:slow 2>&1 | tee "$GITHUB_WORKSPACE/logs/e2e-packaged-slow.log"
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-logs
+          path: logs/
+          if-no-files-found: ignore

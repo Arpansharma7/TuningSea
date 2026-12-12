@@ -259,6 +259,47 @@ def test_download_runs_in_background_and_status_stays_responsive(server: bytes) 
     assert wait_for_terminal()["state"] == "ready"
 
 
+def test_verify_detects_dist_info_mismatch_and_repair_redownloads_only_that_piece(server: bytes) -> None:
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert rs.verify_installed(["fake"])["fake"] == {
+        "label": "Fake package",
+        "expected_version": "1.0",
+        "found_version": "1.0",
+        "ok": True,
+        "state": "ok",
+    }
+    assert rs.status()["verification"]["fake"]["ok"] is True
+
+    # Simulate a stale/tampered extraction: the marker still says 1.0, but the
+    # dist-info on disk carries a different version. The marker alone must not
+    # count as installed — verification reports the mismatch and the plan
+    # offers exactly this piece for repair.
+    site = rs.site_packages_dir()
+    (site / "fake_pkg-1.0.dist-info").rename(site / "fake_pkg-9.9.dist-info")
+    result = rs.verify_installed(["fake"])["fake"]
+    assert result["state"] == "mismatch" and result["found_version"] == "9.9" and result["ok"] is False
+    assert rs._plan()["missing"] == ["fake"]
+
+    WheelHandler.seen_ranges.clear()
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    assert len(WheelHandler.seen_ranges) == 1, "repair re-downloads only the mismatched piece"
+    assert (site / "fake_pkg-1.0.dist-info").is_dir()
+    assert not (site / "fake_pkg-9.9.dist-info").exists(), "stale dist-info must be removed on repair"
+    assert rs.verify_installed(["fake"])["fake"]["ok"] is True
+
+
+def test_training_package_names_include_torchdata_but_not_torch_variants() -> None:
+    # Real manifest: torchdata starts with "torch" but is a training-closure
+    # package, not a torch build; it was silently dropped by a prefix filter.
+    names = rs._training_package_names()
+    assert "torchdata" in names
+    assert "transformers" in names
+    for variant_key in ("torch_cuda", "torch_cpu", "torch_cu126", "torchvision_cuda", "torchaudio_cpu"):
+        assert variant_key not in names
+
+
 def test_cancel_stops_before_download_and_retry_resumes(server: bytes) -> None:
     rs._cancel.set()
     rs._run(["fake"])  # worker sees the flag at package start

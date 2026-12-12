@@ -6,7 +6,10 @@ app-data folder on first use: resumable HTTP downloads (Range), retries, a
 disk-space check before starting, and a plain offline message. Every wheel is
 verified against its sha256 and unpacked into
 ``<app data>/runtime/site-packages``, which is added to ``sys.path`` so the
-backend can import the 4-bit stack afterwards.
+backend can import the 4-bit stack afterwards. Installation is also verified
+against the *extracted* dist-info versions (see :func:`verify_installed`):
+a marker file alone never counts as installed, so a tampered, partial or
+stale extraction is repaired by re-downloading only the mismatched pieces.
 
 Nothing here runs training. The torch variant is chosen from the detected
 NVIDIA driver and stays a best guess until a real run confirms it.
@@ -138,9 +141,97 @@ def _torch_builds() -> list[tuple[str, list[str], int]]:
     return builds
 
 
+# Manifest keys for the torch wheel variants (all builds). Everything else —
+# including torchdata, which an earlier ``startswith("torch")`` filter
+# silently dropped from every install — is a training-closure package.
+_TORCH_VARIANT_KEYS = frozenset(
+    {
+        "torch_cuda",
+        "torchvision_cuda",
+        "torchaudio_cuda",
+        "torch_cu126",
+        "torchvision_cu126",
+        "torchaudio_cu126",
+        "torch_cpu",
+        "torchvision_cpu",
+        "torchaudio_cpu",
+    }
+)
+_TORCH_DIST_NAMES = {
+    "torch_cuda": "torch",
+    "torch_cu126": "torch",
+    "torch_cpu": "torch",
+    "torchvision_cuda": "torchvision",
+    "torchvision_cu126": "torchvision",
+    "torchvision_cpu": "torchvision",
+    "torchaudio_cuda": "torchaudio",
+    "torchaudio_cu126": "torchaudio",
+    "torchaudio_cpu": "torchaudio",
+}
+
+
+def _normalize_dist_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", str(name)).lower()
+
+
+def _dist_name_for(name: str, entry: Any = None) -> str:
+    """Distribution name on disk for a manifest key (marker wins, then torch trio)."""
+    if isinstance(entry, dict) and entry.get("dist_name"):
+        return _normalize_dist_name(str(entry["dist_name"]))
+    if name in _TORCH_DIST_NAMES:
+        return _TORCH_DIST_NAMES[name]
+    return _normalize_dist_name(name)
+
+
+def _on_disk_versions() -> dict[str, str]:
+    """Normalized dist name -> version, parsed from ``*.dist-info`` directory names."""
+    site = site_packages_dir()
+    versions: dict[str, str] = {}
+    if not site.is_dir():
+        return versions
+    for info in site.glob("*.dist-info"):
+        if not info.is_dir():
+            continue
+        base = info.name[: -len(".dist-info")]
+        dist, sep, version = base.rpartition("-")
+        if sep and dist and version:
+            versions[_normalize_dist_name(dist)] = version
+    return versions
+
+
+def _on_disk_version(name: str, entry: Any = None) -> str | None:
+    return _on_disk_versions().get(_dist_name_for(name, entry))
+
+
+def verify_installed(names: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Compare extracted dist-info versions against the manifest, per package.
+
+    This is the runtime's source of truth — the ``installed.json`` marker is
+    only a download receipt. ``state`` is ``ok`` | ``missing`` | ``mismatch``.
+    """
+    wanted = list(names) if names is not None else list(_plan()["packages"])
+    installed = _installed()
+    versions = _on_disk_versions()
+    result: dict[str, dict[str, Any]] = {}
+    for name in wanted:
+        package = PACKAGES.get(name)
+        if package is None:
+            continue
+        found = versions.get(_dist_name_for(name, installed.get(name)))
+        state = "ok" if found == package["version"] else ("missing" if found is None else "mismatch")
+        result[name] = {
+            "label": package["label"],
+            "expected_version": package["version"],
+            "found_version": found,
+            "ok": state == "ok",
+            "state": state,
+        }
+    return result
+
+
 def _training_package_names() -> list[str]:
-    """Every non-torch manifest package (bitsandbytes + the training closure)."""
-    rest = [name for name in PACKAGES if not name.startswith("torch")]
+    """Every non-torch-variant manifest package (bitsandbytes + the training closure)."""
+    rest = [name for name in PACKAGES if name not in _TORCH_VARIANT_KEYS]
     ordered = (["bitsandbytes"] if "bitsandbytes" in rest else []) + sorted(n for n in rest if n != "bitsandbytes")
     return ordered
 
@@ -204,7 +295,7 @@ def _installed() -> dict[str, Any]:
 
 
 def _is_installed(name: str) -> bool:
-    """Installed means: marker present AND its sha256 matches the manifest.
+    """Installed means: marker matches AND the extracted dist-info version matches.
 
     A lock/manifest update that changes one wheel therefore re-downloads only
     that piece; everything else stays (the runtime lives in app data, outside
@@ -219,11 +310,16 @@ def _is_installed(name: str) -> bool:
         return False
     package = PACKAGES.get(name) or {}
     expected = package.get("sha256")
-    if not expected:
+    if not expected or entry.get("version") != package.get("version"):
+        return False
+    # The marker is a receipt, not proof: the extracted dist-info must also
+    # carry the manifest version. Without this, a stale/tampered extraction
+    # (or a manifest bump) reads as "installed" forever.
+    if _on_disk_version(name, entry) != package.get("version"):
         return False
     if entry.get("sha256") == expected:
         return True
-    if not entry.get("sha256") and entry.get("version") == package.get("version"):
+    if not entry.get("sha256"):
         with _lock:
             installed = _installed()
             current = installed.get(name)
@@ -299,13 +395,15 @@ def status() -> dict[str, Any]:
     """Current download state plus what is installed and what fits on disk."""
     with _lock:
         state = dict(_state)
+    plan = _plan()
     state.update(
         {
             "installed": _installed(),
             "site_packages": str(site_packages_dir()),
             "online": bool(check_internet().get("online")),
             "disk_free_bytes": _disk_free(),
-            "plan": _plan(),
+            "plan": plan,
+            "verification": verify_installed(plan["packages"]),
             "packages": {
                 name: {"label": pkg["label"], "version": pkg["version"], "size_bytes": pkg["size_bytes"]}
                 for name, pkg in PACKAGES.items()
@@ -330,7 +428,7 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         names = list(variant.get("packages") or []) + _training_package_names()
     else:
         names = list(packages)
-    needs_torch = any(name.startswith("torch") for name in names) or "bitsandbytes" in names
+    needs_torch = any(name in _TORCH_VARIANT_KEYS for name in names) or "bitsandbytes" in names
     if variant["blocked"] and needs_torch:
         _set_state(
             state="driver_too_old",
@@ -341,7 +439,7 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
             variant=variant,
         )
         return status()
-    if "bitsandbytes" in names and not any(name.startswith("torch") for name in names):
+    if "bitsandbytes" in names and not any(name in _TORCH_VARIANT_KEYS for name in names):
         names = list(variant.get("packages") or []) + names
     unknown = [name for name in names if name not in PACKAGES]
     if unknown:
@@ -415,8 +513,9 @@ def _run(names: list[str]) -> None:
         try:
             wheel = _download(name, pkg)
             _set_state(state="installing", message=f"Installing {pkg['label']}…")
-            _extract(wheel)
-            _mark_installed(name, pkg)
+            dist_name, _dist_version = _wheel_dist_info(wheel) or (_dist_name_for(name), pkg["version"])
+            _extract(wheel, dist_name)
+            _mark_installed(name, pkg, dist_name)
         except _Cancelled:
             _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
             return
@@ -439,6 +538,18 @@ def _run(names: list[str]) -> None:
         collect_torch.cache_clear()
     except Exception:  # noqa: BLE001 - cache invalidation is best-effort
         pass
+    # Verify what actually landed on disk before declaring success: the
+    # download receipt (marker) is not proof the extracted version matches.
+    mismatched = [name for name, result in verify_installed(names).items() if not result["ok"]]
+    if mismatched:
+        labels = ", ".join(str(PACKAGES[name]["label"]) for name in mismatched)
+        _set_state(
+            state="error",
+            message=f"Some installed parts don't match the expected versions ({labels}). Use Fix to repair them.",
+            package=mismatched[0],
+            percent=100,
+        )
+        return
     _set_state(state="ready", message="4-bit support is installed. Run the computer check again.", percent=100)
 
 
@@ -502,9 +613,81 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _extract(wheel: Path) -> None:
+def _wheel_dist_info(wheel: Path) -> tuple[str, str] | None:
+    """(dist name, version) from the wheel's own METADATA, or None."""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            for member in archive.namelist():
+                if member.endswith(".dist-info/METADATA"):
+                    text = archive.read(member).decode("utf-8", "replace")
+                    name = version = ""
+                    for line in text.splitlines():
+                        if line.startswith("Name:"):
+                            name = line.split(":", 1)[1].strip()
+                        elif line.startswith("Version:"):
+                            version = line.split(":", 1)[1].strip()
+                        if name and version:
+                            return name, version
+                    return None
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return None
+
+
+def _remove_installed_files(dist_name: str) -> None:
+    """Remove a package's previously extracted files (via its RECORD) before repair.
+
+    Extracting over the top of an older version leaves stale modules behind;
+    deleting the RECORD-listed files (and the dist-info itself) first makes a
+    repair a clean replacement instead of a merge.
+    """
+    site = site_packages_dir()
+    if not site.is_dir():
+        return
+    site_resolved = site.resolve()
+    wanted = _normalize_dist_name(dist_name)
+    for info in list(site.glob("*.dist-info")):
+        if not info.is_dir():
+            continue
+        base = info.name[: -len(".dist-info")]
+        dist, sep, _version = base.rpartition("-")
+        if not sep or _normalize_dist_name(dist) != wanted:
+            continue
+        record = info / "RECORD"
+        affected_parents: set[Path] = set()
+        if record.is_file():
+            try:
+                lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                lines = []
+            for line in lines:
+                relative = line.split(",", 1)[0].strip()
+                if not relative or relative.startswith(("/", "\\")) or ".." in Path(relative).parts:
+                    continue
+                target = site / relative
+                try:
+                    if target.is_file() and target.resolve().is_relative_to(site_resolved):
+                        target.unlink(missing_ok=True)
+                        affected_parents.add(target.parent)
+                except OSError:
+                    continue
+        shutil.rmtree(info, ignore_errors=True)
+        # Prune directories left empty by the removal (never the site root).
+        for parent in sorted(affected_parents, key=lambda p: len(str(p)), reverse=True):
+            current = parent
+            while current != site and current.is_relative_to(site):
+                try:
+                    current.rmdir()
+                except OSError:
+                    break
+                current = current.parent
+
+
+def _extract(wheel: Path, dist_name: str | None = None) -> None:
     target = site_packages_dir()
     target.mkdir(parents=True, exist_ok=True)
+    if dist_name:
+        _remove_installed_files(dist_name)
     with zipfile.ZipFile(wheel) as archive:
         for member in archive.infolist():
             # wheel "scripts" belong in the interpreter's Scripts dir, not here
@@ -513,14 +696,17 @@ def _extract(wheel: Path) -> None:
             archive.extract(member, target)
 
 
-def _mark_installed(name: str, pkg: dict[str, Any]) -> None:
+def _mark_installed(name: str, pkg: dict[str, Any], dist_name: str | None = None) -> None:
     with _lock:
         installed = _installed()
-        installed[name] = {
+        entry: dict[str, Any] = {
             "version": pkg["version"],
             "sha256": pkg["sha256"],
             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+        if dist_name:
+            entry["dist_name"] = dist_name
+        installed[name] = entry
         _marker_path().parent.mkdir(parents=True, exist_ok=True)
         _marker_path().write_text(json.dumps(installed, indent=2), encoding="utf-8")
 

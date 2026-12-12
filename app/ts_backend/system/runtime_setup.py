@@ -30,10 +30,10 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from ..observability.logging import get_logger
+from ..observability.logging import get_logger, last_exception_line
 from ..storage.db import resolve_data_dir
 from .hardware import check_internet
-from .subprocess_env import runner_env, runner_paths
+from .subprocess_env import RUNNER_BOOTSTRAP, runner_env, runner_paths
 
 logger = get_logger("runtime")
 
@@ -82,6 +82,7 @@ _state: dict[str, Any] = {
     "percent": 0,
     "packages": [],
     "variant": None,
+    "smoke": None,
 }
 
 
@@ -99,6 +100,44 @@ def downloads_dir() -> Path:
 
 def _marker_path() -> Path:
     return runtime_dir() / "installed.json"
+
+
+def _smoke_marker_path() -> Path:
+    return runtime_dir() / "smoke.json"
+
+
+def _read_smoke_result() -> dict[str, Any] | None:
+    try:
+        data = json.loads(_smoke_marker_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_smoke_result(result: dict[str, Any]) -> None:
+    try:
+        _smoke_marker_path().parent.mkdir(parents=True, exist_ok=True)
+        _smoke_marker_path().write_text(json.dumps(result, indent=2), encoding="utf-8")
+    except OSError:
+        pass  # the in-memory state still carries the result for this session
+
+
+def _smoke_passed_for_current() -> bool:
+    """True only when a past smoke train passed on the current transformers pin."""
+    result = _read_smoke_result()
+    if not result or not result.get("ok"):
+        return False
+    transformers = PACKAGES.get("transformers") or {}
+    return not transformers or result.get("transformers_version") == transformers.get("version")
+
+
+def _smoke_needed_for(names: list[str]) -> bool:
+    """A full training-runtime install must prove itself with a smoke train.
+
+    Scoped installs that don't include transformers (unit-test fakes, single
+    light packages) skip the gate — there is no training stack to prove.
+    """
+    return "transformers" in PACKAGES and "transformers" in names
 
 
 def _disk_free() -> int:
@@ -395,6 +434,8 @@ def status() -> dict[str, Any]:
     """Current download state plus what is installed and what fits on disk."""
     with _lock:
         state = dict(_state)
+    if state.get("smoke") is None:
+        state["smoke"] = _read_smoke_result()
     plan = _plan()
     state.update(
         {
@@ -477,9 +518,16 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         )
         return status()
 
+    # "Ready" requires proof, not just downloads: a full install must pass the
+    # gradient-checkpointing smoke train first (see run_smoke_training).
+    smoke_needed = _smoke_needed_for(names) and (bool(missing) or not _smoke_passed_for_current())
     _set_state(
-        state="downloading" if missing else "ready",
-        message=variant["message"] if missing else "4-bit support is already installed.",
+        state="downloading" if missing else ("smoke_testing" if smoke_needed else "ready"),
+        message=(
+            variant["message"]
+            if missing
+            else ("Checking training works…" if smoke_needed else "4-bit support is already installed.")
+        ),
         package=None,
         downloaded=0,
         total=total,
@@ -487,8 +535,10 @@ def install(packages: list[str] | None = None) -> dict[str, Any]:
         packages=missing,
         variant=variant,
     )
-    if missing:
-        _worker = threading.Thread(target=_run, args=(missing,), name="runtime-download", daemon=True)
+    if missing or smoke_needed:
+        _worker = threading.Thread(
+            target=_run, args=(missing,), kwargs={"smoke": smoke_needed}, name="runtime-download", daemon=True
+        )
         _worker.start()
     return status()
 
@@ -503,7 +553,7 @@ class _Cancelled(Exception):
     pass
 
 
-def _run(names: list[str]) -> None:
+def _run(names: list[str], smoke: bool = False) -> None:
     for name in names:
         if _cancel.is_set():
             _set_state(state="cancelled", message="Download cancelled. Retry resumes where it stopped.")
@@ -550,12 +600,38 @@ def _run(names: list[str]) -> None:
             percent=100,
         )
         return
+    if smoke:
+        _set_state(state="smoke_testing", message="Checking training works…", package=None, percent=100)
+        result = run_smoke_training()
+        result["transformers_version"] = (PACKAGES.get("transformers") or {}).get("version")
+        result["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        _write_smoke_result(result)
+        if not result.get("ok"):
+            reason = str(result.get("error") or "the training check failed")
+            logger.warning("runtime smoke training failed", extra={"extra": {"reason": reason}})
+            _set_state(
+                state="smoke_failed",
+                message=f"Training check failed: {reason} Use Fix to repair the training parts.",
+                package=None,
+                percent=100,
+                smoke=result,
+            )
+            return
+        _set_state(smoke=result)
     # Installed + verified: the downloaded wheels/partials are pure temp
     # files now (the marker is keyed by sha256, so a later repair simply
     # re-downloads a changed/mismatched piece). Delete them so the first-run
     # download does not leave a second full copy of the runtime on disk.
     cleanup_temp_files()
-    _set_state(state="ready", message="4-bit support is installed. Run the computer check again.", percent=100)
+    _set_state(
+        state="ready",
+        message=(
+            "4-bit support is installed and training was checked on this computer."
+            if smoke
+            else "4-bit support is installed. Run the computer check again."
+        ),
+        percent=100,
+    )
 
 
 def cleanup_temp_files() -> int:
@@ -767,39 +843,34 @@ logging_first_step: true
     return yaml_path
 
 
-def run_spike_training() -> dict[str, Any]:
-    """Tiny LlamaFactory run_exp through a subprocess (packaging-spike proof).
-
-    Builds a random tiny Llama + tokenizer + 16-row dataset under app data,
-    then runs llamafactory-cli train (4-bit when CUDA is available, plain
-    full-precision on CPU). Returns loss lines, artifacts and log tails.
-    """
-    ensure_runtime_path()
-    stage = resolve_data_dir() / "spike-training"
-    if stage.exists():
-        shutil.rmtree(stage)
-    (stage / "data").mkdir(parents=True)
-    (stage / "tiny-model").mkdir(parents=True)
-
-    try:
-        import torch
-        from tokenizers import Tokenizer, models, pre_tokenizers
-        from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
-    except ImportError as exc:
-        return {"ok": False, "error": f"training runtime is not installed yet ({exc})", "stage_dir": str(stage)}
-
-    cuda = bool(torch.cuda.is_available())
-    rows = [
+def _tiny_rows() -> list[dict[str, str]]:
+    return [
         {"instruction": "Say hello", "output": "hello there"},
         {"instruction": "Add one and one", "output": "two"},
         {"instruction": "Name a color", "output": "the sky is blue"},
         {"instruction": "Say goodbye", "output": "goodbye now"},
     ] * 4
+
+
+def _build_tiny_stage(stage: Path, dataset_name: str) -> bool:
+    """Write a tiny random Llama + tokenizer + 16-row dataset under `stage`.
+
+    Returns whether CUDA is available. Raises ImportError when the training
+    runtime is not importable in this process.
+    """
+    import torch
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
+
+    cuda = bool(torch.cuda.is_available())
+    rows = _tiny_rows()
+    (stage / "data").mkdir(parents=True, exist_ok=True)
+    (stage / "tiny-model").mkdir(parents=True, exist_ok=True)
     (stage / "data" / "tiny.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     (stage / "data" / "dataset_info.json").write_text(
         json.dumps(
             {
-                "tiny_spike": {
+                dataset_name: {
                     "file_name": "tiny.jsonl",
                     "formatting": "alpaca",
                     "columns": {"prompt": "instruction", "response": "output"},
@@ -827,6 +898,26 @@ def run_spike_training() -> dict[str, Any]:
         max_position_embeddings=128,
     )
     LlamaForCausalLM(config).save_pretrained(stage / "tiny-model")
+    return cuda
+
+
+def run_spike_training() -> dict[str, Any]:
+    """Tiny LlamaFactory run_exp through a subprocess (packaging-spike proof).
+
+    Builds a random tiny Llama + tokenizer + 16-row dataset under app data,
+    then runs llamafactory-cli train (4-bit when CUDA is available, plain
+    full-precision on CPU). Returns loss lines, artifacts and log tails.
+    """
+    ensure_runtime_path()
+    stage = resolve_data_dir() / "spike-training"
+    if stage.exists():
+        shutil.rmtree(stage)
+
+    try:
+        cuda = _build_tiny_stage(stage, "tiny_spike")
+        import torch
+    except ImportError as exc:
+        return {"ok": False, "error": f"training runtime is not installed yet ({exc})", "stage_dir": str(stage)}
 
     yaml_path = _spike_yaml(stage, cuda)
     # Spike variant: same ordered paths, minus the app root (the child only
@@ -867,6 +958,107 @@ def run_spike_training() -> dict[str, Any]:
     }
 
 
+SMOKE_RUNNER_TEMPLATE = (
+    """import json
+import os
+import sys
+from pathlib import Path
+
+"""
+    + RUNNER_BOOTSTRAP
+    + '''
+from llamafactory.train.tuner import run_exp  # noqa: E402
+
+job_file = Path(sys.argv[1])
+payload = json.loads(job_file.read_text(encoding="utf-8"))
+run_exp(payload["args"])
+'''
+)
+
+
+def run_smoke_training() -> dict[str, Any]:
+    """Two-step proof train through the exact user code path, GC on.
+
+    Builds the same tiny stage as the spike, then runs a subprocess with a
+    ``run_exp`` args payload carrying ``gradient_checkpointing: True`` (the
+    Guided low/medium setting that crash-looped on transformers 5.17) and
+    ``max_steps: 2`` — the smallest run that still exercises
+    ``Trainer.train()``'s gradient-checkpointing call against LlamaFactory's
+    monkey-patch. Only a verified-ok result lets the installer say "ready".
+    """
+    ensure_runtime_path()
+    stage = resolve_data_dir() / "smoke-training"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        cuda = _build_tiny_stage(stage, "tiny_smoke")
+        import torch
+    except ImportError as exc:
+        return {"ok": False, "error": f"training parts are missing ({exc})", "stage_dir": str(stage)}
+    except Exception as exc:  # noqa: BLE001 - plain reason for the UI
+        return {"ok": False, "error": str(exc)[:300], "stage_dir": str(stage)}
+
+    args: dict[str, Any] = {
+        "stage": "sft",
+        "do_train": True,
+        "model_name_or_path": str(stage / "tiny-model"),
+        "dataset": "tiny_smoke",
+        "dataset_dir": str(stage / "data"),
+        "template": "default",
+        "cutoff_len": 64,
+        "max_steps": 2,
+        "per_device_train_batch_size": 2,
+        "gradient_accumulation_steps": 1,
+        "learning_rate": 0.001,
+        "logging_steps": 1,
+        "save_strategy": "steps",
+        "save_steps": 2,
+        "output_dir": str(stage / "out"),
+        "overwrite_output_dir": True,
+        "report_to": [],
+        "logging_first_step": True,
+        "optim": "adamw_torch",
+        "gradient_checkpointing": True,
+        "fp16": bool(cuda),
+        "bf16": False,
+    }
+    if cuda:
+        args["quantization_bit"] = 4
+    payload_path = stage / "smoke_job.json"
+    payload_path.write_text(json.dumps({"args": args}), encoding="utf-8")
+    runner = stage / "smoke_runner.py"
+    runner.write_text(SMOKE_RUNNER_TEMPLATE, encoding="utf-8")
+
+    paths = runner_paths()
+    env = runner_env(paths)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-X", "utf8", str(runner), str(payload_path)],
+            capture_output=True,
+            text=True,
+            timeout=900,
+            cwd=str(stage),
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "the training check timed out", "stage_dir": str(stage), "cuda": cuda}
+    combined = (result.stdout or "") + (result.stderr or "")
+    loss_lines = [ln.strip() for ln in combined.splitlines() if "'loss'" in ln][-4:]
+    ok = result.returncode == 0 and bool(loss_lines)
+    failure = None
+    if not ok:
+        failure = last_exception_line(combined) or "training ended without learning steps"
+    return {
+        "ok": ok,
+        "error": failure,
+        "exit_code": result.returncode,
+        "cuda": cuda,
+        "torch_version": torch.__version__,
+        "loss_lines": loss_lines,
+        "stage_dir": str(stage),
+    }
+
+
 def _reset_for_tests() -> None:
     global _worker
     _cancel.clear()
@@ -884,5 +1076,6 @@ def _reset_for_tests() -> None:
                 "percent": 0,
                 "packages": [],
                 "variant": None,
+                "smoke": None,
             }
         )

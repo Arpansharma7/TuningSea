@@ -45,14 +45,18 @@ window.TS = window.TS || {};
     switch (s.state) {
       case 'downloading': return `Downloading ${s.package || 'support'}… ${s.percent || 0}%${downloadDetail(s)}`;
       case 'installing': return 'Installing…';
-      case 'ready': return 'Installed. Run the check again.';
+      case 'smoke_testing': return 'Checking training works…';
+      case 'smoke_failed': return s.message || 'Training check failed.';
+      case 'ready': return s.smoke && s.smoke.ok
+        ? 'Installed and checked — training works on this computer.'
+        : 'Installed. Run the check again.';
       default: return s.message || '';
     }
   }
 
   function panelHtml() {
     const s = state.runtime || {};
-    const busy = ['downloading', 'installing'].includes(s.state);
+    const busy = ['downloading', 'installing', 'smoke_testing'].includes(s.state);
     if (state.consent && !busy) {
       return `<div class="meta">This downloads about ${runtimeSize(state.consent.total)} and needs internet. You can stop and continue later — it resumes where it stopped.</div>
         <div class="row"><span></span><span>${h.button('Download', 'runtime-confirm', 'small')} ${h.button('Cancel', 'runtime-cancel', 'ghost small')}</span></div>`;
@@ -63,7 +67,8 @@ window.TS = window.TS || {};
     }
     const retry = ['error', 'offline', 'no_disk', 'cancelled'].includes(s.state);
     const hideButton = s.state === 'driver_too_old' || s.state === 'ready';
-    return `<div class="row"><span class="meta">${h.esc(runtimeLine())}</span>${hideButton ? '' : h.button(retry ? 'Retry install' : 'Install 4-bit support', 'runtime-install', 'small')}</div>`;
+    const buttonLabel = s.state === 'smoke_failed' ? 'Fix' : (retry ? 'Retry install' : 'Install 4-bit support');
+    return `<div class="row"><span class="meta">${h.esc(runtimeLine())}</span>${hideButton ? '' : h.button(buttonLabel, 'runtime-install', 'small')}</div>`;
   }
 
   function updatePanel() {
@@ -95,7 +100,7 @@ window.TS = window.TS || {};
         if (epoch !== state.pollGen) return;
         state.runtime = res.data;
         updatePanel();
-        if (state.runtime && ['downloading', 'installing'].includes(state.runtime.state)) {
+        if (state.runtime && ['downloading', 'installing', 'smoke_testing'].includes(state.runtime.state)) {
           state.timer = setTimeout(tick, 1000);
           return;
         }
@@ -106,7 +111,7 @@ window.TS = window.TS || {};
           if (route === 'guided' || route === 'projects') window.TS.shell.render();
         }
       } catch {
-        if (epoch === state.pollGen && state.runtime && ['downloading', 'installing'].includes(state.runtime.state)) {
+        if (epoch === state.pollGen && state.runtime && ['downloading', 'installing', 'smoke_testing'].includes(state.runtime.state)) {
           state.timer = setTimeout(tick, 1000);
         }
       }
@@ -116,7 +121,7 @@ window.TS = window.TS || {};
 
   async function install() {
     if (!api.available() || installStarting) return;
-    if (state.runtime && ['downloading', 'installing'].includes(state.runtime.state)) return;
+    if (state.runtime && ['downloading', 'installing', 'smoke_testing'].includes(state.runtime.state)) return;
     installStarting = true;
     state.consent = null;
     try {

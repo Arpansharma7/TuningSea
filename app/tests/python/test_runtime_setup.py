@@ -99,7 +99,7 @@ def wait_for_terminal(timeout: float = 10.0) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         state = rs.status()
-        if state["state"] in {"ready", "error", "offline", "no_disk"}:
+        if state["state"] in {"ready", "error", "offline", "no_disk", "smoke_failed"}:
             return state
         time.sleep(0.02)
     raise AssertionError(f"runtime install did not finish: {rs.status()}")
@@ -288,6 +288,42 @@ def test_verify_detects_dist_info_mismatch_and_repair_redownloads_only_that_piec
     assert (site / "fake_pkg-1.0.dist-info").is_dir()
     assert not (site / "fake_pkg-9.9.dist-info").exists(), "stale dist-info must be removed on repair"
     assert rs.verify_installed(["fake"])["fake"]["ok"] is True
+
+
+def test_smoke_gate_blocks_ready_until_training_check_passes(server: bytes, monkeypatch) -> None:
+    # A transformers-bearing install must prove training works (GC on) before
+    # the installer may say "ready".
+    monkeypatch.setitem(
+        rs.PACKAGES,
+        "transformers",
+        {"label": "transformers", "version": "1.0", "url": rs.PACKAGES["fake"]["url"],
+         "sha256": rs.PACKAGES["fake"]["sha256"], "size_bytes": len(server)},
+    )
+    calls: list[int] = []
+    monkeypatch.setattr(
+        rs, "run_smoke_training", lambda: calls.append(1) or {"ok": False, "error": "TypeError: boom"}
+    )
+    rs.install(["transformers"])
+    state = wait_for_terminal()
+    assert state["state"] == "smoke_failed" and calls == [1]
+    assert "TypeError: boom" in state["message"]
+    assert state["smoke"]["ok"] is False
+
+    monkeypatch.setattr(rs, "run_smoke_training", lambda: {"ok": True, "loss_lines": ["{'loss': 1.0}"]})
+    rs.install(["transformers"])
+    state = wait_for_terminal()
+    assert state["state"] == "ready", state
+    assert state["smoke"]["ok"] is True
+    assert "checked" in state["message"]
+
+
+def test_smoke_gate_skips_installs_without_transformers(server: bytes, monkeypatch) -> None:
+    def _boom() -> dict:
+        raise AssertionError("smoke must not run for a fake-only install")
+
+    monkeypatch.setattr(rs, "run_smoke_training", _boom)
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
 
 
 def test_training_package_names_include_torchdata_but_not_torch_variants() -> None:

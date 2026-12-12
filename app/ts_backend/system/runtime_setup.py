@@ -550,7 +550,34 @@ def _run(names: list[str]) -> None:
             percent=100,
         )
         return
+    # Installed + verified: the downloaded wheels/partials are pure temp
+    # files now (the marker is keyed by sha256, so a later repair simply
+    # re-downloads a changed/mismatched piece). Delete them so the first-run
+    # download does not leave a second full copy of the runtime on disk.
+    cleanup_temp_files()
     _set_state(state="ready", message="4-bit support is installed. Run the computer check again.", percent=100)
+
+
+def cleanup_temp_files() -> int:
+    """Delete downloaded wheels + partials in the runtime downloads folder.
+
+    Returns freed bytes. Only called after a verified install (never while
+    a download could still resume from a .part file).
+    """
+    folder = downloads_dir()
+    freed = 0
+    if not folder.is_dir():
+        return 0
+    for entry in folder.iterdir():
+        if entry.is_file() and (entry.suffix == ".whl" or entry.name.endswith(".whl.part")):
+            try:
+                freed += int(entry.stat().st_size)
+                entry.unlink()
+            except OSError:
+                continue
+    if freed:
+        logger.info("runtime temp files deleted", extra={"extra": {"freed_bytes": freed}})
+    return freed
 
 
 def _download(name: str, pkg: dict[str, Any]) -> Path:

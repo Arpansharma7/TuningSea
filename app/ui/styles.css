@@ -535,6 +535,7 @@ main#view { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 }
 .grid { align-items: start; }
 .card { min-height: 0; padding: var(--space-4); }
+summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; border-radius: 6px; }
 .page-head { min-height: 0; }
 .card p { max-width: 65ch; }
 .log { max-height: none; overflow: visible; }

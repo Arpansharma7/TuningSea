@@ -521,3 +521,27 @@ main { min-height: 0; }
 @media (prefers-reduced-motion: reduce) {
   .dh-wave-tide { animation: none; }
 }
+
+/* 11. Polish pass (2026-12-12): one scrollbar (the content pane), fixed
+   titlebar/sidebar, compact hero, content-sized cards. Overrides of the
+   original prefix live here so the prefix itself stays untouched. */
+html, body { height: 100%; overflow: hidden; }
+body { overflow-x: hidden; }
+.app-shell { height: 100vh; max-height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.workspace { flex: 1; min-height: 0; }
+main#view { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+@media (min-width: 769px) {
+  .sidebar { position: static; height: 100%; min-height: 0; max-height: none; overflow: hidden; }
+}
+.grid { align-items: start; }
+.card { min-height: 0; }
+.page-head { min-height: 0; }
+.card p { max-width: 65ch; }
+.log { max-height: none; overflow: visible; }
+.hero-wordmark-card { min-height: 180px; }
+.hero-wordmark-card.hero-collapsed { min-height: 64px; }
+.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(30px, 4vw, 52px); }
+@media (max-height: 699px) {
+  .hero-wordmark-card { min-height: 150px; }
+  .hero-wordmark-card.hero-collapsed { min-height: 56px; }
+}

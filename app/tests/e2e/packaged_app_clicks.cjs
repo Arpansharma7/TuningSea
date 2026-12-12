@@ -248,6 +248,56 @@ async function main() {
   const zips = fs.existsSync(diagDir) ? fs.readdirSync(diagDir).filter((f) => f.endsWith('.zip')) : [];
   check('diagnostics zip exists under data dir', zips.length === 1 && fs.statSync(path.join(diagDir, zips[0])).size > 0, zips.join(','));
 
+  // --- Scenario: single-scroll layout at three window sizes ----------------
+  // At most one scrollable element per screen (the content pane). Form
+  // controls are excluded (their internal scrolling is not a page scroll area).
+  const scrollMarkers = {
+    projects: "document.body.innerText.includes('Tuning Sea')",
+    guided: "document.body.innerText.includes('Guided setup')",
+    data: "document.body.innerText.includes('Drop a file here')",
+    models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
+    runs: "document.body.innerText.includes('New run')",
+    evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
+    library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
+    settings: "document.body.innerText.includes('Save storage location')",
+  };
+  const countScrollableJs = `(() => {
+    let n = 0;
+    for (const el of document.querySelectorAll('*')) {
+      if (['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName)) continue;
+      const cs = getComputedStyle(el);
+      const y = ['auto', 'scroll', 'overlay'].includes(cs.overflowY) && el.scrollHeight > el.clientHeight + 1;
+      const x = ['auto', 'scroll', 'overlay'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+      if (y || x) n += 1;
+    }
+    return n;
+  })()`;
+  for (const [w, hgt] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
+    await sleep(500);
+    for (const route of Object.keys(scrollMarkers)) {
+      await evalJs(`window.TS.shell.navigate('${route}')`);
+      await waitFor(scrollMarkers[route], `${route} at ${w}x${hgt}`, 30);
+      await sleep(400);
+      const count = await evalJs(countScrollableJs);
+      check(`at most one scrollable element: ${route} @${w}x${hgt}`, count <= 1, `count=${count}`);
+    }
+    if (w === 1366) {
+      await evalJs("window.TS.shell.navigate('projects')");
+      await waitFor(scrollMarkers.projects, 'projects visibility', 30);
+      await evalJs("document.querySelector('main#view')?.scrollTo(0, 0)");
+      await sleep(400);
+      const visible = await evalJs(`(() => {
+        const cards = [...document.querySelectorAll('.card')];
+        const next = cards.find((c) => c.textContent.includes('Next step'));
+        const computer = cards.find((c) => c.textContent.includes('Your computer'));
+        const fits = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+        return { next: fits(next), computer: fits(computer) };
+      })()`);
+      check('next-step and computer cards visible without scrolling @1366x768', !!(visible && visible.next && visible.computer), JSON.stringify(visible));
+    }
+  }
+
   ws.close();
   console.log(failures ? `RESULT ${failures} FAILURES` : 'RESULT ALL PASS');
 }

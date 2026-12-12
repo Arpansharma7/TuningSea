@@ -342,11 +342,16 @@ def test_successful_install_deletes_temp_wheels(server: bytes) -> None:
     downloads = rs.downloads_dir()
     leftovers = [p.name for p in downloads.iterdir()] if downloads.is_dir() else []
     assert leftovers == [], f"temp wheels must be deleted after install: {leftovers}"
-    # The installed marker still prevents any re-download.
+    # A stray partial from an interrupted earlier attempt is swept too, and
+    # the second install makes zero network requests (marker-keyed).
+    downloads.mkdir(parents=True, exist_ok=True)
+    (downloads / "fake-1.0.whl.part").write_bytes(b"partial")
+    assert rs.cleanup_temp_files() == len(b"partial")
+    assert list(downloads.iterdir()) == []
     WheelHandler.seen_ranges.clear()
     rs.install(["fake"])
-    time.sleep(0.3)
-    assert WheelHandler.seen_ranges == []
+    assert wait_for_terminal()["state"] == "ready"
+    assert WheelHandler.seen_ranges == [], "second install must make zero requests once wheels are gone"
 
 
 def test_cancel_stops_before_download_and_retry_resumes(server: bytes) -> None:

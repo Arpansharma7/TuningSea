@@ -283,6 +283,34 @@ def test_redact_text_direct() -> None:
     assert all(len(line) <= 500 for line in lines)
 
 
+FAKE_DATASET_SECRET = "FAKE-DATASET-SECRET-do-not-leak-12345"
+
+
+def test_redact_text_hides_printed_training_example_with_fake_secret() -> None:
+    text = "\n".join(
+        [
+            "[INFO|2026-01-01] llamafactory ready",
+            "training example:",
+            "input_ids:",
+            "[151644, 111, 222, 333]",
+            "inputs:",
+            f"<|im_start|>user {FAKE_DATASET_SECRET}<|im_end|>",
+            "label_ids:",
+            f"[-100, {FAKE_DATASET_SECRET}]",
+            "labels:",
+            FAKE_DATASET_SECRET + " answer text",
+            "[INFO|2026-01-01] Quantizing model to 4 bit",
+            "[42, 43]",
+        ]
+    )
+    redacted = diagnostics.redact_text(text, max_lines=40)
+    assert FAKE_DATASET_SECRET not in redacted
+    assert "111, 222" not in redacted
+    assert "[example hidden]" in redacted and "input_ids: [hidden]" in redacted
+    assert "[hidden]" in redacted  # the bare token-id list outside the block
+    assert "Quantizing model to 4 bit" in redacted  # following log lines survive
+
+
 def test_bundle_json_is_deterministic_sorted(data_dir: Path, monkeypatch) -> None:
     install_fake_hardware(monkeypatch, data_dir)
     insert_run(data_dir)

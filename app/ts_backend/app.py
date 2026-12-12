@@ -64,6 +64,7 @@ from .training.jobs import (
     resume_job,
     start_job,
     terminate_current_for_shutdown,
+    training_estimate,
 )
 from .training.jobs import reconcile as reconcile_jobs
 from .training.presets import GOAL_PRESETS
@@ -384,6 +385,22 @@ def create_app(
             return payload
         try:
             return await run_in_threadpool(start_job, payload)
+        except JobError as exc:
+            return _error(422, exc.code, exc.message, exc.blockers)
+
+    @app.post("/v1/system/training/estimate", response_model=None)
+    async def estimate_training(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return training_estimate(
+                payload.get("repo_id"),
+                payload.get("dataset_stem"),
+                payload.get("tier") or "low",
+                payload.get("overrides"),
+                payload.get("sample_rows"),
+            )
         except JobError as exc:
             return _error(422, exc.code, exc.message, exc.blockers)
 

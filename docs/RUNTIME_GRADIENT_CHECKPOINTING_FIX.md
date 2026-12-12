@@ -92,3 +92,19 @@ declared range whose Trainer call matches the monkey-patch signature
 (5.15.1 still satisfies trl>=4.56.1, peft 0.18.1, accelerate 1.11.0) — plus
 installer verification/repair against dist-info, a post-install smoke train
 with gradient checkpointing on, and plain, checkpoint-honest errors.
+
+## Verification on the reporter's machine (RTX 2050, driver 616.92)
+
+- Installer verification against the new manifest reported exactly three
+  repairs needed — `transformers 5.17.0→5.15.1`, `tokenizers 0.23.3→0.22.2`,
+  `torchdata missing→0.11.0` — with the other 57 planned packages OK.
+  Repair re-downloaded only those three wheels, removed stale files via
+  each old RECORD, then passed the 2-step gradient-checkpointing smoke
+  train (`smoke.json: ok=true, transformers_version=5.15.1`, losses
+  3.082 → 3.084). All 60 planned packages verify OK afterwards.
+- Real run through the Guided-equivalent backend path (`jobs.start_job`,
+  low tier: 4-bit, fp16, gradient checkpointing on, cutoff 256):
+  Qwen2.5-0.5B-Instruct on a 300-row dataset (`verify300`), 75/75 steps
+  completed in ~2m15s of trainer time, final loss 1.199.
+  Saved adapter: `runs/4/output/adapter_model.safetensors` (17,640,136
+  bytes) + `adapter_config.json`, plus `checkpoint-75/trainer_state.json`.

@@ -10,7 +10,9 @@ safe to hand to a supporter:
   caller-supplied secrets, home-directory prefixes and absolute paths
   (reduced to their basename) and caps every section.
 - No dataset contents, prompts, answers or score rows: runs contribute only
-  aggregates (score n/pass-rate/avg-F1 per split, export counts by status).
+  aggregates (score n/pass-rate/avg-F1 per split, export counts by status),
+  and printed training examples (``input_ids:``/``inputs:``/decoded labels)
+  are hidden from every log section by :func:`hide_dataset_examples`.
 - No absolute paths: settings contribute only the mode and the data-directory
   basename; hardware is extracted through an allowlist (GPU name/VRAM/tier,
   RAM totals, OS/Python, disk free/total per root label, internet bool), so a
@@ -68,6 +70,53 @@ _SECRET_ASSIGNMENT_RE = re.compile(
 _WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|]+")
 _POSIX_PATH_RE = re.compile(r"(?<![\w:.\-/])/(?:[\w.\-]+/)+([\w.\-]+)")
 
+# LlamaFactory prints one decoded training example into train.log
+# ("training example:" followed by input_ids/inputs/label_ids/labels fields,
+# each with multi-line content). That is dataset text and must never reach
+# the activity log or a diagnostics bundle.
+_DATASET_FIELD_RE = re.compile(
+    r"^(chosen_input_ids|rejected_input_ids|chosen_label_ids|rejected_label_ids|chosen_inputs|"
+    r"rejected_inputs|chosen_labels|rejected_labels|input_ids|label_ids|attention_mask|inputs|labels):\s*(.*)$"
+)
+_BARE_ID_LIST_RE = re.compile(r"^\[[\d\s,\-]+\]$")
+_LOG_LINE_RE = re.compile(
+    r"^\[(INFO|WARNING|ERROR|DEBUG)\||^Traceback |^Loading weights|^Writing|^W\d{4} |^\{'loss'|^loss[: ]"
+)
+
+
+def hide_dataset_examples(text: str) -> str:
+    """Replace printed training-example blocks with ``[hidden]`` placeholders.
+
+    Hiding starts at a ``training example:``/``eval example:`` header or any
+    known field line (``input_ids:``, ``inputs:``, ``label_ids:``, ``labels:``
+    and the chosen/rejected variants) and continues until the next real log
+    line. A bare ``[1, 2, 3]`` token-id list is hidden wherever it appears,
+    which also covers log tails that were sliced mid-example.
+    """
+    out: list[str] = []
+    hiding = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped in ("training example:", "eval example:"):
+            out.append("[example hidden]")
+            hiding = True
+            continue
+        field = _DATASET_FIELD_RE.match(stripped)
+        if field:
+            out.append(f"{field.group(1)}: [hidden]")
+            hiding = True
+            continue
+        if hiding:
+            if _LOG_LINE_RE.match(stripped) or stripped.startswith('File "'):
+                hiding = False
+                out.append(line)
+            continue
+        if _BARE_ID_LIST_RE.match(stripped):
+            out.append("[hidden]")
+            continue
+        out.append(line)
+    return "\n".join(out)
+
 
 class DiagnosticsError(ValueError):
     """A plain-language diagnostics failure with a stable code."""
@@ -114,7 +163,7 @@ def redact_text(
         return ""
     if not isinstance(text, str):
         text = str(text)
-    redacted = text.replace("\x00", " ")
+    redacted = hide_dataset_examples(text.replace("\x00", " "))
     needles = sorted({s for s in secrets if isinstance(s, str) and s}, key=len, reverse=True)
     for needle in needles:
         redacted = redacted.replace(needle, _REDACTED)

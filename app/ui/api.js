@@ -60,6 +60,7 @@ window.TS = window.TS || {};
     trainingJob(id) { const desktop = bridge(); return desktop ? desktop.trainingJob(id) : unavailable(); },
     stopTraining(jobId, pause) { const desktop = bridge(); return desktop ? desktop.stopTraining(jobId, pause) : unavailable(); },
     resumeTraining(jobId) { const desktop = bridge(); return desktop ? desktop.resumeTraining(jobId) : unavailable(); },
+    trainingEstimate(payload) { const desktop = bridge(); return desktop && typeof desktop.trainingEstimate === 'function' ? desktop.trainingEstimate(payload) : Promise.resolve(null); },
     askModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.askModel(runId, prompt) : unavailable(); },
     scoreRun(runId, split, metric) { const desktop = bridge(); return desktop ? desktop.scoreRun(runId, split, metric) : unavailable(); },
     evaluationScores(runId) { const desktop = bridge(); return desktop ? desktop.evaluationScores(runId) : unavailable(); },

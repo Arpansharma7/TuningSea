@@ -361,6 +361,31 @@ def test_run_detail_losses_log_tail_and_checkpoints(data_dir: Path) -> None:
     ]
     assert detail["checkpoints"] == expected_checkpoints
     assert detail["hardware_snapshot"] is None
+    assert detail["has_checkpoint"] is True  # checkpoint-10/100 carry trainer_state
+    assert detail["resumable"] is False  # completed runs never resume
+
+
+def test_run_detail_failed_without_checkpoint_not_resumable_and_error_detail(data_dir: Path) -> None:
+    run_id = insert_run(
+        data_dir,
+        status="failed",
+        exit_code=1,
+        log_lines=[
+            "training example:",
+            "input_ids:",
+            "[111, 222]",
+            "inputs:",
+            SYNTHETIC_PROMPT,
+            "Traceback (most recent call last):",
+            "TypeError: synthetic boom",
+        ],
+        checkpoints=((10, False),),  # dir without trainer_state is not a checkpoint
+    )
+    detail = hist.run_detail(run_id)
+    assert detail["has_checkpoint"] is False
+    assert detail["resumable"] is False
+    assert detail["error_detail"] is not None and "TypeError: synthetic boom" in detail["error_detail"]
+    assert SYNTHETIC_PROMPT not in json.dumps(detail)
 
 
 def test_run_detail_rejects_bool_non_int_and_missing(data_dir: Path) -> None:

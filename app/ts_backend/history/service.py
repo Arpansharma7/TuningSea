@@ -319,6 +319,26 @@ def _log_tail(log_path_raw: Any) -> list[str]:
     return tail.splitlines() if tail else []
 
 
+def _error_detail(log_path_raw: Any) -> str | None:
+    """Last traceback block from the run log, redacted (for "Show details")."""
+    path = contained_run_path(log_path_raw)
+    if path is None:
+        return None
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            if size > 64 * 1024:
+                handle.seek(size - 64 * 1024)
+            text = handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    start = text.rfind("Traceback (most recent call last):")
+    if start < 0:
+        return None
+    block = "\n".join(text[start:].splitlines()[:30])
+    return redact_text(block, (), max_lines=30, max_line_length=500) or None
+
+
 def _batch_maps(conn: sqlite3.Connection, run_ids: list[int]) -> dict[str, Any]:
     """Scores/artifacts/exports/resume-lineage for a page of runs (one query each)."""
     maps: dict[str, Any] = {"scores": {}, "artifacts": {}, "exports": {}, "resumed_by": {}}
@@ -392,6 +412,7 @@ def _enrich_item(
         item["losses"] = losses[-_DETAIL_LOSS_CAP:]
         item["losses_truncated"] = len(losses) > _DETAIL_LOSS_CAP
         item["log_tail"] = _log_tail(item.get("log_path"))
+        item["error_detail"] = _error_detail(item.get("log_path"))
         item["checkpoints"] = _checkpoints(item.get("output_dir"))
         item["has_checkpoint"] = any(c.get("has_trainer_state") for c in item["checkpoints"])
         # No per-run hardware snapshot is stored today (snapshots are global,

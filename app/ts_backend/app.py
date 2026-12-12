@@ -47,6 +47,15 @@ from .system.runtime_setup import ensure_runtime_path, run_spike_training
 from .system.runtime_setup import install as install_runtime
 from .system.runtime_setup import status as runtime_status
 from .system.settings import get_settings, update_settings
+from .system.storage_ops import (
+    StorageError,
+    delete_export,
+    delete_model,
+    delete_run,
+    disk_check,
+    overview,
+    set_location,
+)
 from .training.jobs import (
     JobError,
     detailed_job,
@@ -186,6 +195,76 @@ def create_app(
         except ValueError as exc:
             # Validation failure with the standard error envelope (DESIGN §5).
             return _error(422, "invalid_settings", str(exc))
+
+    # Storage screen (Settings): per-category sizes, disk-space check for a
+    # candidate location, choose/move the data folder, guarded deletes.
+    def _storage_error(exc: StorageError) -> JSONResponse:
+        status = {
+            "invalid_path": 422,
+            "model_not_found": 404,
+            "run_not_found": 404,
+            "export_not_found": 404,
+            "corrupt_run": 422,
+            "corrupt_export": 422,
+            "corrupt_model": 422,
+            "move_failed": 500,
+            "move_verify_failed": 500,
+        }.get(exc.code, 409)
+        return _error(status, exc.code, exc.message)
+
+    @app.get("/v1/system/storage")
+    def read_storage() -> dict[str, Any]:
+        return overview()
+
+    @app.post("/v1/system/storage/disk-check", response_model=None)
+    async def check_storage_disk(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return disk_check(payload.get("path"))
+        except StorageError as exc:
+            return _storage_error(exc)
+
+    @app.post("/v1/system/storage/location", response_model=None)
+    async def choose_storage_location(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return await run_in_threadpool(set_location, payload.get("path"))
+        except StorageError as exc:
+            return _storage_error(exc)
+
+    @app.post("/v1/system/storage/delete-model", response_model=None)
+    async def delete_model_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return delete_model(payload.get("repo_id"))
+        except StorageError as exc:
+            return _storage_error(exc)
+
+    @app.post("/v1/system/storage/delete-run", response_model=None)
+    async def delete_run_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return await run_in_threadpool(delete_run, _payload_int(payload, "run_id"))
+        except StorageError as exc:
+            return _storage_error(exc)
+
+    @app.post("/v1/system/storage/delete-export", response_model=None)
+    async def delete_export_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return await run_in_threadpool(delete_export, _payload_int(payload, "export_id"))
+        except StorageError as exc:
+            return _storage_error(exc)
 
     # Main-only live HF token update: Electron main pushes a newly saved token
     # here so the already-running backend can use it without a restart. This

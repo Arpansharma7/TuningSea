@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const { readDataLocation, collectRemoveTargets, removeEverything } = require('./uninstall_cleanup.cjs');
 
 const isWin = process.platform === 'win32';
 const desktopRoot = __dirname;
@@ -94,6 +95,34 @@ function pythonInvocation() {
   return { cmd, args: ['-X', 'utf8', '-m', 'ts_backend'], isolated: false };
 }
 
+// Storage roots: TS_DATA_DIR override (dev/tests), else the pointer file in
+// the default folder chooses the managed root (first-run choice / move),
+// else the default %LOCALAPPDATA%\TuningSea. Mirrors ts_backend.storage.db.
+function defaultManagedDir() {
+  const local = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local');
+  return path.join(local, 'TuningSea');
+}
+
+function storagePointerPath() {
+  if (process.env.TS_STORAGE_POINTER && process.env.TS_STORAGE_POINTER.trim()) {
+    return process.env.TS_STORAGE_POINTER.trim();
+  }
+  if (process.env.TS_DATA_DIR && process.env.TS_DATA_DIR.trim()) {
+    return path.join(process.env.TS_DATA_DIR.trim(), 'storage-location.json');
+  }
+  return path.join(defaultManagedDir(), 'storage-location.json');
+}
+
+function resolveStorageRoots() {
+  const envRoot = process.env.TS_DATA_DIR && process.env.TS_DATA_DIR.trim()
+    ? process.env.TS_DATA_DIR.trim()
+    : null;
+  const pointer = readDataLocation(storagePointerPath());
+  const managed = envRoot || (pointer && pointer.managed_root) || defaultManagedDir();
+  const data = envRoot || (pointer && pointer.data_directory) || managed;
+  return { managed, data };
+}
+
 function startBackend() {
   if (backendProc || quitting) return;
   const env = { ...process.env };
@@ -103,9 +132,20 @@ function startBackend() {
     if (key.toUpperCase().startsWith('PYTHON')) delete env[key];
   }
   const invocation = pythonInvocation();
+  // Library caches follow the chosen data root (backend resolves the same
+  // pointer and forces these again after a move); never the C: defaults.
+  const storageRoots = resolveStorageRoots();
+  const hfHome = path.join(storageRoots.managed, 'cache', 'huggingface');
   Object.assign(env, {
     TS_TOKEN: launchToken,
     TS_PORT: process.env.TS_PORT || '0',
+    HF_HOME: hfHome,
+    HF_HUB_CACHE: path.join(hfHome, 'hub'),
+    HUGGINGFACE_HUB_CACHE: path.join(hfHome, 'hub'),
+    TRANSFORMERS_CACHE: path.join(hfHome, 'hub'),
+    HF_DATASETS_CACHE: path.join(hfHome, 'datasets'),
+    TORCH_HOME: path.join(storageRoots.managed, 'cache', 'torch'),
+    XDG_CACHE_HOME: path.join(storageRoots.managed, 'cache'),
     // Do not inherit anything that could weaken isolation.
     NODE_OPTIONS: '',
   });
@@ -304,6 +344,12 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/history/projects', { method: 'GET', path: '/v1/system/history/projects' }],
   ['GET /v1/system/history/best', { method: 'GET', path: '/v1/system/history/best' }],
   ['POST /v1/system/diagnostics', { method: 'POST', path: '/v1/system/diagnostics' }],
+  ['GET /v1/system/storage', { method: 'GET', path: '/v1/system/storage' }],
+  ['POST /v1/system/storage/disk-check', { method: 'POST', path: '/v1/system/storage/disk-check' }],
+  ['POST /v1/system/storage/location', { method: 'POST', path: '/v1/system/storage/location' }],
+  ['POST /v1/system/storage/delete-model', { method: 'POST', path: '/v1/system/storage/delete-model' }],
+  ['POST /v1/system/storage/delete-run', { method: 'POST', path: '/v1/system/storage/delete-run' }],
+  ['POST /v1/system/storage/delete-export', { method: 'POST', path: '/v1/system/storage/delete-export' }],
 ]);
 
 ipcMain.handle('ts:request', async (event, payload) => {
@@ -327,7 +373,7 @@ ipcMain.handle('ts:request', async (event, payload) => {
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
   // Spike training and dataset imports can legitimately take minutes.
-  const timeoutMs = route.path.endsWith('/spike-training') || route.path.includes('/evaluation/')
+  const timeoutMs = route.path.endsWith('/spike-training') || route.path.endsWith('/storage/location') || route.path.includes('/evaluation/')
     ? 1800_000
     : route.path.includes('/datasets/') ? 120_000 : 30000;
   const resp = await fetch(url, {
@@ -412,6 +458,40 @@ ipcMain.handle('ts:restartBackend', async (event) => {
   return { status: 200, data: { restarted: true } };
 });
 
+// Storage screen helpers (main-only; the renderer names a category, main
+// resolves the real folder from the pointer and opens it — the renderer
+// never supplies a filesystem path to open).
+const STORAGE_FOLDER_KINDS = new Set(['root', 'runtime', 'models', 'runs', 'exports', 'cache', 'logs', 'data']);
+
+ipcMain.handle('ts:openStorageFolder', async (event, kind) => {
+  assertTrustedSender(event);
+  if (!STORAGE_FOLDER_KINDS.has(kind)) throw new Error('unknown storage folder');
+  const { managed, data } = resolveStorageRoots();
+  const dirs = {
+    root: managed,
+    runtime: path.join(managed, 'runtime'),
+    models: path.join(managed, 'models'),
+    runs: path.join(data, 'runs'),
+    exports: path.join(data, 'exports'),
+    cache: path.join(managed, 'cache'),
+    logs: path.join(data, 'exports', 'logs'),
+    data,
+  };
+  const dir = dirs[kind];
+  fs.mkdirSync(dir, { recursive: true });
+  const error = await shell.openPath(dir);
+  return { ok: !error, path: dir, error: error || null };
+});
+
+ipcMain.handle('ts:chooseDataFolder', async (event) => {
+  assertTrustedSender(event);
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose where TuningSea keeps its files',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
+});
+
 let mainWindow = null;
 function emitToRenderer(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -478,9 +558,7 @@ function createWindow() {
 // remove the managed app-data folder. A custom Settings storage folder is
 // user-chosen files elsewhere on disk and is never deleted from here.
 function managedDataDir() {
-  if (process.env.TS_DATA_DIR && process.env.TS_DATA_DIR.trim()) return process.env.TS_DATA_DIR.trim();
-  const local = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local');
-  return path.join(local, 'TuningSea');
+  return resolveStorageRoots().managed;
 }
 
 function handleSquirrelEvent() {
@@ -504,18 +582,39 @@ function handleSquirrelEvent() {
           cancelId: 0,
           title: 'Uninstall TuningSea Studio',
           message: 'Remove your downloaded models, training data and settings?',
-          detail: 'Keeping them lets a future reinstall pick up where you left off. Removing deletes the TuningSea app-data folder on this computer. Files in a custom storage folder you chose in Settings are not touched.',
+          detail: 'Keeping them lets a future reinstall pick up where you left off. Removing deletes the TuningSea app-data folder, your chosen data folder if you picked another drive, and app settings on this computer. Your own unrelated files in a custom folder are kept.',
         });
       } catch { choice = 0; }
       if (choice === 1) {
-        const dirs = new Set([managedDataDir()]);
-        try { dirs.add(app.getPath('userData')); } catch { /* fall back below */ }
-        if (!dirs.size || dirs.size === 1) {
-          const roaming = process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming');
-          dirs.add(path.join(roaming, 'TuningSea Studio'));
-        }
-        for (const dir of dirs) {
-          try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+        // Remove: everything TuningSea manages — the default folder, the
+        // pointer-chosen root on another drive, Electron userData, and any
+        // TuningSea-created subfolders of a separate custom data folder.
+        // (uninstall_cleanup.cjs is unit-tested against fixture trees; a
+        // custom folder's unrelated user files always survive.)
+        const userDataDirs = [];
+        try { userDataDirs.push(app.getPath('userData')); } catch { /* fall back below */ }
+        const roaming = process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming');
+        userDataDirs.push(path.join(roaming, 'TuningSea Studio'));
+        const targets = collectRemoveTargets({
+          defaultDir: defaultManagedDir(),
+          pointerFile: storagePointerPath(),
+          userDataDirs,
+          extraManagedDirs: [
+            process.env.TS_DATA_DIR && process.env.TS_DATA_DIR.trim() ? process.env.TS_DATA_DIR.trim() : null,
+            managedDataDir(),
+          ].filter(Boolean),
+        });
+        const remaining = removeEverything(targets);
+        if (remaining.length) {
+          safeWrite(process.stderr, `[uninstall] could not remove: ${remaining.join(', ')}\n`);
+          try {
+            dialog.showMessageBoxSync({
+              type: 'error',
+              title: 'Uninstall TuningSea Studio',
+              message: 'Some TuningSea files could not be removed automatically:',
+              detail: remaining.join('\n'),
+            });
+          } catch { /* dialog unavailable: stderr above already recorded it */ }
         }
       }
       app.quit();

@@ -22,6 +22,31 @@ contextBridge.exposeInMainWorld('tuningSea', {
     path: '/v1/system/settings',
     body: { mode },
   }),
+  updateSettingsValues: (values) => ipcRenderer.invoke('ts:request', {
+    method: 'PUT',
+    path: '/v1/system/settings',
+    body: values,
+  }),
+  // Storage screen: sizes, disk check, choose/move location, guarded deletes.
+  storage: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/storage' }),
+  storageDiskCheck: (path) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/storage/disk-check', body: { path },
+  }),
+  storageSetLocation: (path) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/storage/location', body: { path },
+  }),
+  deleteModel: (repoId) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/storage/delete-model', body: { repo_id: repoId },
+  }),
+  deleteRun: (runId) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/storage/delete-run', body: { run_id: runId },
+  }),
+  deleteExport: (exportId) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/storage/delete-export', body: { export_id: exportId },
+  }),
+  // Main-only native helpers: open a known storage folder / folder picker.
+  openStorageFolder: (kind) => ipcRenderer.invoke('ts:openStorageFolder', kind),
+  chooseDataFolder: () => ipcRenderer.invoke('ts:chooseDataFolder'),
   // Packaging spike: heavy first-run runtime (torch, 4-bit support).
   runtime: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/runtime' }),
   installRuntime: (packages) => ipcRenderer.invoke('ts:request', {

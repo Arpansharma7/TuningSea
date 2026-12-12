@@ -17,16 +17,26 @@ excluded from the runs/exports totals) so the UI total is their sum.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 from ..artifacts import adapter_files
 from ..models.catalog import get_model
 from ..observability.logging import get_logger
-from ..storage.db import connect, db_path, resolve_data_dir
-from .settings import get_settings
+from ..storage.db import (
+    apply_cache_env,
+    connect,
+    db_path,
+    default_data_dir,
+    pointer_path,
+    resolve_data_dir,
+    write_pointer,
+)
+from .settings import get_settings, update_settings
 
 logger = get_logger("storage_ops")
 
@@ -613,3 +623,263 @@ def delete_export(export_id: Any) -> dict[str, Any]:
         conn.close()
     logger.info("export deleted", extra={"extra": {"export_id": export_id, "freed_bytes": freed}})
     return {"deleted": True, "kind": "export", "export_id": export_id, "freed_bytes": freed}
+
+
+# --------------------------------------------------------------------------- #
+# choosing / moving the data location (first-run wizard + Settings move)
+
+_POINTER_NAME = "storage-location.json"
+_MOVE_MARGIN_BYTES = 512 * 1024**2
+
+
+def _active_work_description() -> str | None:
+    """Plain reason a move must wait, or None when the app is idle."""
+    if _downloading_repo() is not None:
+        return "A model is still downloading."
+    try:
+        from . import runtime_setup
+
+        with runtime_setup._lock:  # noqa: SLF001 - same-package status read
+            runtime_state = str(runtime_setup._state.get("state"))
+    except Exception:  # noqa: BLE001 - advisory only
+        runtime_state = ""
+    if runtime_state in ("downloading", "installing"):
+        return "The training runtime is still downloading."
+    conn = connect()
+    try:
+        placeholders = ", ".join("?" for _ in RUN_ACTIVE)
+        if conn.execute(
+            f"SELECT COUNT(*) FROM runs WHERE status IN ({placeholders})", RUN_ACTIVE
+        ).fetchone()[0]:
+            return "Training is running."
+        placeholders = ", ".join("?" for _ in EXPORT_ACTIVE)
+        if conn.execute(
+            f"SELECT COUNT(*) FROM exports WHERE status IN ({placeholders})", EXPORT_ACTIVE
+        ).fetchone()[0]:
+            return "An export is still in progress."
+    finally:
+        conn.close()
+    return None
+
+
+def _validate_target(raw_path: Any) -> Path:
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\0" in raw_path:
+        raise StorageError("invalid_path", "Enter an absolute path, for example D:\\TuningSeaData.")
+    candidate = Path(raw_path.strip())
+    if not candidate.is_absolute():
+        raise StorageError("invalid_path", "Enter an absolute path, for example D:\\TuningSeaData.")
+    if candidate.anchor and _resolved(candidate) == _resolved(Path(candidate.anchor)):
+        raise StorageError(
+            "invalid_path", "Choose a folder on that drive, not the drive itself."
+        )
+    if candidate.anchor and not Path(candidate.anchor).exists():
+        raise StorageError("invalid_path", f"That drive does not exist: {candidate.anchor}")
+    return candidate
+
+
+def _file_map(root: Path) -> dict[str, int]:
+    """Relative path -> size for every regular file (pointer excluded)."""
+    out: dict[str, int] = {}
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            full = Path(dirpath) / name
+            if full.parent == root and name == _POINTER_NAME:
+                continue
+            try:
+                if full.is_symlink():
+                    continue
+                out[str(full.relative_to(root))] = int(full.stat().st_size)
+            except OSError:
+                continue
+    return out
+
+
+def _remapped(value: Any, old: Path, new: Path) -> Any:
+    if not isinstance(value, str) or not value:
+        return value
+    for old_text, new_text in ((str(old), str(new)), (old.as_posix(), new.as_posix())):
+        if value == old_text:
+            return new_text
+        prefix = old_text.rstrip("\\/") + "\\"
+        if value.startswith(prefix):
+            return new_text.rstrip("\\/") + value[len(old_text.rstrip("\\/")):]
+        prefix = old_text.rstrip("\\/") + "/"
+        if value.startswith(prefix):
+            return new_text.rstrip("\\/") + value[len(old_text.rstrip("\\/")):]
+    return value
+
+
+def _remap_copied_db(db_file: Path, old: Path, new: Path) -> str:
+    """Rewrite old-root paths inside the copied DB; returns data_directory."""
+    conn = sqlite3.connect(db_file, timeout=30.0)
+    try:
+        nullary = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        if nullary != "ok":
+            raise StorageError(
+                "move_verify_failed",
+                "The copied settings database did not verify, so nothing was moved.",
+            )
+        # No stored row means the effective value was the old root itself.
+        data_directory = str(new)
+        for table, columns in (
+            ("runs", ("output_dir", "log_path")),
+            ("exports", ("dest_path", "staging_path", "log_path")),
+            ("artifacts", ("path",)),
+        ):
+            rows = conn.execute(f"SELECT id, {', '.join(columns)} FROM {table}").fetchall()  # noqa: S608 - fixed table/column names above
+            for row in rows:
+                changes = {
+                    col: _remapped(val, old, new) for col, val in zip(columns, row[1:], strict=True)
+                }
+                changed = {k: v for k, v in changes.items() if v != row[1 + columns.index(k)]}
+                if changed:
+                    assignments = ", ".join(f"{k} = ?" for k in changed)
+                    conn.execute(
+                        f"UPDATE {table} SET {assignments} WHERE id = ?",  # noqa: S608 - fixed names above
+                        [*changed.values(), row[0]],
+                    )
+        row = conn.execute("SELECT value FROM settings WHERE key = 'data_directory'").fetchone()
+        if row:
+            data_directory = str(_remapped(row[0], old, new))
+        conn.execute(
+            "INSERT INTO settings(key, value, updated_at) VALUES ('data_directory', ?, datetime('now')) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (data_directory,),
+        )
+        conn.execute(
+            "INSERT INTO settings(key, value, updated_at) VALUES ('storage_location_chosen', 'true', datetime('now')) "
+            "ON CONFLICT(key) DO UPDATE SET value = 'true', updated_at = excluded.updated_at",
+        )
+        conn.commit()
+        return data_directory
+    finally:
+        conn.close()
+
+
+def set_location(raw_path: Any) -> dict[str, Any]:
+    """Choose the data location; move existing data when it differs.
+
+    Move order is copy -> verify (per-file sizes + DB integrity) -> remap
+    copied-DB paths -> switch pointer -> remove the old copy. Any failure
+    before the switch leaves the old location live and removes the partial
+    copy; failures during old-copy removal are reported as warnings only.
+    """
+    target = _validate_target(raw_path)
+    current = resolve_data_dir()
+    current_resolved, target_resolved = _resolved(current), _resolved(target)
+    if target_resolved == current_resolved:
+        updated = update_settings({"storage_location_chosen": True})
+        return {
+            "moved": False,
+            "from": str(current),
+            "to": str(current),
+            "bytes_copied": 0,
+            "files_copied": 0,
+            "warnings": [],
+            "settings": updated,
+        }
+    if target_resolved.is_relative_to(current_resolved) or current_resolved.is_relative_to(target_resolved):
+        raise StorageError(
+            "invalid_path", "Choose a folder that is not inside the current data folder (or vice versa)."
+        )
+    if target.exists() and any(target.iterdir()):
+        raise StorageError(
+            "target_not_empty",
+            f"{target} already has files in it. Choose an empty/new folder so nothing is overwritten.",
+        )
+    busy = _active_work_description()
+    if busy:
+        raise StorageError("busy", f"{busy} Wait for it to finish, then move the data folder.")
+
+    source_bytes = dir_bytes(current)
+    check = disk_check(str(target))
+    if check["free_bytes"] < source_bytes + _MOVE_MARGIN_BYTES:
+        raise StorageError(
+            "low_disk",
+            f"Not enough free space at {target}: {(check['free_bytes'] / 1024**3):.1f} GB free, "
+            f"about {((source_bytes + _MOVE_MARGIN_BYTES) / 1024**3):.1f} GB needed. "
+            "Choose another folder or free up space.",
+        )
+
+    # Fold the WAL into the main DB file so the copy is complete and clean.
+    conn = connect()
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    created_target = not target.exists()
+    try:
+        shutil.copytree(
+            current,
+            target,
+            ignore=shutil.ignore_patterns(_POINTER_NAME, "*.json.tmp"),
+            copy_function=shutil.copy2,
+        )
+    except OSError as exc:
+        if created_target:
+            shutil.rmtree(target, ignore_errors=True)
+        raise StorageError(
+            "move_failed", f"Copying your data to {target} failed ({exc}). Nothing was moved."
+        ) from exc
+
+    try:
+        source_map = _file_map(current)
+        target_map = _file_map(target)
+        if source_map != target_map:
+            raise StorageError(
+                "move_verify_failed",
+                "The copied files did not match the originals, so nothing was moved or deleted.",
+            )
+        data_directory = _remap_copied_db(target / "ts_backend.db", current, target)
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+
+    # Switch: pointer first, then live-process caches/runtime path.
+    write_pointer(target, data_directory)
+    apply_cache_env(target, force=True)
+    try:
+        from .runtime_setup import ensure_runtime_path
+
+        ensure_runtime_path()
+    except Exception:  # noqa: BLE001 - next boot re-adds it; move already succeeded
+        pass
+    try:
+        from ..models.download import _hash_cache
+
+        _hash_cache.clear()
+    except Exception:  # noqa: BLE001 - stale keys are harmless
+        pass
+
+    warnings: list[str] = []
+    pointer = _resolved(pointer_path())
+    if current_resolved == _resolved(default_data_dir()):
+        # Keep only the pointer in the default folder; remove everything else.
+        try:
+            for entry in current.iterdir():
+                if _resolved(entry) == pointer:
+                    continue
+                _remove_tree(entry)
+        except OSError as exc:
+            warnings.append(f"Some old files could not be removed ({exc}). You can delete them manually.")
+    else:
+        try:
+            shutil.rmtree(current)
+        except OSError as exc:
+            warnings.append(f"The old folder could not be fully removed ({exc}). You can delete it manually.")
+
+    logger.info(
+        "data location moved",
+        extra={"extra": {"from": str(current), "to": str(target), "bytes": source_bytes}},
+    )
+    return {
+        "moved": True,
+        "from": str(current),
+        "to": str(target),
+        "bytes_copied": source_bytes,
+        "files_copied": len(source_map),
+        "warnings": warnings,
+        "data_directory": data_directory,
+    }

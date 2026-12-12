@@ -213,6 +213,89 @@ def test_delete_run_with_active_export_refused(tmp_path, monkeypatch):
     assert job_dir.exists()
 
 
+def _seed_movable_root(tmp_path, monkeypatch):
+    old = tmp_path / "old-root"
+    old.mkdir()
+    monkeypatch.setenv("TS_DATA_DIR", str(old))
+    monkeypatch.setenv("TS_STORAGE_POINTER", str(tmp_path / "ptr" / "storage-location.json"))
+    db.initialize(app_version="0.1.0")
+    run_id, job_dir = _insert_run(old)
+    return old, run_id, job_dir
+
+
+def test_move_copies_verifies_switches_and_removes_old(tmp_path, monkeypatch):
+    old, run_id, _job_dir = _seed_movable_root(tmp_path, monkeypatch)
+    target = tmp_path / "other-drive" / "TuningSeaData"
+
+    result = storage_ops.set_location(str(target))
+    assert result["moved"] is True and result["bytes_copied"] > 0
+    assert result["files_copied"] > 0 and result["warnings"] == []
+    assert not old.exists(), "old copy removed only after verify"
+    assert (target / "ts_backend.db").exists()
+    assert (target / "runs" / str(run_id) / "output" / "adapter_model.safetensors").exists()
+
+    # Pointer now chooses the new root (drop the test env override).
+    monkeypatch.delenv("TS_DATA_DIR")
+    assert db.resolve_data_dir() == target
+    current = settings_mod.get_settings()
+    assert current["managed_root"] == str(target)
+    assert current["data_directory"] == str(target)
+    assert current["storage_location_chosen"] is True
+
+    # DB paths were remapped to the new root.
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT output_dir, log_path FROM runs WHERE id=?", (run_id,)).fetchone()
+    finally:
+        conn.close()
+    assert row[0].startswith(str(target)) and row[1].startswith(str(target))
+
+
+def test_move_refuses_active_run_and_nonempty_target(tmp_path, monkeypatch):
+    old, run_id, job_dir = _seed_movable_root(tmp_path, monkeypatch)
+    target = tmp_path / "dest"
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE runs SET status='running' WHERE id=?", (run_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(StorageError) as exc:
+        storage_ops.set_location(str(target))
+    assert exc.value.code == "busy"
+    assert old.exists() and job_dir.exists() and not target.exists()
+
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE runs SET status='completed' WHERE id=?", (run_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    target.mkdir()
+    (target / "keep.txt").write_text("not yours", encoding="utf-8")
+    with pytest.raises(StorageError) as exc2:
+        storage_ops.set_location(str(target))
+    assert exc2.value.code == "target_not_empty"
+    assert (target / "keep.txt").read_text(encoding="utf-8") == "not yours"
+
+
+def test_same_location_marks_chosen_without_copying(tmp_path, monkeypatch):
+    old, _run_id, _job_dir = _seed_movable_root(tmp_path, monkeypatch)
+    result = storage_ops.set_location(str(old))
+    assert result["moved"] is False
+    assert settings_mod.get_settings()["storage_location_chosen"] is True
+    assert old.exists()
+
+
+def test_move_refuses_inside_current_and_drive_root(tmp_path, monkeypatch):
+    old, _run_id, _job_dir = _seed_movable_root(tmp_path, monkeypatch)
+    with pytest.raises(StorageError) as exc:
+        storage_ops.set_location(str(old / "nested"))
+    assert exc.value.code == "invalid_path"
+    with pytest.raises(StorageError):
+        storage_ops.set_location(str(Path(old.anchor)))
+
+
 def test_disk_check_reports_free_space(tmp_path, monkeypatch):
     monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
     db.initialize(app_version="0.1.0")

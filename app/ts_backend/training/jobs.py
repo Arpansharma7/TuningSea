@@ -653,6 +653,52 @@ def _latest_checkpoint(output_dir: Path) -> Path | None:
     return max(candidates, key=lambda item: item[0])[1]
 
 
+def prune_checkpoints(output_dir: Path, *, keep_all: bool = False) -> dict[str, Any]:
+    """After completion, keep only the last checkpoint (unless keep_all).
+
+    "Last" is the same definition resume uses: highest numeric checkpoint
+    with trainer_state.json. Every other checkpoint-* directory (earlier
+    saves and partials) is deleted; the adapter files at the output root
+    are the completed product and are never touched. With no checkpoint
+    carrying trainer state, nothing is deleted (fail-safe).
+    """
+    result: dict[str, Any] = {"kept": None, "removed": [], "freed_bytes": 0}
+    if keep_all or not output_dir.is_dir():
+        return result
+    latest = _latest_checkpoint(output_dir)
+    if latest is None:
+        return result
+    result["kept"] = latest.name
+    for child in sorted(output_dir.glob("checkpoint-*")):
+        if not child.is_dir() or not re.fullmatch(r"checkpoint-(\d+)", child.name):
+            continue
+        if _resolved(child) == _resolved(latest):
+            continue
+        freed = sum(p.stat().st_size for p in child.rglob("*") if p.is_file())
+        shutil.rmtree(child)
+        result["removed"].append(child.name)
+        result["freed_bytes"] += freed
+    if result["removed"]:
+        logger.info(
+            "old checkpoints pruned",
+            extra={
+                "extra": {
+                    "output_dir": str(output_dir),
+                    "removed": result["removed"],
+                    "freed_bytes": result["freed_bytes"],
+                }
+            },
+        )
+    return result
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path
+
+
 def _adapter_complete(output_dir: Path) -> bool:
     return (output_dir / "adapter_config.json").exists() and (output_dir / "adapter_model.safetensors").exists()
 
@@ -866,6 +912,20 @@ def _spawn(job: dict[str, Any], args: dict[str, Any]) -> None:
                 error_plain=None,
                 adapter_fingerprint=adapter_fp or None,
             )
+            if moved:
+                # Disk hygiene: a completed run keeps only its last
+                # checkpoint unless the user opted to keep them all.
+                try:
+                    keep_all = bool(get_settings().get("keep_all_checkpoints"))
+                except Exception:  # noqa: BLE001 - pruning must never fail the run
+                    keep_all = False
+                try:
+                    prune_checkpoints(Path(fresh["output_dir"]), keep_all=keep_all)
+                except Exception:  # noqa: BLE001 - logged; run already completed honestly
+                    logger.exception(
+                        "checkpoint pruning failed",
+                        extra={"extra": {"job_id": job["id"]}},
+                    )
         elif target is RunStatus.FAILED:
             moved = _transition_run(
                 job["id"],

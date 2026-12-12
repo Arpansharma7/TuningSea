@@ -300,6 +300,19 @@ def test_training_package_names_include_torchdata_but_not_torch_variants() -> No
         assert variant_key not in names
 
 
+def test_successful_install_deletes_temp_wheels(server: bytes) -> None:
+    rs.install(["fake"])
+    assert wait_for_terminal()["state"] == "ready"
+    downloads = rs.downloads_dir()
+    leftovers = [p.name for p in downloads.iterdir()] if downloads.is_dir() else []
+    assert leftovers == [], f"temp wheels must be deleted after install: {leftovers}"
+    # The installed marker still prevents any re-download.
+    WheelHandler.seen_ranges.clear()
+    rs.install(["fake"])
+    time.sleep(0.3)
+    assert WheelHandler.seen_ranges == []
+
+
 def test_cancel_stops_before_download_and_retry_resumes(server: bytes) -> None:
     rs._cancel.set()
     rs._run(["fake"])  # worker sees the flag at package start

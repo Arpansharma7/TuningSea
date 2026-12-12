@@ -601,3 +601,45 @@ def test_terminate_current_for_shutdown_real_subprocess(monkeypatch) -> None:
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=10)
+
+
+def _checkpoint(out: Path, step: int, *, valid: bool = True, payload: bytes = b"x" * 10) -> Path:
+    ckpt = out / f"checkpoint-{step}"
+    ckpt.mkdir(parents=True, exist_ok=True)
+    if valid:
+        (ckpt / "trainer_state.json").write_text("{}", encoding="utf-8")
+    (ckpt / "optimizer.pt").write_bytes(payload)
+    return ckpt
+
+
+def test_CTL_STORAGE_04_prune_keeps_only_last_checkpoint(tmp_path: Path) -> None:
+    out = tmp_path / "output"
+    out.mkdir()
+    _checkpoint(out, 10)
+    _checkpoint(out, 20)
+    _checkpoint(out, 99, valid=False)  # partial: newer number, no trainer state
+    (out / "adapter_model.safetensors").write_bytes(b"adapter")
+
+    result = jobs_mod.prune_checkpoints(out)
+    assert result["kept"] == "checkpoint-20"
+    assert result["removed"] == ["checkpoint-10", "checkpoint-99"]
+    assert result["freed_bytes"] > 0
+    assert (out / "checkpoint-20").is_dir()
+    assert not (out / "checkpoint-10").exists() and not (out / "checkpoint-99").exists()
+    assert (out / "adapter_model.safetensors").exists(), "adapter product untouched"
+
+
+def test_prune_keep_all_and_no_valid_checkpoint_are_noops(tmp_path: Path) -> None:
+    out = tmp_path / "output"
+    out.mkdir()
+    _checkpoint(out, 10)
+    _checkpoint(out, 20)
+    kept_all = jobs_mod.prune_checkpoints(out, keep_all=True)
+    assert kept_all["removed"] == [] and (out / "checkpoint-10").exists()
+
+    partial_only = tmp_path / "partial"
+    partial_only.mkdir()
+    _checkpoint(partial_only, 5, valid=False)
+    result = jobs_mod.prune_checkpoints(partial_only)
+    assert result["kept"] is None and result["removed"] == []
+    assert (partial_only / "checkpoint-5").exists(), "fail-safe: delete nothing"

@@ -157,6 +157,19 @@ async function main() {
   );
   check('dot-matrix loader renders 25 dots', loaderDots === 25, String(loaderDots));
 
+  // --- First-run storage wizard (fresh TS_DATA_DIR): keep the default ------
+  const wizardSeen = await waitFor("!!document.querySelector('[data-action=\"first-run-use\"]')", 'first-run wizard', 20);
+  check('first-run wizard asks where files live', wizardSeen);
+  if (wizardSeen) {
+    check('wizard names the default folder', await waitFor(bodyIncludes('Where should TuningSea keep its files?') && bodyIncludes('C:'), 'wizard copy', 10).catch(() => false));
+    await click('[data-action="first-run-use"]');
+    check('wizard dismissal marks location chosen', await waitFor(
+      "!document.querySelector('#modal')?.open && window.tuningSea.getSettings().then(r => r.data && r.data.storage_location_chosen === true)",
+      'location chosen',
+      20,
+    ));
+  }
+
   // --- Scenario: drag-and-drop dataset import -------------------------------
   await evalJs("window.TS.shell.navigate('data')");
   check('data screen renders dropzone', await waitFor("!!document.querySelector('#dropzone')", 'dropzone'));
@@ -255,6 +268,31 @@ async function main() {
   const diagDir = path.join(dataDir, 'diagnostics');
   const zips = fs.existsSync(diagDir) ? fs.readdirSync(diagDir).filter((f) => f.endsWith('.zip')) : [];
   check('diagnostics zip exists under data dir', zips.length === 1 && fs.statSync(path.join(diagDir, zips[0])).size > 0, zips.join(','));
+
+  // --- Storage screen: categories, keep-checkpoints, guarded delete --------
+  check('storage panel shows categories', await waitFor(
+    bodyIncludes('Storage on this computer') && bodyIncludes('Training runtime') && bodyIncludes('Downloaded models'),
+    'storage panel',
+    30,
+  ));
+  check('storage panel shows caches and logs', await waitFor(
+    bodyIncludes('Caches and temporary files') && bodyIncludes('Logs'),
+    'storage categories',
+    15,
+  ));
+  await click('[data-action="settings-keep-all"]');
+  check('keep-all checkpoints setting persists', await waitFor(
+    "window.tuningSea.getSettings().then(r => r.data && r.data.keep_all_checkpoints === true)",
+    'keep all',
+    15,
+  ));
+  await click('[data-action="settings-keep-last"]');
+  await waitFor(
+    "window.tuningSea.getSettings().then(r => r.data && r.data.keep_all_checkpoints === false)",
+    'keep last restored',
+    15,
+  );
+  await shot(`e2e-storage-settings-${target}.png`);
 
   // --- Scenario: single-scroll layout at three window sizes ----------------
   // At most one scrollable element per screen (the content pane). Form

@@ -95,6 +95,22 @@ is described in `docs/DESIGN.md` but not built yet. Packaging fails loudly
 until `scripts\build_runtime.ps1` has assembled a complete `app\runtime\`.
 `npm start` from a `uv sync`-ed `app\` always works for development.
 
+## Where your files live (storage)
+
+On first launch TuningSea asks where to keep its files: the default app
+folder on C: (`%LOCALAPPDATA%\TuningSea`), or another folder/drive if C:
+is small. The choice is recorded in a small `storage-location.json`
+pointer next to the default folder, and the downloaded runtime, models,
+caches, runs and exports all follow it (including the `HF_HOME`/torch
+cache locations). **Settings → Storage on this computer** shows the size
+of each category, opens the relevant folder, lets you delete individual
+models, runs and exports (with confirmation; a running run can never be
+deleted), move the whole data folder to another drive (copy → verify →
+switch → remove the old copy), and choose whether finished runs keep
+only their last checkpoint. Uninstalling with *Remove models and data*
+deletes the default folder, the chosen data folder and app settings;
+unrelated files in a custom folder are kept.
+
 ## Python environment notes
 
 - The backend interpreter is `app\.venv` (created from the lockfile). Override with

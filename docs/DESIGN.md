@@ -100,7 +100,7 @@ open questions in §11.
 | Runs | Start form (model/dataset/tier/quant selects), current job, loss chart, log, pause/stop/resume | Loss caption now conditional on trend | **GPU usage, GPU temperature** rows | `training.js`; `test_training.py` |
 | Evaluation | Ask both models, **Run test** (= validation scoring), validation + held-out score cards | — | — | `evaluation.js`; `test_evaluation.py` (Slice 5 REAL*) |
 | Library | Saved versions, tuned-only chat, adapter + merged export, cancel | — | **GGUF, Ollama, Local API** format buttons | `library.js`; `test_exports.py` (Slice 6 REAL/REAL*) |
-| Settings | Mode switch, HF token save (when a gated model exists), storage location, machine card | — | **Privacy toggles ×4** (local-only, telemetry, recovery points, temperature) | `settings.js`; Node slice-1 HTTP test |
+| Settings | Mode switch, HF token save (when a gated model exists), storage location, **storage sizes per category + open-folder + guarded deletes (model/run/export) + move-data**, keep-last-checkpoint choice, machine card | — | **Privacy toggles ×4** (local-only, telemetry, recovery points, temperature) | `settings.js`, `storage_ops.py`; `test_storage_ops.py`, Node storage HTTP test, `storage_screenshots.cjs` |
 
 Rendered **Sample**: only the Data datasets table (badged). Rendered **Coming
 soon**: New project, GGUF/Ollama/Local API, GPU usage/temperature, privacy
@@ -184,9 +184,26 @@ Key behaviours carry stable IDs; tests reference them by name prefix
   The project’s own code is Apache-2.0 (owner-chosen; `LICENSE` at repo root).
 - **Uninstall:** Squirrel `--squirrel-uninstall` stops the backend process
   tree first, then asks *Keep my models and data* (default) or *Remove…*
-  (deletes managed app-data + Electron user-data; a custom Settings storage
-  folder elsewhere on disk is never touched). **Updates** (`--squirrel-updated`)
-  touch no app-data: downloaded runtime and models survive.
+  (deletes, via the fixture-tested `app/uninstall_cleanup.cjs`: the default
+  managed folder, the pointer-chosen data root on another drive, Electron
+  user-data, and TuningSea-created subfolders of a separate custom data
+  folder; unrelated user files in a custom folder always survive).
+  **Updates** (`--squirrel-updated`) touch no app-data: downloaded runtime
+  and models survive.
+- **Storage location & sizes (2026-12-13):** the managed root is chosen on
+  first launch (wizard: default `%LOCALAPPDATA%\TuningSea` or another
+  folder/drive, with a free-space check) and recorded in a small
+  `storage-location.json` pointer next to the default folder; Settings can
+  move it later (copy → verify per-file sizes + DB integrity → switch
+  pointer → remove old copy; busy/non-empty targets refused). Runtime,
+  models, HF/torch caches (`HF_HOME` etc.) and subprocess temp files all
+  follow the chosen root. Settings shows per-category sizes (runtime,
+  models, run checkpoints/adapters, exports, caches, logs, datasets,
+  database) with open-folder buttons and guarded deletes per model/run/
+  export (active work and tampered paths refused server-side). Completed
+  runs keep only the last checkpoint unless *Keep all checkpoints* is set,
+  and a verified runtime install deletes its temp wheels. Screenshots:
+  `docs/screenshots/storage-*.png` (`tests/e2e/storage_screenshots.cjs`).
 - **Measurement scripts:** `app/scripts/measure_install_to_train.py`
   (fresh packaged boot → health/hardware → runtime plan sizes reported
   separately → first training-start attempt timing) and

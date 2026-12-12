@@ -38,7 +38,7 @@ from .security.auth import (
     origin_ok,
     token_ok,
 )
-from .storage.db import initialize
+from .storage.db import apply_cache_env, initialize
 from .system.hardware import collect_hardware, save_snapshot
 from .system.health import APP_VERSION, health
 from .system.machine_sense import run_preflight
@@ -112,6 +112,7 @@ def create_app(
 ) -> FastAPI:
     # Storage comes up with the API (DESIGN §4: schema added per slice; slice 1 =
     # App/settings + HardwareSnapshot). Failure to init aborts boot (no silent skip).
+    apply_cache_env()  # HF/torch caches follow the chosen data root, not C: defaults
     initialize(app_version=APP_VERSION)
     ensure_runtime_path()  # downloaded runtime from a previous launch, if any
     reconcile_jobs()  # runs left "running" by a closed app become interrupted

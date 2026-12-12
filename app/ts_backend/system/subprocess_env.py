@@ -40,13 +40,52 @@ def runner_paths(*, include_app_root: bool = True) -> list[str]:
     return paths
 
 
+_CACHE_ENV_KEYS = (
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "HUGGINGFACE_HUB_CACHE",
+    "TRANSFORMERS_CACHE",
+    "HF_DATASETS_CACHE",
+    "HF_ASSETS_CACHE",
+    "TORCH_HOME",
+    "XDG_CACHE_HOME",
+)
+
+
 def runner_env(paths: list[str]) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.upper().startswith("PYTHON") and not key.upper().startswith("TS_")
+        if not key.upper().startswith("PYTHON")
+        and not key.upper().startswith("TS_")
+        and key.upper() not in _CACHE_ENV_KEYS
     }
     env["PYTHONUTF8"] = "1"
     env["PYTHONPATH"] = os.pathsep.join(paths)
     env["TS_RUNNER_PATHS"] = json.dumps(paths)
+    # Everything heavy follows the chosen data root: caches and temp files
+    # for training/eval/export subprocesses live under <root>/cache, never
+    # in the per-user C: cache by accident. TS_DATA_DIR pins the child's
+    # own root resolution to the same directory the parent resolved.
+    root = resolve_data_dir()
+    cache = root / "cache"
+    hf_home = cache / "huggingface"
+    tmp_dir = cache / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    env.update(
+        {
+            "TS_DATA_DIR": str(root),
+            "HF_HOME": str(hf_home),
+            "HF_HUB_CACHE": str(hf_home / "hub"),
+            "HUGGINGFACE_HUB_CACHE": str(hf_home / "hub"),
+            "TRANSFORMERS_CACHE": str(hf_home / "hub"),
+            "HF_DATASETS_CACHE": str(hf_home / "datasets"),
+            "HF_ASSETS_CACHE": str(hf_home / "assets"),
+            "TORCH_HOME": str(cache / "torch"),
+            "XDG_CACHE_HOME": str(cache),
+            "TEMP": str(tmp_dir),
+            "TMP": str(tmp_dir),
+            "TMPDIR": str(tmp_dir),
+        }
+    )
     return env

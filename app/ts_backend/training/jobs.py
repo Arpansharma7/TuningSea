@@ -28,6 +28,7 @@ import psutil
 
 from ..artifacts import adapter_files, directory_digest
 from ..datasets.import_data import dataset_fingerprints, validate_dataset_stem
+from ..history.diagnostics import redact_text
 from ..models import download as model_download
 from ..models.catalog import get_model
 from ..observability.logging import contains_traceback, get_logger, last_exception_line
@@ -594,7 +595,8 @@ def classify_failure(log_text: str, has_checkpoint: bool = False) -> tuple[str, 
     checkpoint the message says nothing was saved yet.
     """
     lowered = log_text.lower()
-    exception = last_exception_line(log_text)
+    raw_exception = last_exception_line(log_text)
+    exception = redact_text(raw_exception, max_lines=1) if raw_exception else None
     saved = _saved_progress_sentence(has_checkpoint)
     if "outofmemoryerror" in lowered or "cuda out of memory" in lowered or "out of memory" in lowered:
         lead = f"Training ran out of graphics memory ({exception}). " if exception else (
@@ -823,8 +825,12 @@ def detailed_job(job_id: int) -> dict[str, Any] | None:
     job["error_detail"] = None
     if log_file is not None and log_file.exists():
         lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
-        job["log_tail"] = lines[-40:]
-        job["error_detail"] = traceback_detail("\n".join(lines))
+        # The activity log is user-facing: never raw. redact_text hides
+        # printed training examples (input_ids/decoded text) and secrets.
+        tail_text = redact_text("\n".join(lines[-40:]), max_lines=40)
+        job["log_tail"] = tail_text.splitlines() if tail_text else []
+        detail = traceback_detail("\n".join(lines))
+        job["error_detail"] = redact_text(detail, max_lines=30) if detail else None
     return job
 
 

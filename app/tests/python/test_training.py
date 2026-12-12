@@ -232,6 +232,41 @@ def test_reconcile_marks_running_jobs_interrupted(data_dir: Path) -> None:
     assert "saved progress is safe" not in jobs[0]["error_plain"]
 
 
+def test_detailed_job_log_tail_hides_dataset_text_with_fake_secret(data_dir: Path) -> None:
+    secret = "FAKE-DATASET-SECRET-do-not-leak-67890"
+    conn = db.connect()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, preset_json, output_dir, log_path) "
+            "VALUES ('failed', 'Qwen/Qwen2.5-0.5B-Instruct', 'tiny', 'low', '4bit', '{}', ?, ?)",
+            (str(data_dir / "runs" / "9" / "output"), str(data_dir / "runs" / "9" / "train.log")),
+        )
+        job_id = int(cursor.lastrowid)
+        conn.commit()
+    finally:
+        conn.close()
+    log = data_dir / "runs" / "9" / "train.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(
+        "training example:\n"
+        "input_ids:\n[111, 222, 333]\n"
+        "inputs:\n"
+        f"question containing {secret}\n"
+        "labels:\n"
+        f"{secret} answer\n"
+        "[INFO|2026-01-01] after example\n"
+        "Traceback (most recent call last):\n"
+        "TypeError: synthetic failure\n",
+        encoding="utf-8",
+    )
+    job = jobs_mod.detailed_job(job_id)
+    assert job is not None
+    joined = "\n".join(job["log_tail"])
+    assert secret not in joined and "111, 222" not in joined
+    assert "[hidden]" in joined
+    assert job["error_detail"] is not None and secret not in job["error_detail"]
+
+
 def test_reconcile_with_checkpoint_says_progress_is_safe(data_dir: Path) -> None:
     output = data_dir / "runs" / "3" / "output"
     (output / "checkpoint-5").mkdir(parents=True)

@@ -81,6 +81,9 @@ window.TS = window.TS || {};
     if (['paused', 'stopped', 'interrupted', 'failed'].includes(job.status)) {
       controls.push(h.button('Resume from saved progress', 'train-resume', 'small'));
     }
+    if (TERMINAL.includes(job.status)) {
+      controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
+    }
     const gpu = window.TS.machine && window.TS.machine.state.hardware ? window.TS.machine.state.hardware.gpu : null;
     return `<div class="card-head"><div><div class="label">Run #${h.esc(job.id)} · ${h.esc(job.status)}</div><h2>${h.esc(job.repo_id)}</h2></div><div class="big">${pct}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}${job.eta_minutes != null ? ` · about ${h.esc(job.eta_minutes)} min left` : ''}</div>
@@ -209,6 +212,7 @@ window.TS = window.TS || {};
     const controls = [];
     if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost'), h.button('Stop', 'train-stop', 'danger'));
     if (['paused', 'stopped', 'interrupted', 'failed'].includes(job.status)) controls.push(h.button('Resume training', 'train-resume', ''));
+    if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     return `<div class="card-head"><div><div class="label">${h.esc(job.repo_id)}</div><h2>${headline}</h2></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}

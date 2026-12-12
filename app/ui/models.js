@@ -183,7 +183,7 @@ window.TS = window.TS || {};
         <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">template ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
         <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
         ${isDownloaded(m.id)
-          ? '<span class="status complete">Downloaded</span>'
+          ? `<span class="status complete">Downloaded</span> ${h.button('Delete', `storage-delete-model:${m.id}`, 'danger small')}`
           : isDownloading(m.id)
             ? h.button('Downloading…', `model-download:${m.id}`, 'small', true)
             : h.button('Download', `model-download:${m.id}`, 'small')}
@@ -197,7 +197,7 @@ window.TS = window.TS || {};
         <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${h.esc(recModel.est_4bit_gb)} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
         <p class="muted">TuningSea will use a memory-saving training method ${h.info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
         ${isDownloaded(recModel.id)
-          ? '<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span></p>'
+          ? `<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span> ${h.button('Delete', `storage-delete-model:${recModel.id}`, 'danger small')}</p>`
           : isDownloading(recModel.id)
             ? h.button('Downloading…', `model-download:${recModel.id}`, 'full', true)
             : h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}

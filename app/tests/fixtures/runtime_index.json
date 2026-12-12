@@ -77,6 +77,12 @@
       "sha256": "a628fa6beb069b8e549460fc449135d5bd8d73e7a11fd09f0bc9fc4ace7f06f1",
       "size_bytes": 375777
     },
+    "bitsandbytes": {
+      "version": "0.50.2",
+      "url": "https://files.pythonhosted.org/packages/55/bf/5290208ce1ecf0f2e6a916fc72a75f6e68021ecfd69e7014fc95998532eb/bitsandbytes-0.50.2-py3-none-macosx_14_0_arm64.whl",
+      "sha256": "4311f52a880b341bada639e4edd1a3c8d786830c9c93cdde29eaa1f062c8f8e5",
+      "size_bytes": 123541
+    },
     "certifi": {
       "version": "2026.11.20",
       "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl",
@@ -355,10 +361,10 @@
       "size_bytes": 940883
     },
     "tokenizers": {
-      "version": "0.23.3",
-      "url": "https://files.pythonhosted.org/packages/d1/6c/24f074c9a0efb98e61b20aafe6b2641922d5db24e447d5d6daffd9e17555/tokenizers-0.23.3-cp310-abi3-win_amd64.whl",
-      "sha256": "1f0823bb00c5fdc98e487354d54dd55a03848d61a1a0bf29a68c77f24f3b26c3",
-      "size_bytes": 2872101
+      "version": "0.22.2",
+      "url": "https://files.pythonhosted.org/packages/65/71/0670843133a43d43070abeb1949abfdef12a86d490bea9cd9e18e37c5ff7/tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+      "sha256": "c9ea31edff2968b44a88f97d784c2f16dc0729b8b143ed004699ebca91f05c48",
+      "size_bytes": 2747786
     },
     "torchdata": {
       "version": "0.11.0",
@@ -373,10 +379,10 @@
       "size_bytes": 80199
     },
     "transformers": {
-      "version": "5.17.0",
-      "url": "https://files.pythonhosted.org/packages/e8/d0/c502b60d684adbd98a8dc7d5bb866842772b816ac4354e4608be240041ae/transformers-5.17.0-py3-none-any.whl",
-      "sha256": "78ec1ce21579b38dfb83950a0658cd119f87212a2fcfdff478096ce9d6c03801",
-      "size_bytes": 12295140
+      "version": "5.15.1",
+      "url": "https://files.pythonhosted.org/packages/41/c4/a12e1d9b387fb0c40a57116db82b457e8c771cb419163cda29204d74a595/transformers-5.15.1-py3-none-any.whl",
+      "sha256": "b7cdf238ff583e3a58dbc7fa34da1aaf091ce063141f65a30538160bd5afe93f",
+      "size_bytes": 11749582
     },
     "trl": {
       "version": "0.24.0",

@@ -21,12 +21,17 @@ dependencies = [
     # hardware detection (DESIGN.md §3.1: RAM/CPU/disk measured via psutil)
     "psutil",
     # training engine, pinned by commit
-    # NOTE: transformers/peft are imported directly by the backend's runner
-    # templates, but intentionally arrive via this pinned LlamaFactory lock
-    # closure (see TRAINING_SEEDS in scripts/update_runtime_manifest.py, which
-    # asserts they exist in uv.lock) rather than as loose direct pins that
-    # could drift away from the engine's compatible versions.
+    # NOTE: peft arrives via this pinned LlamaFactory lock closure (see
+    # TRAINING_SEEDS in scripts/update_runtime_manifest.py, which asserts it
+    # exists in uv.lock). transformers is pinned DIRECTLY below: LlamaFactory
+    # at this commit monkey-patches model.gradient_checkpointing_enable with
+    # a (gradient_checkpointing_kwargs, use_unsloth_gc) signature, and
+    # transformers 5.16+ Trainer.train() passes every_n_layers/offload to it
+    # (TypeError at step 0 on the Guided GC path; see
+    # docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md). 5.15.1 is the last release
+    # in LlamaFactory's declared range whose Trainer call still matches.
     "llamafactory @ git+https://github.com/hiyouga/LlamaFactory@1dd33bae0f560f05549a9fd9a9492348ee2589a6",
+    "transformers==5.15.1",
     # verified CUDA stack (installed from the cu128 index below)
     "torch==2.11.0",
     "torchvision==0.26.0",

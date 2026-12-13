@@ -23,6 +23,9 @@ window.TS = window.TS || {};
 
   const TERMINAL = ['completed', 'failed', 'paused', 'stopped', 'interrupted'];
   const RUNNING = ['running', 'starting'];
+  // Backend-active includes stopping: polling must continue until the row
+  // reaches a terminal state, even though Pause/Stop controls no longer apply.
+  const ACTIVE = ['starting', 'running', 'stopping'];
 
   function lossesOf(job) {
     return ((job && job.losses) || []).map((l) => Number(l.loss)).filter((v) => Number.isFinite(v));
@@ -134,6 +137,12 @@ window.TS = window.TS || {};
         ${state.batteryNote ? `<p class="meta"><strong>${h.esc(state.batteryNote)}</strong></p>` : ''}
         <div class="row"><span></span>${h.button(S.trainPause || 'Pause', 'train-pause', 'small')}</div></div>`;
     }
+    if (job.status === 'stopping') {
+      const pct = pctOf(job);
+      return `<div class="found-box" role="status">
+        <p><strong>Stopping…</strong></p><p>${h.esc(S.trainWorking || '')}</p>
+        ${h.meter(pct, true, `Learning progress: ${pct}%`)}</div>`;
+    }
     if (['paused', 'interrupted', 'stopped'].includes(job.status)) {
       if (resumable(job)) {
         return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || S.trainWorking || '')}</p>
@@ -190,15 +199,28 @@ window.TS = window.TS || {};
     const tick = async () => {
       if (epoch !== state.pollGen) return;
       try {
-        const res = await api.trainingJobs();
-        if (epoch !== state.pollGen) return;
-        const jobs = (res.data && res.data.jobs) || [];
-        state.jobs = jobs;
-        if (jobs.length) {
-          const fresh = await api.trainingJob(jobs[0].id);
+        // Track the job this poll was started for (its project may differ
+        // from the active one); with no current job, follow the active
+        // project's newest job like ensureJob does.
+        let freshJob = null;
+        if (state.job && state.job.id != null) {
+          const fresh = await api.trainingJob(state.job.id);
           if (epoch !== state.pollGen) return;
-          if (fresh.status === 200 && fresh.data) state.job = fresh.data;
+          if (fresh.status === 200 && fresh.data) freshJob = fresh.data;
         }
+        if (!freshJob) {
+          const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+          const res = await api.trainingJobs(activeId == null ? undefined : activeId);
+          if (epoch !== state.pollGen) return;
+          const jobs = (res.data && res.data.jobs) || [];
+          state.jobs = jobs;
+          if (jobs.length) {
+            const fresh = await api.trainingJob(jobs[0].id);
+            if (epoch !== state.pollGen) return;
+            if (fresh.status === 200 && fresh.data) freshJob = fresh.data;
+          }
+        }
+        if (freshJob) state.job = freshJob;
         const panel = h.$('#train-panel');
         if (panel) panel.innerHTML = panelHtml();
         const advPanel = h.$('#adv-train-panel');
@@ -207,12 +229,12 @@ window.TS = window.TS || {};
         if (runsPanel) runsPanel.innerHTML = runsJobHtml(state.job);
         const terminal = state.job && TERMINAL.includes(state.job.status);
         if (terminal) api.setPowerSave(false).catch(() => {});
-        if (state.job && RUNNING.includes(state.job.status)) {
+        if (state.job && ACTIVE.includes(state.job.status)) {
           state.timer = setTimeout(tick, 2000);
         }
       } catch {
-        // Backend restarting: keep polling a running job instead of dying.
-        if (epoch === state.pollGen && state.job && RUNNING.includes(state.job.status)) {
+        // Backend restarting: keep polling an active job instead of dying.
+        if (epoch === state.pollGen && state.job && ACTIVE.includes(state.job.status)) {
           state.timer = setTimeout(tick, 2000);
         }
       }
@@ -292,6 +314,7 @@ window.TS = window.TS || {};
     const pct = pctOf(job);
     const losses = lossesOf(job);
     const headline = job.status === 'completed' ? 'Training complete'
+      : job.status === 'stopping' ? 'Stopping…'
       : RUNNING.includes(job.status) ? 'Training in progress'
       : job.status === 'failed' ? 'Training failed'
       : 'Paused — ready to resume';
@@ -395,7 +418,7 @@ window.TS = window.TS || {};
         <section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></section>
       </div>
     </div>`;
-    if (state.job && RUNNING.includes(state.job.status)) poll();
+    if (state.job && ACTIVE.includes(state.job.status)) poll();
     h.finishRender(view);
   }
 

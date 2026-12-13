@@ -1,0 +1,194 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const APP = path.resolve(__dirname, '..');
+const UI = path.join(APP, 'ui');
+
+function escText(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function makeH(elements) {
+  return {
+    GB: 1024 ** 3,
+    gb: (n) => String(n),
+    esc: escText,
+    simple: () => ({
+      trainWorking: 'Working',
+      trainMinutesLeft: '{n} minutes left',
+      trainPause: 'Pause',
+      trainResume: 'Continue training',
+      trainTryIt: 'Try it',
+      errorsTitle: 'Something went wrong',
+      errorRetry: 'Try again',
+    }),
+    $: (selector) => elements[selector] || null,
+    $$: () => [],
+    button: (text, action, type = '', disabled = false) =>
+      `<button data-action="${escText(action)}" ${disabled ? 'disabled' : ''}>${escText(text)}</button>`,
+    meter: () => '<meter></meter>',
+    chart: () => '<chart></chart>',
+    info: (label) => String(label || ''),
+    emptyState: (title) => `<div>${escText(title)}</div>`,
+    pageHead: (a, b, c) => `<h1>${escText(b || a)}</h1>`,
+    bumpGeneration: () => 1,
+    isStale: () => false,
+    finishRender: () => {},
+    toast: () => {},
+    statusText: (s) => String(s || ''),
+  };
+}
+
+function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
+  const timers = [];
+  let consumed = new Set();
+  const fakeSetTimeout = (cb, delay) => {
+    const entry = { id: timers.length + 1, cb, delay, cleared: false };
+    timers.push(entry);
+    return entry.id;
+  };
+  const fakeClearTimeout = (id) => {
+    const entry = timers.find((t) => t.id === id);
+    if (entry) entry.cleared = true;
+  };
+  const windowObj = {
+    TS: {
+      h: makeH(elements),
+      api,
+      machine: { state: { hardware: null } },
+      models: {
+        ensureDownloadStatus: async () => {},
+        installedRepo: () => 'org/model',
+        goalOverrides: () => ({}),
+        selectedGoalId: () => 'answer',
+      },
+      data: { datasetStem: () => 'stem', state: { result: null } },
+      projects: { activeId: () => null, activeProject: () => null },
+      shell: { render: () => {}, currentRoute: () => 'runs', navigate: () => {} },
+      ...extraTs,
+    },
+  };
+  const sandbox = {
+    window: windowObj,
+    console,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(UI, file), 'utf8'), sandbox, { filename: file });
+  async function runNextTimer() {
+    const entry = [...timers].reverse().find((t) => !t.cleared && !consumed.has(t.id));
+    assert.ok(entry, 'expected a pending poll timer');
+    consumed.add(entry.id);
+    await entry.cb();
+    return entry;
+  }
+  function pendingTimers() {
+    return timers.filter((t) => !t.cleared && !consumed.has(t.id));
+  }
+  return { TS: windowObj.TS, timers, runNextTimer, pendingTimers, elements };
+}
+
+function fakeJob(status, extra = {}) {
+  return {
+    id: 7,
+    status,
+    current_step: 1,
+    total_steps: 10,
+    losses: [],
+    preset: { cutoff_len: 512, learning_rate: 0.00005, epochs: 1 },
+    repo_id: 'org/model',
+    dataset_stem: 'stem',
+    quantization: '4bit',
+    output_dir: '/tmp/runs/7/output',
+    has_checkpoint: false,
+    resumable: false,
+    log_tail: [],
+    ...extra,
+  };
+}
+
+async function runTrainingSequence(statuses) {
+  let index = 0;
+  const elements = {
+    '#train-panel': { innerHTML: '' },
+    '#runs-job-panel': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    trainingJobs: async () => ({ status: 200, data: { jobs: [{ id: 7 }] } }),
+    trainingJob: async () => {
+      const status = statuses[Math.min(index, statuses.length - 1)];
+      index += 1;
+      return { status: 200, data: fakeJob(status) };
+    },
+    setPowerSave: async () => {},
+  };
+  const loaded = loadUiModule('training.js', { api, elements });
+  loaded.TS.training.poll();
+  const snapshots = [];
+  for (let i = 0; i < statuses.length; i += 1) {
+    await loaded.runNextTimer();
+    snapshots.push({
+      status: statuses[i],
+      guided: elements['#train-panel'].innerHTML,
+      runs: elements['#runs-job-panel'].innerHTML,
+      pending: loaded.pendingTimers().length,
+      jobStatus: loaded.TS.training.state.job && loaded.TS.training.state.job.status,
+    });
+  }
+  return { ...loaded, snapshots, elements };
+}
+
+test('AUDIT-01: poll continues through stopping until paused', async () => {
+  const { snapshots } = await runTrainingSequence(['running', 'stopping', 'paused']);
+  assert.equal(snapshots[0].pending, 1, 'running schedules another poll');
+  assert.match(snapshots[1].guided, /Stopping/, 'Guided panel names the stopping state');
+  assert.match(snapshots[1].runs, /Stopping/, 'Runs panel names the stopping state');
+  assert.doesNotMatch(snapshots[1].runs, /Paused — ready to resume/, 'stopping is not presented as paused');
+  assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
+  assert.equal(snapshots[2].pending, 0, 'paused is terminal for polling');
+});
+
+test('AUDIT-01: poll continues through stopping until completed', async () => {
+  const { snapshots } = await runTrainingSequence(['running', 'stopping', 'completed']);
+  assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
+  assert.equal(snapshots[2].pending, 0, 'completed stops polling');
+  assert.match(snapshots[2].guided, /Try it/, 'completed offers Try it');
+});
+
+test('AUDIT-01: poll continues through stopping until failed', async () => {
+  const { snapshots } = await runTrainingSequence(['running', 'stopping', 'failed']);
+  assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
+  assert.equal(snapshots[2].pending, 0, 'failed stops polling');
+});
+
+test('AUDIT-01: history detail for a stopping run offers no resume/start/open actions', () => {
+  const loaded = loadUiModule('history.js', { api: { available: () => true } });
+  const html = loaded.TS.history.renderRunDetailHtml(fakeJob('stopping', { has_checkpoint: true, resumable: false }));
+  assert.match(html, /stopping/, 'history row shows the raw stopping status');
+  assert.doesNotMatch(html, /Resume training|Start again|Open in Library|Open in Evaluation/, 'stopping is not actionable yet');
+});
+
+test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
+  const api = {
+    available: () => true,
+    trainingJobs: async () => ({
+      status: 200,
+      data: { jobs: [fakeJob('stopping'), fakeJob('failed'), fakeJob('completed', { id: 9 })] },
+    }),
+  };
+  const loaded = loadUiModule('evaluation.js', { api });
+  const run = await loaded.TS.evaluation.completedRun();
+  assert.equal(run && run.id, 9);
+});

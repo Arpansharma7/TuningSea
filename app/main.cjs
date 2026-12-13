@@ -37,6 +37,9 @@ let quitting = false;
 let restartAttempts = 0;
 let restartTimer = null;
 const MAX_BACKEND_RESTARTS = 3;
+// Set when the backend refuses a newer-schema database (A4): restarting
+// would only loop, so main tells the renderer to show the plain screen.
+let backendTooNew = false;
 // Per-launch random token. Held ONLY in Electron main. Never sent to renderer.
 const launchToken = crypto.randomBytes(32).toString('hex');
 const indexUrl = pathToFileURL(path.join(desktopRoot, 'ui', 'index.html')).href;
@@ -164,7 +167,14 @@ function startBackend() {
     const text = chunk.toString('utf8');
     safeWrite(process.stdout, `[ts_backend] ${text}`);
     const m = text.match(/TS_READY (\d+)/);
-    if (m) backendPort = Number(m[1]);
+    if (m) { backendPort = Number(m[1]); backendTooNew = false; }
+    if (/TS_FATAL[^\n]*newer TuningSea/.test(text)) {
+      backendTooNew = true;
+      emitToRenderer('ts:event', {
+        type: 'backend_too_new',
+        message: 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.',
+      });
+    }
   });
   backendProc.stderr.on('data', (chunk) => {
     safeWrite(process.stderr, `[ts_backend:err] ${chunk.toString('utf8')}`);
@@ -185,8 +195,8 @@ function startBackend() {
     // A backend that ran healthily for a while earns a fresh restart budget;
     // a ready-then-instantly-crashing loop does not (ready alone never resets).
     if (Date.now() - startedAt > 60000) restartAttempts = 0;
-    const willRestart = !quitting && restartAttempts < MAX_BACKEND_RESTARTS;
-    emitToRenderer('ts:event', { type: 'backend_exit', code, signal, willRestart });
+    const willRestart = !quitting && !backendTooNew && restartAttempts < MAX_BACKEND_RESTARTS;
+    emitToRenderer('ts:event', { type: 'backend_exit', code, signal, willRestart, tooNew: backendTooNew });
     // Unexpected exit (not app quit): restart a bounded number of times so a
     // transient crash recovers, a broken install does not loop forever.
     if (willRestart) {

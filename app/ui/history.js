@@ -461,13 +461,20 @@ window.TS = window.TS || {};
   }
 
   function buildProjectsHistoryHtml() {
-    const head = `<div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div>
+    // Real projects (schema v5, projects.js) own the list when present; the
+    // derived rows below remain only as a fallback for builds without it.
+    const projMod = window.TS.projects && typeof window.TS.projects.listSectionHtml === 'function'
+      ? window.TS.projects
+      : null;
+    const head = projMod ? '' : `<div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div>
       <span><span class="pill">Stored locally</span> ${h.button('Refresh', 'history-refresh', 'ghost small', state.busy)}</span></div>`;
     const error = state.error
       ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button('Try again', 'history-retry', 'ghost small')}</div>`
       : '';
     let body;
-    if (!state.projectsLoaded && !state.error) {
+    if (projMod) {
+      body = `${projMod.listSectionHtml()}${typeof projMod.detailHtml === 'function' ? projMod.detailHtml() : ''}`;
+    } else if (!state.projectsLoaded && !state.error) {
       body = `<p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>`;
     } else if (state.projects.length) {
       body = `<p class="meta">Projects are grouped by dataset from your real training runs on this computer.</p>${state.projects.map(projectRowHtml).join('')}`;
@@ -478,7 +485,11 @@ window.TS = window.TS || {};
     }
     // One empty state per section: with no projects and no runs at all, the
     // projects empty state above is the only one (no duplicate runs empty state).
-    const nothingAtAll = state.projectsLoaded && state.runsLoaded && !state.projects.length && state.total === 0 && !state.filters.dataset_stem && !state.error;
+    const activeProjectCount = projMod
+      ? (projMod.state.projects || []).filter((p) => !p.archived).length
+      : state.projects.length;
+    const projectsReady = projMod ? projMod.state.loaded : state.projectsLoaded;
+    const nothingAtAll = projectsReady && state.runsLoaded && activeProjectCount === 0 && state.total === 0 && !state.filters.dataset_stem && !state.error && !(projMod && projMod.state.notice);
     const runs = nothingAtAll ? '' : state.runsLoaded || state.filters.dataset_stem || state.detail ? runsSectionHtml() : '';
     return `${head}${error}${body}${runs}`;
   }

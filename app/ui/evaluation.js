@@ -40,9 +40,9 @@ window.TS = window.TS || {};
 
   function esc(v) { return h.esc(v == null ? '' : v); }
 
-  async function completedRun() {
+  async function completedRun(projectId) {
     try {
-      const res = await api.trainingJobs();
+      const res = await api.trainingJobs(projectId == null ? undefined : projectId);
       const jobs = (res.data && res.data.jobs) || [];
       return jobs.find((j) => j.status === 'completed') || null;
     } catch {

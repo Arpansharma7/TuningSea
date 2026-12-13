@@ -828,3 +828,13 @@ h1, h2, h3 { font-weight: 600; }
 /* Row separation by hairline; spacing carries the grouping. */
 .project-row, .data-row, .model-row, .run-row, .library-row,
 .setting-row, .storage-row { border-top-color: var(--divider); }
+
+/* 17. De-box Projects: verdict without box-in-box (solid status disc, no
+   radio ring), plain step strip on a progress line, hero edge from art. */
+.verdict { border: 0; background: transparent; padding: 14px 0; }
+.verdict-mark { border: 0; box-shadow: none; background: var(--accent); }
+[data-theme="light"] .verdict-mark { border: 0; box-shadow: none; background: var(--sea); }
+.steps .step { border-top: 2px solid var(--divider); background: transparent; }
+.steps .step.done { border-top-color: var(--accent); }
+.steps .step.active { border-top-color: var(--accent); background: transparent; color: var(--hi); font-weight: 700; }
+.hero-wordmark-card { border: 0; }

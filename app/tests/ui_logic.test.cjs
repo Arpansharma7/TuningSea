@@ -79,6 +79,7 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   };
   const sandbox = {
     window: windowObj,
+    document: { addEventListener: () => {}, documentElement: { dataset: {} } },
     console,
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
@@ -333,6 +334,46 @@ test('AUDIT-06: estimate refresh reads the Advanced form values including quanti
   const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
   assert.ok(appSrc.includes('refreshEstimateFromDom'), 'change/input dispatch refreshes the estimate');
   assert.ok(appSrc.includes('train-tier') && appSrc.includes('train-quant'), 'tier and quantization changes are wired');
+});
+
+test('AUDIT-12: first-run wizard is re-checked after an initial settings failure', async () => {
+  const responses = [
+    { status: 500, data: { error: { message: 'backend not ready' } } },
+    { status: 200, data: { mode: 'simple', storage_location_chosen: false, data_directory: 'D:\\\\TuningSea' } },
+  ];
+  let getCalls = 0;
+  const shown = [];
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data && res.data.mode),
+    getSettings: async () => {
+      const res = responses[Math.min(getCalls, responses.length - 1)];
+      getCalls += 1;
+      return res;
+    },
+  };
+  const loaded = loadUiModule('app.js', {
+    api,
+    extraTs: {
+      guided: { state: { mode: 'simple' } },
+      settings: {
+        state: {},
+        cacheFrom: (data) => ({ data_directory: data.data_directory }),
+        maybeShowFirstRun: (data) => shown.push(data),
+        invalidate: () => {},
+      },
+    },
+  });
+  assert.equal(typeof loaded.TS.shell.checkFirstRunWizard, 'function');
+  assert.equal(await loaded.TS.shell.checkFirstRunWizard(), null, 'failed first load does not mark the wizard checked');
+  assert.equal(shown.length, 0);
+  const data = await loaded.TS.shell.checkFirstRunWizard();
+  assert.equal(data && data.storage_location_chosen, false);
+  // The wizard is shown via a 400ms timer in app.js; run the pending timer.
+  await loaded.runNextTimer();
+  assert.equal(shown.length, 1, 'wizard shown once settings finally load');
+  await loaded.TS.shell.checkFirstRunWizard();
+  assert.equal(getCalls, 2, 'once checked, later re-checks are no-ops');
 });
 
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {

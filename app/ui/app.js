@@ -78,11 +78,30 @@ window.TS = window.TS || {};
     return null;
   }
 
+  // First-run location wizard: only mark checked after settings actually
+  // loaded, so a slow/restarting backend at launch gets a later re-check
+  // (backend-exit and manual backend-retry both call checkFirstRunWizard).
+  let firstRunChecked = false;
+  function markFirstRunChecked(settingsData) {
+    firstRunChecked = true;
+    if (settingsData && !settingsData.storage_location_chosen && window.TS.settings) {
+      setTimeout(() => window.TS.settings.maybeShowFirstRun(settingsData), 400);
+    }
+  }
+  async function checkFirstRunWizard() {
+    if (firstRunChecked) return null;
+    const data = await initMode();
+    if (!data) return null;
+    markFirstRunChecked(data);
+    return data;
+  }
+
   window.TS.shell = {
     render,
     navigate,
     currentRoute: () => currentRoute,
     initMode,
+    checkFirstRunWizard,
   };
 
   document.addEventListener('click', (e) => {
@@ -347,7 +366,7 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'runtime-stop') { window.TS.runtime.cancel(); return; }
-    if (action === 'backend-retry') { window.TS.machine.retryBackend(); return; }
+    if (action === 'backend-retry') { window.TS.machine.retryBackend(); void checkFirstRunWizard(); return; }
 
     const route = e.target.closest('[data-route]')?.dataset.route;
     if (route) navigate(route);
@@ -432,15 +451,17 @@ window.TS = window.TS || {};
           ? 'Local backend stopped — restarting…'
           : 'Local backend stopped. Use “Restart local backend” if the screen does not recover.');
         render(currentRoute);
+        void checkFirstRunWizard();
       }
     });
     initMode().then((settingsData) => {
       render('projects');
       // First launch on this install: ask once where files should live
       // (default C: folder, or another drive) before anything downloads.
-      if (settingsData && !settingsData.storage_location_chosen && window.TS.settings) {
-        setTimeout(() => window.TS.settings.maybeShowFirstRun(settingsData), 400);
-      }
+      // If settings did not load yet (slow backend), re-check instead of
+      // silently skipping the wizard for this launch.
+      if (settingsData) markFirstRunChecked(settingsData);
+      else void checkFirstRunWizard();
     });
   });
 })();

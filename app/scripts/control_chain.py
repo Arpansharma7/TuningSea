@@ -211,8 +211,17 @@ def parse_emissions() -> list[Emission]:
         rel = f"ui/{path.name}"
         text = _read(path)
 
-        for m in re.finditer(r'data-action="([A-Za-z0-9_:-]+)"', text):
-            emissions.append(Emission(m.group(1), rel, _line_of(text, m.start()), "data-action"))
+        for m in re.finditer(r'data-action="([^"]+)"', text):
+            raw_action = m.group(1)
+            if raw_action.startswith("${"):
+                continue  # helper definition template, e.g. data-action="${esc(action)}"
+            if "${" in raw_action:
+                action, _is_family = family_of(raw_action)
+                emissions.append(
+                    Emission(action, rel, _line_of(text, m.start()), "data-action-family", raw_action)
+                )
+            elif re.fullmatch(r"[A-Za-z0-9_:-]+", raw_action):
+                emissions.append(Emission(raw_action, rel, _line_of(text, m.start()), "data-action"))
 
         for m in re.finditer(r'data-route="([a-z-]+)"', text):
             emissions.append(Emission(f"route:{m.group(1)}", rel, _line_of(text, m.start()), "route"))
@@ -234,6 +243,13 @@ def parse_emissions() -> list[Emission]:
                         emissions.append(
                             Emission(cm.group(1), rel, _line_of(text, m.start()), "button", f"{label} (via {enc})")
                         )
+                    if not found:
+                        # Object-literal call sites, e.g. submitAction: 'project-create-confirm'
+                        for cm in re.finditer(re.escape(second) + r"\s*:\s*'([A-Za-z0-9_:-]+)'", text):
+                            found = True
+                            emissions.append(
+                                Emission(cm.group(1), rel, _line_of(text, m.start()), "button", f"{label} (via {enc})")
+                            )
                     if found:
                         continue
                 emissions.append(Emission(f"DYNAMIC:{second}", rel, _line_of(text, m.start()), "button", label))
@@ -622,7 +638,7 @@ def build_chains() -> tuple[list[Chain], dict[str, object]]:
 
     for action in sorted(by_action):
         emitted = by_action[action]
-        is_family = any(e.kind == "button-family" for e in emitted)
+        is_family = any("family" in e.kind for e in emitted)
         chain = Chain(action=action, emissions=emitted)
         if action.startswith("route:"):
             chain.handlers = [exact["route:*"]] if "route:*" in exact else []
@@ -781,10 +797,17 @@ def _worsen(current: str, candidate: str) -> str:
 def _query_rule_error(main: MainRoutes, route_key: str, keys: tuple[str, ...] | None) -> str:
     if keys is None:
         # query built at runtime: the route must accept some query string
-        if route_key == "GET /v1/system/history/runs" or route_key in main.id_query_routes:
+        if (
+            route_key in ("GET /v1/system/history/runs", "GET /v1/system/projects")
+            or route_key in main.id_query_routes
+        ):
             return ""
         return f"{route_key} allows no query string but preload builds one at runtime"
     if not keys:
+        return ""
+    if route_key == "GET /v1/system/projects":
+        if tuple(keys) != ("archived",):
+            return "GET /v1/system/projects only allows query 'archived=<0|1|all>'"
         return ""
     if route_key == "GET /v1/system/history/runs":
         bad = [k for k in keys if k not in main.history_keys]

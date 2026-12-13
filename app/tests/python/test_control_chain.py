@@ -22,16 +22,8 @@ KNOWN_PRELOAD_UNUSED = {"spikeTraining"}  # TD-10 / AUDIT-09
 KNOWN_ORPHAN_HANDLERS = {"guided-goto-runs"}  # AUDIT-05
 KNOWN_UNRENDERED_IDS = {"adv-train-panel"}  # AUDIT-04
 KNOWN_API_NEVER_CALLED = {
-    # Real-projects CRUD has backend + bridge but no UI consumer yet (AUDIT-07).
-    "archiveProject",
-    "createProject",
-    "deleteProject",
-    "projectItem",
-    "projects",
-    "renameProject",
-    "setActiveProject",
-    "setProjectDataset",
-    # Small dead bridge surface (AUDIT-08).
+    # Small dead bridge surface (AUDIT-09). The project CRUD functions are
+    # wired by PR #9 and must not reappear here.
     "exportItem",
     "hasToken",
     "historyBest",

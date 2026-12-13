@@ -13,6 +13,7 @@ window.TS = window.TS || {};
 
   const routes = ['projects', 'guided', 'data', 'models', 'runs', 'evaluation', 'library', 'settings'];
   let currentRoute = 'projects';
+  let tooNewMessage = null;
 
   function markNav() {
     h.$$('.nav-item').forEach((n) => {
@@ -31,6 +32,20 @@ window.TS = window.TS || {};
     currentRoute = routes.includes(route) ? route : 'projects';
     h.bumpGeneration();
     markNav();
+    if (tooNewMessage) {
+      // A4: the data belongs to a newer TuningSea — say so plainly, offer no
+      // restart loop (updating the app is the fix), change nothing.
+      const view = h.$('#view');
+      const S = h.simple();
+      if (view) {
+        view.innerHTML = h.messageScreen(
+          S.tooNewTitle || 'This data is from a newer TuningSea',
+          `<p>${h.esc(tooNewMessage)}</p>`,
+        );
+        h.finishRender(view);
+      }
+      return;
+    }
     switch (currentRoute) {
       case 'guided': window.TS.guided.renderGuided(); return;
       case 'data': window.TS.data.renderScreen(); return;
@@ -152,6 +167,64 @@ window.TS = window.TS || {};
     }
     if (action === 'diagnostics-save') { window.TS.history.saveDiagnostics(); return; }
     if (action === 'guided-goto-projects') { navigate('projects'); return; }
+    if (action === 'project-new') { if (window.TS.projects) window.TS.projects.openNewProject(); return; }
+    if (action === 'project-change') { navigate('projects'); return; }
+    if (action === 'project-create-confirm') { if (window.TS.projects) window.TS.projects.submitCreate(); return; }
+    if (action === 'project-rename-confirm') { if (window.TS.projects) window.TS.projects.submitRename(); return; }
+    if (action === 'project-dialog-cancel') { if (window.TS.projects) window.TS.projects.closeDialog(); return; }
+    if (action.startsWith('project-goal-pick:')) {
+      const idx = Number(action.slice('project-goal-pick:'.length));
+      if (window.TS.projects) window.TS.projects.state.formGoalIndex = idx;
+      h.$$('body [data-action^="project-goal-pick:"]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.action === action));
+      });
+      return;
+    }
+    if (action.startsWith('project-segment:')) {
+      if (window.TS.projects) {
+        window.TS.projects.state.segment = action.slice('project-segment:'.length);
+        window.TS.projects.state.loaded = false;
+        window.TS.projects.loadProjects();
+      }
+      return;
+    }
+    if (action === 'project-refresh' || action === 'project-retry') {
+      if (window.TS.projects) window.TS.projects.loadProjects();
+      return;
+    }
+    if (action.startsWith('project-open-guided:')) {
+      if (window.TS.projects) window.TS.projects.openInGuided(Number(action.slice('project-open-guided:'.length)));
+      return;
+    }
+    if (action.startsWith('project-open:')) {
+      if (window.TS.projects) window.TS.projects.openDetail(Number(action.slice('project-open:'.length)));
+      return;
+    }
+    if (action === 'project-detail-close') { if (window.TS.projects) window.TS.projects.closeDetail(); return; }
+    if (action.startsWith('project-rename:')) {
+      if (window.TS.projects) window.TS.projects.openRename(Number(action.slice('project-rename:'.length)));
+      return;
+    }
+    if (action.startsWith('project-archive:')) {
+      if (window.TS.projects) window.TS.projects.toggleArchive(Number(action.slice('project-archive:'.length)));
+      return;
+    }
+    if (action.startsWith('project-delete-mode:')) {
+      if (window.TS.projects) window.TS.projects.setDeleteMode(action.slice('project-delete-mode:'.length));
+      return;
+    }
+    if (action.startsWith('project-delete:')) {
+      if (window.TS.projects) window.TS.projects.openDelete(Number(action.slice('project-delete:'.length)));
+      return;
+    }
+    if (action === 'project-delete-confirm') { if (window.TS.projects) window.TS.projects.submitDelete(); return; }
+    if (action === 'project-import-new') { if (window.TS.projects) window.TS.projects.resolveImportConflict('new'); return; }
+    if (action === 'project-import-replace') { if (window.TS.projects) window.TS.projects.resolveImportConflict('replace'); return; }
+    if (action === 'project-import-cancel') { if (window.TS.projects) window.TS.projects.resolveImportConflict('cancel'); return; }
+    if (action === 'project-notice-close') {
+      if (window.TS.projects) { window.TS.projects.state.notice = ''; window.TS.history.renderProjectsHistoryHtml('#projects-history'); }
+      return;
+    }
     if (action.startsWith('library-select:')) {
       window.TS.library.state.selectedRunId = Number(action.slice('library-select:'.length));
       window.TS.library.state.chatResult = null;
@@ -185,6 +258,8 @@ window.TS = window.TS || {};
       const errEl = h.$('#train-error');
       const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
       const advPayload = { repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant }, goal };
+      const projectValue = ((h.$('#train-project') || {}).value || '').trim();
+      if (projectValue) advPayload.project_id = Number(projectValue);
       if (window.TS.training.state.sampleRows) advPayload.sample_rows = window.TS.training.state.sampleRows;
       api.startTraining(advPayload)
         .then((res) => {
@@ -309,6 +384,16 @@ window.TS = window.TS || {};
     h.tickClock();
     setInterval(h.tickClock, 1000);
     api.onEvent((payload) => {
+      if (payload && payload.type === 'backend_too_new') {
+        tooNewMessage = payload.message || h.simple().tooNewBody || 'This data was made by a newer TuningSea.';
+        render(currentRoute);
+        return;
+      }
+      if (payload && payload.type === 'backend_exit' && payload.tooNew) {
+        tooNewMessage = h.simple().tooNewBody || 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.';
+        render(currentRoute);
+        return;
+      }
       if (payload && payload.type === 'backend_exit') {
         window.TS.machine.invalidateAll();
         window.TS.settings.invalidate();
@@ -316,6 +401,12 @@ window.TS = window.TS || {};
         if (window.TS.models) { window.TS.models.state.download = null; window.TS.models.state.recommendation = null; }
         if (window.TS.data) { window.TS.data.state.result = null; window.TS.data.state.error = null; }
         if (window.TS.library) { window.TS.library.state.loaded = false; window.TS.library.state.items = []; window.TS.library.state.exports = []; }
+        if (window.TS.projects) {
+          window.TS.projects.state.projects = [];
+          window.TS.projects.state.loaded = false;
+          window.TS.projects.state.detail = null;
+          window.TS.projects.state.detailId = null;
+        }
         if (window.TS.history) {
           window.TS.history.state.projects = [];
           window.TS.history.state.runs = [];

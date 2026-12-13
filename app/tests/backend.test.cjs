@@ -100,6 +100,8 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(apiSrc.includes('desktop.preflight()'), 'readiness check fetched through the bridge');
   const preload = fs.readFileSync(path.join(desktopRoot, 'preload.cjs'), 'utf8');
   assert.ok(preload.includes('/v1/system/hardware'), 'preload exposes hardware');
+  assert.ok(preload.includes('/v1/system/projects') && preload.includes('deleteProject') && preload.includes('setActiveProject'), 'preload exposes real projects helpers');
+  assert.ok(fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('/v1/system/projects/delete'), 'main allowlist includes project delete');
   assert.ok(preload.includes('/v1/system/preflight'), 'preload exposes preflight');
   assert.ok(preload.includes('/v1/system/settings'), 'preload exposes settings');
   // Guided (Simple) wording in one file, no jargon in Simple strings
@@ -176,7 +178,14 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(helpersSrc.includes('function sampleBadge()') && helpersSrc.includes('sampleBadge,'), 'sample badge helper remains defined/exported');
   assert.ok(screensSrc.includes('projects-history') && !screensSrc.includes('Sample projects'), 'Projects screen renders real history, not sample projects');
   assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
-  assert.ok(screensSrc.includes('comingSoonButton'), 'unbuilt actions render disabled Coming soon buttons');
+  // Changed with real projects (schema v5): New project is a real dialog now,
+  // so screens.js no longer renders it as Coming soon; other unbuilt actions
+  // (GGUF/Ollama/Local API, GPU rows, privacy toggles) keep their badges.
+  assert.ok(screensSrc.includes('project-new') && !screensSrc.includes("comingSoonButton('New project')"), 'New project is a real action, not Coming soon');
+  assert.ok(app.includes('comingSoonButton'), 'remaining unbuilt actions still render disabled Coming soon buttons');
+  const projectsSrc = fs.readFileSync(path.join(ui, 'projects.js'), 'utf8');
+  assert.ok(projectsSrc.includes('bannerHtml') && projectsSrc.includes('openImportConflict'), 'projects module wires Guided banner and import conflict');
+  assert.ok(mainSrc.includes('newer TuningSea'), 'main surfaces the newer-schema refusal (A4)');
 
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(css.includes('compute-visual'), 'original compute-visual rule restored');
@@ -365,6 +374,13 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/history/runs/item?id=1`, method: 'GET' },
       { path: `${base}/v1/system/history/projects`, method: 'GET' },
       { path: `${base}/v1/system/history/best`, method: 'GET' },
+      { path: `${base}/v1/system/projects`, method: 'GET' },
+      { path: `${base}/v1/system/projects`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/projects/item?id=1`, method: 'GET' },
+      { path: `${base}/v1/system/projects/rename`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/projects/archive`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/projects/set-dataset`, method: 'POST', body: '{}' },
+      { path: `${base}/v1/system/projects/delete`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/diagnostics`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/hf-token`, method: 'POST', body: '{"token":"hf_synthetic"}' },
       { path: `${rtPath}/cancel`, method: 'POST', body: '{}' },
@@ -694,6 +710,70 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     const histBadLimit = await fetch(`${base}/v1/system/history/runs?limit=%C2%B2&offset=0`, { headers: auth(token) });
     assert.equal(histBadLimit.status, 400);
     assert.equal((await histBadLimit.json()).error.code, 'invalid_id');
+
+    // real projects (schema v5): create/duplicate/detail/rename/active/archive/delete
+    const projCreate = await fetch(`${base}/v1/system/projects`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Node Quiz', goal: 'answer' }),
+    });
+    assert.equal(projCreate.status, 200);
+    const nodeProject = await projCreate.json();
+    assert.equal(nodeProject.name, 'Node Quiz');
+    assert.equal(nodeProject.goal, 'answer');
+    const projDup = await fetch(`${base}/v1/system/projects`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'node quiz', goal: 'style' }),
+    });
+    assert.equal(projDup.status, 409);
+    assert.equal((await projDup.json()).error.code, 'name_taken');
+    const projBadGoal = await fetch(`${base}/v1/system/projects`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Other', goal: 'bogus' }),
+    });
+    assert.equal(projBadGoal.status, 422);
+    const projList = await (await fetch(`${base}/v1/system/projects`, { headers: auth(token) })).json();
+    assert.ok(projList.projects.some((p) => p.id === nodeProject.id), 'projects list contains created project');
+    const projItem = await (await fetch(`${base}/v1/system/projects/item?id=${nodeProject.id}`, { headers: auth(token) })).json();
+    assert.equal(projItem.name, 'Node Quiz');
+    assert.ok(projItem.delete_preview && typeof projItem.delete_preview.total_bytes === 'number', 'project detail carries delete preview');
+    const projRename = await fetch(`${base}/v1/system/projects/rename`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ id: nodeProject.id, name: 'Node Quiz Two' }),
+    });
+    assert.equal((await projRename.json()).name, 'Node Quiz Two');
+    const setActive = await fetch(stPath, {
+      method: 'PUT',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ active_project_id: nodeProject.id }),
+    });
+    assert.equal((await setActive.json()).active_project_id, nodeProject.id, 'active project persists in settings');
+    const projArchive = await fetch(`${base}/v1/system/projects/archive`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ id: nodeProject.id, archived: true }),
+    });
+    assert.equal((await projArchive.json()).archived, true);
+    const projListAfterArchive = await (await fetch(`${base}/v1/system/projects`, { headers: auth(token) })).json();
+    assert.ok(!projListAfterArchive.projects.some((p) => p.id === nodeProject.id), 'archived project leaves the active list');
+    assert.equal(projListAfterArchive.active_project_id, null, 'archiving the active project clears it');
+    const projUnarchive = await fetch(`${base}/v1/system/projects/archive`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ id: nodeProject.id, archived: false }),
+    });
+    assert.equal((await projUnarchive.json()).archived, false);
+    const projDelete = await fetch(`${base}/v1/system/projects/delete`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ id: nodeProject.id, mode: 'list_only' }),
+    });
+    assert.equal((await projDelete.json()).deleted, true);
+    const projGone = await fetch(`${base}/v1/system/projects/item?id=${nodeProject.id}`, { headers: auth(token) });
+    assert.equal(projGone.status, 404);
 
     // library (slice 6): empty on a fresh DB, then a real adapter export is idempotent
     const libEmpty = await (await fetch(`${base}/v1/system/library`, { headers: auth(token) })).json();

@@ -1,9 +1,9 @@
 'use strict';
 /* screens.js — Projects home.
  * Projects uses the original markup (page-head, hero wordmark card, Next
- * step card, machine card) with real step state; the project/run list below
- * is real run history (slice 7, history.js) grouped by dataset. There is no
- * projects backend entity, so "New project" stays a Coming soon control.
+ * step card, machine card) with real step state; the project list below is
+ * the real projects table (schema v5, projects.js) above the real run
+ * history (slice 7, history.js). "New project" is a real dialog.
  * Evaluation lives in evaluation.js; Library lives in library.js.
  */
 window.TS = window.TS || {};
@@ -122,7 +122,7 @@ window.TS = window.TS || {};
     const ns = nextStepState();
     const stepsHtml = ns.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.comingSoonButton('New project'))}
+      ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
       <div class="grid">
         <section class="card span-12 hero-panel hero-wordmark-card${window.TS.history && window.TS.history.state.total > 0 ? ' hero-collapsed' : ''}">
           ${heroWaveArt}

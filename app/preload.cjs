@@ -78,7 +78,9 @@ contextBridge.exposeInMainWorld('tuningSea', {
   hasToken: () => ipcRenderer.invoke('ts:hasToken'),
   // slice 4: training jobs (same API for Simple and Advanced runs screens)
   startTraining: (payload) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/start', body: payload }),
-  trainingJobs: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/training/jobs' }),
+  trainingJobs: (projectId) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: projectId == null ? '/v1/system/training/jobs' : `/v1/system/training/jobs?project_id=${encodeURIComponent(String(projectId))}`,
+  }),
   trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${encodeURIComponent(String(id))}` }),
   stopTraining: (jobId, pause) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/stop', body: { job_id: jobId, pause } }),
   resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
@@ -89,7 +91,9 @@ contextBridge.exposeInMainWorld('tuningSea', {
   evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${encodeURIComponent(String(runId))}` }),
   chatModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/chat', body: { run_id: runId, prompt } }),
   // slice 6: real library + adapter/merged exports
-  library: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/library' }),
+  library: (projectId) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: projectId == null ? '/v1/system/library' : `/v1/system/library?project_id=${encodeURIComponent(String(projectId))}`,
+  }),
   startExport: (runId, kind, idempotencyKey) => ipcRenderer.invoke('ts:request', {
     method: 'POST', path: '/v1/system/exports/start', body: { run_id: runId, kind, idempotency_key: idempotencyKey },
   }),
@@ -110,6 +114,29 @@ contextBridge.exposeInMainWorld('tuningSea', {
   historyRunDetail: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/history/runs/item?id=${encodeURIComponent(String(id))}` }),
   historyProjects: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/projects' }),
   historyBest: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/best' }),
+  // Real projects (schema v5): named workspaces holding runs/exports.
+  projects: (archived) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: archived == null ? '/v1/system/projects' : `/v1/system/projects?archived=${encodeURIComponent(String(archived))}`,
+  }),
+  createProject: (name, goal, datasetStem) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects', body: { name, goal: goal || '', dataset_stem: datasetStem || null },
+  }),
+  projectItem: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/projects/item?id=${encodeURIComponent(String(id))}` }),
+  renameProject: (id, name) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/rename', body: { id, name },
+  }),
+  archiveProject: (id, archived) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/archive', body: { id, archived },
+  }),
+  setProjectDataset: (id, datasetStem) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/set-dataset', body: { id, dataset_stem: datasetStem },
+  }),
+  deleteProject: (id, mode) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/delete', body: { id, mode },
+  }),
+  setActiveProject: (id) => ipcRenderer.invoke('ts:request', {
+    method: 'PUT', path: '/v1/system/settings', body: { active_project_id: id },
+  }),
   saveDiagnostics: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/diagnostics' }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),

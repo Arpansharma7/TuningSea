@@ -34,9 +34,13 @@ window.TS = window.TS || {};
   }
 
   function pageWrap(stepKey, section, title, copy, bodyHtml) {
+    const banner = window.TS.projects && typeof window.TS.projects.bannerHtml === 'function'
+      ? window.TS.projects.bannerHtml()
+      : '';
     return `<div class="page">
       ${h.pageHead(section, title, copy)}
       <div class="grid">
+        ${banner}
         ${stepBarHtml(stepKey)}
         ${bodyHtml}
       </div>
@@ -155,9 +159,11 @@ window.TS = window.TS || {};
     const S = h.simple();
     await window.TS.training.ensureJob();
     if (h.isStale(generation)) return;
-    // Guided and Advanced must agree on the run: use the newest completed
-    // run even if a newer failed/running job exists.
-    const completedRun = await window.TS.evaluation.completedRun();
+    // Guided stays inside the active project (A10): its newest completed
+    // run, even if a newer failed/running job exists elsewhere. Advanced
+    // Evaluation keeps the global newest run.
+    const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+    const completedRun = await window.TS.evaluation.completedRun(activeId == null ? undefined : activeId);
     if (h.isStale(generation)) return;
     const job = completedRun || window.TS.training.state.job;
     const completed = Boolean(completedRun);
@@ -177,7 +183,8 @@ window.TS = window.TS || {};
   async function renderSave(generation) {
     const view = h.$('#view');
     const S = h.simple();
-    try { await window.TS.library.ensureItems(true); } catch { /* panels below explain */ }
+    const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+    try { await window.TS.library.ensureItems(true, activeId); } catch { /* panels below explain */ }
     if (h.isStale(generation)) return;
     window.TS.library.pollExports();
     const job = window.TS.training.state.job;
@@ -217,12 +224,24 @@ window.TS = window.TS || {};
     const generation = h.bumpGeneration();
     const S = h.simple();
     try {
+      // The Guided header shows the active project on every step (A2 banner
+      // never blocks: with none selected the steps still work globally).
+      if (window.TS.projects) {
+        try { await window.TS.projects.ensureActive(); } catch { /* banner explains */ }
+        if (h.isStale(generation)) return;
+      }
       if (state.step === 'computer') { await renderComputer(generation); return; }
       if (state.step === 'data') {
         view.innerHTML = pageWrap('data', 'Guided setup', S.dataTitle || 'Add data', '', window.TS.data.guidedStepHtml());
         h.finishRender(view); return;
       }
       if (state.step === 'goal') {
+        // Preselect the active project's goal (D1); the user can still change it here.
+        const active = window.TS.projects && typeof window.TS.projects.activeProject === 'function'
+          ? window.TS.projects.activeProject()
+          : null;
+        const goalIndex = active ? ['answer', 'style', 'extract', 'summarize'].indexOf(active.goal || '') : -1;
+        if (goalIndex >= 0 && window.TS.models.state) window.TS.models.state.selectedGoal = goalIndex;
         const body = await window.TS.models.guidedGoalHtml();
         if (h.isStale(generation)) return;
         view.innerHTML = pageWrap('goal', 'Guided setup', S.goalTitle || 'Pick goal', '', body);

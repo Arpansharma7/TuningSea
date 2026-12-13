@@ -31,6 +31,17 @@ from .models.download import set_hf_token
 from .models.download import start_download as start_model_download
 from .models.download import status as model_download_status
 from .observability.logging import get_logger
+from .projects.service import (
+    ProjectError,
+    apply_imported_dataset,
+    create_project,
+    delete_project,
+    list_projects,
+    project_detail,
+    rename_project,
+    set_archived,
+    set_dataset_stem,
+)
 from .security.auth import (
     UNAUTHENTICATED_PATHS,
     host_ok,
@@ -315,6 +326,26 @@ def create_app(
         # Sync handler: runs in the threadpool, subprocess does the training.
         return run_spike_training()
 
+    def _with_project_binding(result: dict[str, Any]) -> dict[str, Any]:
+        """Bind the imported dataset to the active project (A1/A2).
+
+        Auto-creates a project when none is active, sets an empty project's
+        dataset, and reports a conflict (changing nothing) when the active
+        project already has results on a different dataset. A binding
+        failure never fails the import itself — the files are already saved.
+        """
+        from pathlib import Path as _Path
+
+        stem = _Path(str(result.get("output_path") or "")).stem
+        if not stem:
+            return result
+        try:
+            result["project_binding"] = apply_imported_dataset(stem)
+        except Exception:  # noqa: BLE001 - import succeeded; binding is advisory here
+            logger.warning("project binding after import failed", extra={"extra": {"stage": "import"}})
+            result["project_binding"] = {"action": "error", "project": None, "conflict": None}
+        return result
+
     @app.post("/v1/system/datasets/import", response_model=None)
     async def import_dataset(request: Request) -> dict[str, Any] | JSONResponse:
         # Parse async, run the file work in the threadpool so health checks
@@ -326,14 +357,15 @@ def create_app(
         if not isinstance(path, str) or not path.strip():
             return _error(422, "invalid_path", "Choose a file first, then try again.")
         try:
-            return await run_in_threadpool(import_file, path)
+            result = await run_in_threadpool(import_file, path)
+            return _with_project_binding(result)
         except DatasetImportError as exc:
             return _error(422, exc.code, exc.message)
 
     @app.post("/v1/system/datasets/example", response_model=None)
     def import_example() -> dict[str, Any] | JSONResponse:
         try:
-            return import_example_data()
+            return _with_project_binding(import_example_data())
         except DatasetImportError as exc:
             return _error(422, exc.code, exc.message)
 
@@ -404,9 +436,17 @@ def create_app(
         except JobError as exc:
             return _error(422, exc.code, exc.message, exc.blockers)
 
-    @app.get("/v1/system/training/jobs")
-    def read_jobs() -> dict[str, Any]:
-        return {"jobs": list_jobs()}
+    @app.get("/v1/system/training/jobs", response_model=None)
+    def read_jobs(project_id: str = "") -> dict[str, Any] | JSONResponse:
+        if not project_id:
+            return {"jobs": list_jobs()}
+        parsed = _query_id(project_id)
+        if parsed is None:
+            return _error(400, "invalid_id", "Choose a project first, then try again.")
+        try:
+            return {"jobs": list_jobs(project_id=parsed)}
+        except JobError as exc:
+            return _error(404 if exc.code == "project_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/training/job", response_model=None)
     def read_job(id: str = "") -> dict[str, Any] | JSONResponse:
@@ -501,9 +541,17 @@ def create_app(
         except EvaluationError as exc:
             return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 
-    @app.get("/v1/system/library")
-    def read_library() -> dict[str, Any]:
-        return {"items": library_items()}
+    @app.get("/v1/system/library", response_model=None)
+    def read_library(project_id: str = "") -> dict[str, Any] | JSONResponse:
+        if not project_id:
+            return {"items": library_items()}
+        parsed = _query_id(project_id)
+        if parsed is None:
+            return _error(400, "invalid_id", "Choose a project first, then try again.")
+        try:
+            return {"items": library_items(project_id=parsed)}
+        except ExportError as exc:
+            return _error(404 if exc.code == "project_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.post("/v1/system/exports/start", response_model=None)
     async def start_export_route(request: Request) -> dict[str, Any] | JSONResponse:
@@ -563,10 +611,14 @@ def create_app(
         repo_id: str = "",
         dataset_stem: str = "",
         query: str = "",
+        project_id: str = "",
     ) -> dict[str, Any] | JSONResponse:
         parsed_limit = _query_id(limit)
         parsed_offset = _query_id(offset)
         if parsed_limit is None or parsed_offset is None:
+            return _error(400, "invalid_id", "Those history filters are invalid. Try again.")
+        parsed_project = _query_id(project_id) if project_id else None
+        if project_id and parsed_project is None:
             return _error(400, "invalid_id", "Those history filters are invalid. Try again.")
         try:
             return run_history(
@@ -577,6 +629,7 @@ def create_app(
                 repo_id=repo_id or None,
                 dataset_stem=dataset_stem or None,
                 query=query or None,
+                project_id=parsed_project,
             )
         except HistoryError as exc:
             return _error(422, exc.code, exc.message, exc.blockers)
@@ -594,6 +647,87 @@ def create_app(
     @app.get("/v1/system/history/projects", response_model=None)
     def read_history_projects() -> dict[str, Any]:
         return {"projects": projects_summary()}
+
+    # Real projects (schema v5): list/create/get/rename/archive/delete.
+    def _project_error(exc: ProjectError) -> JSONResponse:
+        status = {
+            "project_not_found": 404,
+            "name_taken": 409,
+            "project_active": 409,
+            "project_archived": 409,
+        }.get(exc.code, 422)
+        return _error(status, exc.code, exc.message)
+
+    @app.get("/v1/system/projects", response_model=None)
+    def read_projects(archived: str = "0") -> dict[str, Any] | JSONResponse:
+        if archived not in {"0", "1", "all"}:
+            return _error(422, "invalid_filter", "Those project filters are invalid. Try again.")
+        try:
+            return list_projects(archived=archived)
+        except ProjectError as exc:
+            return _project_error(exc)
+
+    @app.post("/v1/system/projects", response_model=None)
+    async def create_project_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return create_project(payload.get("name"), payload.get("goal") or "", payload.get("dataset_stem"))
+        except ProjectError as exc:
+            return _project_error(exc)
+
+    @app.get("/v1/system/projects/item", response_model=None)
+    def read_project_item(id: str = "") -> dict[str, Any] | JSONResponse:
+        parsed = _query_id(id)
+        if parsed is None:
+            return _error(400, "invalid_id", "Choose a project first, then try again.")
+        try:
+            return project_detail(parsed)
+        except ProjectError as exc:
+            return _project_error(exc)
+
+    @app.post("/v1/system/projects/rename", response_model=None)
+    async def rename_project_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return rename_project(_payload_int(payload, "id"), payload.get("name"))
+        except ProjectError as exc:
+            return _project_error(exc)
+
+    @app.post("/v1/system/projects/archive", response_model=None)
+    async def archive_project_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return set_archived(_payload_int(payload, "id"), payload.get("archived"))
+        except ProjectError as exc:
+            return _project_error(exc)
+
+    @app.post("/v1/system/projects/set-dataset", response_model=None)
+    async def set_project_dataset_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return set_dataset_stem(_payload_int(payload, "id"), payload.get("dataset_stem"))
+        except ProjectError as exc:
+            return _project_error(exc)
+
+    @app.post("/v1/system/projects/delete", response_model=None)
+    async def delete_project_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return await run_in_threadpool(
+                delete_project, _payload_int(payload, "id"), payload.get("mode")
+            )
+        except ProjectError as exc:
+            return _project_error(exc)
 
     @app.get("/v1/system/history/best", response_model=None)
     def read_history_best() -> dict[str, Any]:

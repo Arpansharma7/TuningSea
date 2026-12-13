@@ -52,6 +52,18 @@ window.TS = window.TS || {};
 
   let importing = false;
 
+  // Dataset rules A1/A2: the backend binding auto-creates a project when
+  // none is active, sets an empty project's data, or reports a conflict
+  // (project already has results on another dataset) for the user to settle.
+  function afterImport(result) {
+    const binding = result && result.project_binding;
+    if (!binding || !window.TS.projects) return;
+    window.TS.projects.noteBinding(binding);
+    if (binding.action === 'conflict') {
+      window.TS.projects.openImportConflict(binding, datasetStem());
+    }
+  }
+
   async function runImport(path) {
     if (!api.available() || !path || importing) return;
     importing = true;
@@ -60,7 +72,7 @@ window.TS = window.TS || {};
     state.error = null;
     try {
       const res = await api.importDataset(path);
-      if (api.ok(res)) { state.result = res.data; }
+      if (api.ok(res)) { state.result = res.data; afterImport(res.data); }
       else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
     } catch { state.error = { code: 'invalid_file' }; }
     finally { importing = false; }
@@ -74,7 +86,7 @@ window.TS = window.TS || {};
     state.error = null;
     try {
       const res = await api.exampleDataset();
-      if (api.ok(res)) { state.result = res.data; }
+      if (api.ok(res)) { state.result = res.data; afterImport(res.data); }
       else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
     } catch { state.error = { code: 'invalid_file' }; }
     if (window.TS.shell) window.TS.shell.render();

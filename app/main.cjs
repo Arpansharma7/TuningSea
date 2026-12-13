@@ -37,6 +37,9 @@ let quitting = false;
 let restartAttempts = 0;
 let restartTimer = null;
 const MAX_BACKEND_RESTARTS = 3;
+// Set when the backend refuses a newer-schema database (A4): restarting
+// would only loop, so main tells the renderer to show the plain screen.
+let backendTooNew = false;
 // Per-launch random token. Held ONLY in Electron main. Never sent to renderer.
 const launchToken = crypto.randomBytes(32).toString('hex');
 const indexUrl = pathToFileURL(path.join(desktopRoot, 'ui', 'index.html')).href;
@@ -164,7 +167,14 @@ function startBackend() {
     const text = chunk.toString('utf8');
     safeWrite(process.stdout, `[ts_backend] ${text}`);
     const m = text.match(/TS_READY (\d+)/);
-    if (m) backendPort = Number(m[1]);
+    if (m) { backendPort = Number(m[1]); backendTooNew = false; }
+    if (/TS_FATAL[^\n]*newer TuningSea/.test(text)) {
+      backendTooNew = true;
+      emitToRenderer('ts:event', {
+        type: 'backend_too_new',
+        message: 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.',
+      });
+    }
   });
   backendProc.stderr.on('data', (chunk) => {
     safeWrite(process.stderr, `[ts_backend:err] ${chunk.toString('utf8')}`);
@@ -185,8 +195,8 @@ function startBackend() {
     // A backend that ran healthily for a while earns a fresh restart budget;
     // a ready-then-instantly-crashing loop does not (ready alone never resets).
     if (Date.now() - startedAt > 60000) restartAttempts = 0;
-    const willRestart = !quitting && restartAttempts < MAX_BACKEND_RESTARTS;
-    emitToRenderer('ts:event', { type: 'backend_exit', code, signal, willRestart });
+    const willRestart = !quitting && !backendTooNew && restartAttempts < MAX_BACKEND_RESTARTS;
+    emitToRenderer('ts:event', { type: 'backend_exit', code, signal, willRestart, tooNew: backendTooNew });
     // Unexpected exit (not app quit): restart a bounded number of times so a
     // transient crash recovers, a broken install does not loop forever.
     if (willRestart) {
@@ -268,12 +278,15 @@ async function pushHfTokenToBackend(token) {
   } catch { return false; }
 }
 
-const HISTORY_QUERY_KEYS = new Set(['limit', 'offset', 'status', 'tier', 'repo_id', 'dataset_stem', 'query']);
+const HISTORY_QUERY_KEYS = new Set(['limit', 'offset', 'status', 'tier', 'repo_id', 'dataset_stem', 'query', 'project_id']);
 const ID_QUERY_ROUTES = new Map([
   ['GET /v1/system/training/job', 'id'],
   ['GET /v1/system/evaluation/scores', 'id'],
   ['GET /v1/system/exports/item', 'id'],
   ['GET /v1/system/history/runs/item', 'id'],
+  ['GET /v1/system/projects/item', 'id'],
+  ['GET /v1/system/training/jobs', 'project_id'],
+  ['GET /v1/system/library', 'project_id'],
   ['GET /v1/system/exports', 'run_id'],
 ]);
 
@@ -296,8 +309,12 @@ function queryAllowed(route, query) {
       if (!HISTORY_QUERY_KEYS.has(key)) return false;
       if (key === 'limit') return /^\d{1,3}$/.test(value) && Number(value) <= 200;
       if (key === 'offset') return /^\d{1,7}$/.test(value);
+      if (key === 'project_id') return /^\d+$/.test(value);
       return true;
     });
+  }
+  if (routeKey === 'GET /v1/system/projects') {
+    return entries.length === 1 && entries[0][0] === 'archived' && ['0', '1', 'all'].includes(entries[0][1]);
   }
   const idKey = ID_QUERY_ROUTES.get(routeKey);
   if (idKey) return entries.length === 1 && entries[0][0] === idKey && /^\d+$/.test(entries[0][1]);
@@ -344,6 +361,13 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/history/runs/item', { method: 'GET', path: '/v1/system/history/runs/item' }],
   ['GET /v1/system/history/projects', { method: 'GET', path: '/v1/system/history/projects' }],
   ['GET /v1/system/history/best', { method: 'GET', path: '/v1/system/history/best' }],
+  ['GET /v1/system/projects', { method: 'GET', path: '/v1/system/projects' }],
+  ['POST /v1/system/projects', { method: 'POST', path: '/v1/system/projects' }],
+  ['GET /v1/system/projects/item', { method: 'GET', path: '/v1/system/projects/item' }],
+  ['POST /v1/system/projects/rename', { method: 'POST', path: '/v1/system/projects/rename' }],
+  ['POST /v1/system/projects/archive', { method: 'POST', path: '/v1/system/projects/archive' }],
+  ['POST /v1/system/projects/set-dataset', { method: 'POST', path: '/v1/system/projects/set-dataset' }],
+  ['POST /v1/system/projects/delete', { method: 'POST', path: '/v1/system/projects/delete' }],
   ['POST /v1/system/diagnostics', { method: 'POST', path: '/v1/system/diagnostics' }],
   ['GET /v1/system/storage', { method: 'GET', path: '/v1/system/storage' }],
   ['POST /v1/system/storage/disk-check', { method: 'POST', path: '/v1/system/storage/disk-check' }],

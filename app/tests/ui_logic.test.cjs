@@ -376,6 +376,18 @@ test('AUDIT-12: first-run wizard is re-checked after an initial settings failure
   assert.equal(getCalls, 2, 'once checked, later re-checks are no-ops');
 });
 
+test('AUDIT-11: storage copy states exactly what moves and what stays', () => {
+  const settingsSrc = fs.readFileSync(path.join(UI, 'settings.js'), 'utf8');
+  assert.ok(!settingsSrc.includes('move everything (including those)'), 'no blanket move-everything claim');
+  assert.ok(!settingsSrc.includes('Move everything to'), 'confirm dialog must not promise a whole-root move');
+  assert.ok(settingsSrc.includes('moves only the app data folder'), 'separated-root case is called out');
+  assert.ok(settingsSrc.includes('stay where they are'), 'what stays behind is named');
+
+  const debt = fs.readFileSync(path.join(APP, '..', 'docs', 'TECHNICAL_DEBT.md'), 'utf8');
+  assert.ok(debt.includes('TD-20'), 'two-root move is tracked');
+  assert.ok(/two-root/i.test(debt), 'debt item names the two-root move');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

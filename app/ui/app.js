@@ -248,6 +248,7 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'train-start') { window.TS.training.startFlow(); return; }
+    if (action === 'train-start-lighter') { window.TS.training.startLighter(); return; }
     if (action === 'train-start-advanced') {
       if (window.TS.training.state.starting) return;
       window.TS.training.state.starting = true;

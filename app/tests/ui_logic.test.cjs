@@ -180,6 +180,61 @@ test('AUDIT-01: history detail for a stopping run offers no resume/start/open ac
   assert.doesNotMatch(html, /Resume training|Start again|Open in Library|Open in Evaluation/, 'stopping is not actionable yet');
 });
 
+test('AUDIT-03: failed OOM panel offers Resume and one-click lighter setting', () => {
+  const api = { available: () => true, startTraining: async () => ({ status: 200, data: fakeJob('running') }) };
+  const loaded = loadUiModule('training.js', { api, elements: {} });
+  const job = fakeJob('failed', {
+    error_code: 'out_of_memory',
+    error_plain: 'Training ran out of graphics memory. Your saved progress is safe.',
+    has_checkpoint: true,
+    resumable: true,
+    tier: 'medium',
+    project_id: 3,
+    lower_preset_offer: { tier: 'low', preset: { cutoff_len: 256 } },
+  });
+  loaded.TS.training.state.job = job;
+  const guided = loaded.TS.training.panelHtml();
+  assert.match(guided, /Try a lighter setting/);
+  assert.match(guided, /data-action="train-start-lighter"/);
+  assert.match(guided, />Resume</);
+  assert.match(guided, /data-action="train-resume"/);
+  assert.doesNotMatch(guided, /data-action="train-start"/, 'failed recovery must not silently start fresh at the same setting');
+
+  const runs = loaded.TS.training.runsJobHtml(job);
+  assert.match(runs, /Try a lighter setting/);
+  assert.match(runs, /Resume training/);
+});
+
+test('AUDIT-03: lighter start uses the offered tier for the failed run', async () => {
+  let payload = null;
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    startTraining: async (body) => {
+      payload = body;
+      return { status: 200, data: fakeJob('running', { tier: 'low' }) };
+    },
+    setPowerSave: async () => {},
+  };
+  const loaded = loadUiModule('training.js', { api, elements: {} });
+  loaded.TS.training.state.job = fakeJob('failed', {
+    error_code: 'out_of_memory',
+    has_checkpoint: true,
+    resumable: true,
+    tier: 'medium',
+    project_id: 3,
+    repo_id: 'org/model',
+    dataset_stem: 'stem',
+    lower_preset_offer: { tier: 'low', preset: { cutoff_len: 256 } },
+  });
+  await loaded.TS.training.startLighter();
+  assert.equal(payload.tier, 'low');
+  assert.equal(payload.repo_id, 'org/model');
+  assert.equal(payload.dataset_stem, 'stem');
+  assert.equal(payload.project_id, 3);
+  assert.equal(payload.goal, undefined, 'lighter start uses the offered preset tier, not the Guided goal preset');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

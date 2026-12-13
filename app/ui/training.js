@@ -55,6 +55,23 @@ window.TS = window.TS || {};
     return hasCheckpoint(job);
   }
 
+  // Backend OOM recovery offer (detailed_job): a genuinely lighter tier.
+  function lowerOffer(job) {
+    if (!job || job.status !== 'failed' || job.error_code !== 'out_of_memory') return null;
+    const offer = job.lower_preset_offer;
+    if (!offer || typeof offer.tier !== 'string' || !offer.tier || offer.tier === job.tier) return null;
+    return offer;
+  }
+
+  function recoveryButtons(job) {
+    const buttons = [];
+    const offer = lowerOffer(job);
+    if (offer) buttons.push(h.button('Try a lighter setting', 'train-start-lighter', 'big-action'));
+    if (resumable(job)) buttons.push(h.button('Resume', 'train-resume', offer ? '' : 'big-action'));
+    if (!buttons.length) buttons.push(h.button('Start again', 'train-start', 'big-action'));
+    return buttons.join(' ');
+  }
+
   function errorDetailHtml(job) {
     if (!job || !job.error_detail) return '';
     return `<details class="details"><summary>Show details</summary><pre class="log">${h.esc(job.error_detail)}</pre></details>`;
@@ -153,9 +170,8 @@ window.TS = window.TS || {};
         ${h.button('Start again', 'train-start', 'big-action')}</div>`;
     }
     if (job.status === 'failed') {
-      const label = hasCheckpoint(job) ? (S.errorRetry || 'Try again') : 'Start again';
       return `<div class="error-card" role="alert"><h2>${h.esc(S.errorsTitle || 'Something went wrong')}</h2>
-        <p>${h.esc(job.error_plain || '')}</p>${errorDetailHtml(job)}${h.button(label, 'train-start', 'big-action')}</div>`;
+        <p>${h.esc(job.error_plain || '')}</p>${errorDetailHtml(job)}${recoveryButtons(job)}</div>`;
     }
     if (job.status === 'completed') {
       return `<div class="found-box" role="status"><p><strong>${h.esc(S.trainDone || '')}</strong></p>
@@ -171,6 +187,9 @@ window.TS = window.TS || {};
     const controls = [];
     if (RUNNING.includes(job.status)) {
       controls.push(h.button('Pause', 'train-pause', 'ghost small'), h.button('Stop', 'train-stop', 'danger small'));
+    }
+    if (lowerOffer(job)) {
+      controls.push(h.button('Try a lighter setting', 'train-start-lighter', 'small'));
     }
     if (resumable(job)) {
       controls.push(h.button('Resume from saved progress', 'train-resume', 'small'));
@@ -306,6 +325,39 @@ window.TS = window.TS || {};
     } catch { /* ignore */ }
   }
 
+  // One-click OOM recovery: start the failed run's model/dataset/project at
+  // the backend-offered lighter tier (never the Guided goal preset).
+  async function startLighter() {
+    if (!api.available() || state.starting) return;
+    const job = state.job;
+    const offer = lowerOffer(job);
+    if (!job || !offer) return;
+    state.starting = true;
+    const errEl = h.$('#train-error');
+    try {
+      const payload = { repo_id: job.repo_id, dataset_stem: job.dataset_stem, tier: offer.tier };
+      if (job.project_id != null) payload.project_id = Number(job.project_id);
+      const res = await api.startTraining(payload);
+      if (res.status !== 200) {
+        const msg = (res.data && res.data.error && res.data.error.message) || 'Training could not start with the lighter setting.';
+        if (errEl) errEl.innerHTML = `<p><strong>${h.esc(h.simple().errorsTitle || 'Something went wrong')}</strong> ${h.esc(msg)}</p>`;
+        else h.toast(msg);
+        return;
+      }
+      state.job = res.data;
+      api.setPowerSave(true).catch(() => {});
+      state.batteryNote = '';
+      if (window.TS.shell) window.TS.shell.render();
+      poll();
+    } catch (err) {
+      const msg = 'Training could not start with the lighter setting.';
+      if (errEl) errEl.innerHTML = `<p><strong>${h.esc(h.simple().errorsTitle || 'Something went wrong')}</strong> ${h.esc(err && err.message ? err.message : msg)}</p>`;
+      else h.toast(msg);
+    } finally {
+      state.starting = false;
+    }
+  }
+
   // Original Runs progress card, fed by the real latest job (or an honest empty state).
   function runsJobHtml(job) {
     if (!job) {
@@ -324,8 +376,10 @@ window.TS = window.TS || {};
     const steps = stepLabels.map((label, i) => `<div class="step ${stepStates[i]}">${stepStates[i] === 'done' ? '✓ ' : `${i + 1} `}${h.esc(label)}</div>`).join('');
     const controls = [];
     if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost'), h.button('Stop', 'train-stop', 'danger'));
+    const offer = lowerOffer(job);
+    if (offer) controls.push(h.button('Try a lighter setting', 'train-start-lighter', ''));
     if (resumable(job)) controls.push(h.button('Resume training', 'train-resume', ''));
-    else if (RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
+    else if (!offer && RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     return `<div class="card-head"><div><div class="label">${h.esc(job.repo_id)}</div><h2>${headline}</h2></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
@@ -447,7 +501,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, panelHtml, advancedJobHtml,
-    poll, startFlow, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, panelHtml, advancedJobHtml,
+    poll, startFlow, startLighter, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

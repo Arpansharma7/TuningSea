@@ -789,3 +789,42 @@ h1, h2, h3 { font-weight: 600; }
    expanded because it was the only Archivo face; declare weight/stretch
    explicitly now that 400/600/700 exist for reading text. */
 .chrome-word { font-weight: 800; font-stretch: 125%; }
+
+/* ============================================================================
+   16. De-box (owner): surface separation by tint, shadow and hairlines.
+   One card treatment everywhere: raised tint + soft shadow, no outline.
+   Inner groups: spacing, hairline divider token, or sunken tint.
+   Controls keep visible boundaries (inputs, ghost buttons, dropzone).
+   ============================================================================ */
+:root {
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 28px rgb(0 0 0 / 0.22);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.5);
+  --divider: #2b2b2b;
+  --tint-danger: rgb(229 83 75 / 0.14);
+}
+[data-theme="light"] {
+  --shadow-card: 0 1px 2px rgb(31 41 55 / 0.07), 0 10px 28px rgb(31 41 55 / 0.09);
+  --shadow-dialog: 0 24px 64px rgb(31 41 55 / 0.22);
+  --divider: #d9d5cc;
+  --tint-danger: rgb(180 35 24 / 0.08);
+}
+
+/* Shell: centred as one unit only beyond shell width; content starts next
+   to the sidebar (no centred-column gap at wide windows). */
+.app-shell { max-width: calc(88px + var(--gap) + var(--content-advanced) + var(--space-3) * 2); }
+.page { margin-inline: 0; }
+
+/* Chrome without frames. */
+.titlebar { border: 0; border-bottom: 1px solid var(--divider); border-radius: 0; background: transparent; padding: 8px 2px; }
+.nav-item { border: 0; background: transparent; }
+.nav-item:hover { background: var(--surface-raised); }
+.page-head { border: 0; border-radius: 0; background: transparent; padding: 6px 0 18px; }
+
+/* The one card treatment; dialogs/toasts share the shadow language. */
+.card { border: 0; box-shadow: var(--shadow-card); }
+.modal-card { border: 0; box-shadow: var(--shadow-dialog); }
+.toast { border: 0; box-shadow: var(--shadow-card); }
+
+/* Row separation by hairline; spacing carries the grouping. */
+.project-row, .data-row, .model-row, .run-row, .library-row,
+.setting-row, .storage-row { border-top-color: var(--divider); }

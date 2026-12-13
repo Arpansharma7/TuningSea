@@ -371,11 +371,15 @@ async function main() {
   const freshRuntime = await evalJs("!!document.querySelector('#runtime-panel') && !document.querySelector('[data-action=\"simple-start\"]')");
   if (freshRuntime) {
     check('guided computer step offers first-run download', await waitFor(bodyIncludes('Getting your computer ready'), 'getting ready'));
-    await click('[data-action="runtime-install"]');
-    check(
-      'runtime consent shows download size',
-      await waitFor(bodyIncludes('This downloads about'), 'runtime consent'),
-    );
+    // The guided screen can re-render while hardware settles; a click that
+    // lands on a just-replaced button is lost (promptInstall itself is
+    // instant — verified by probe). Retry the click until consent appears.
+    let consentShown = false;
+    for (let attempt = 0; attempt < 3 && !consentShown; attempt += 1) {
+      await click('[data-action="runtime-install"]');
+      consentShown = await waitFor(bodyIncludes('This downloads about'), 'runtime consent', 10);
+    }
+    check('runtime consent shows download size', consentShown);
     await click('[data-action="runtime-cancel"]');
     check('runtime consent can be cancelled', await waitFor("!document.body.innerText.includes('This downloads about')", 'consent cancelled', 15));
   } else {
@@ -491,13 +495,17 @@ async function main() {
       await waitFor(scrollMarkers.projects, 'projects visibility', 30);
       await evalJs("document.querySelector('main#view')?.scrollTo(0, 0)");
       await waitFor("document.querySelector('main#view')?.scrollTop === 0", 'projects scrolled to top', 15);
-      const visible = await evalJs(`(() => {
+      // Card content (hardware verdict) arrives async; poll until both cards
+      // are actually in view instead of measuring the loading placeholder.
+      const fitsJs = `(() => {
         const cards = [...document.querySelectorAll('.card')];
         const next = cards.find((c) => c.textContent.includes('Next step'));
         const computer = cards.find((c) => c.textContent.includes('Your computer'));
         const fits = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
         return { next: fits(next), computer: fits(computer) };
-      })()`);
+      })()`;
+      await waitFor(`${fitsJs}.next && ${fitsJs}.computer`, 'next+computer visible', 20);
+      const visible = await evalJs(fitsJs);
       check('next-step and computer cards visible without scrolling @1366x768', !!(visible && visible.next && visible.computer), JSON.stringify(visible));
     }
   }

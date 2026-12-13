@@ -298,6 +298,43 @@ test('AUDIT-02: Runs form applies the Start again preset including project', () 
   assert.ok(appSrc.includes('history.startAgain'), 'app dispatch routes Start again through history');
 });
 
+test('AUDIT-06: estimate refresh reads the Advanced form values including quantization', async () => {
+  const calls = [];
+  const elements = {
+    '#train-repo': { value: 'org/model' },
+    '#train-stem': { value: 'support' },
+    '#train-tier': { value: 'medium' },
+    '#train-quant': { value: '8bit' },
+    '#train-estimate': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    trainingEstimate: async (payload) => {
+      calls.push(payload);
+      return { status: 200, data: { total_steps: 42, estimated_minutes: 9, large: false, message: 'About 42 steps' } };
+    },
+  };
+  const loaded = loadUiModule('training.js', { api, elements });
+  await loaded.TS.training.refreshEstimateFromDom();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].repo_id, 'org/model');
+  assert.equal(calls[0].dataset_stem, 'support');
+  assert.equal(calls[0].tier, 'medium');
+  assert.equal(calls[0].overrides.quantization, '8bit');
+  assert.match(elements['#train-estimate'].innerHTML, /42 steps/);
+
+  elements['#train-tier'].value = 'low';
+  elements['#train-quant'].value = '4bit';
+  await loaded.TS.training.refreshEstimateFromDom();
+  assert.equal(calls.length, 2, 'changing tier/quantization must not reuse the stale estimate');
+  assert.equal(calls[1].tier, 'low');
+  assert.equal(calls[1].overrides.quantization, '4bit');
+
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  assert.ok(appSrc.includes('refreshEstimateFromDom'), 'change/input dispatch refreshes the estimate');
+  assert.ok(appSrc.includes('train-tier') && appSrc.includes('train-quant'), 'tier and quantization changes are wired');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

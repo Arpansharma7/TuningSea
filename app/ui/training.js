@@ -78,9 +78,10 @@ window.TS = window.TS || {};
     return `<details class="details"><summary>Show details</summary><pre class="log">${h.esc(job.error_detail)}</pre></details>`;
   }
 
-  async function loadEstimate(repoId, stem, tier) {
+  async function loadEstimate(repoId, stem, tier, quant) {
     if (!api.available() || !repoId || !stem) { state.estimate = null; return null; }
-    const overrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
+    const goalOverrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
+    const overrides = quant ? { ...goalOverrides, quantization: quant } : goalOverrides;
     const key = [repoId, stem, tier, state.sampleRows || 0, JSON.stringify(overrides)].join('|');
     if (state.estimateKey === key && state.estimate) return state.estimate;
     state.estimateKey = key;
@@ -92,6 +93,29 @@ window.TS = window.TS || {};
       state.estimate = res && res.status === 200 ? res.data : null;
     } catch { state.estimate = null; }
     return state.estimate;
+  }
+
+  // Re-read the Advanced form controls and repaint the estimate in place.
+  async function refreshEstimateFromDom() {
+    const repoEl = h.$('#train-repo');
+    const stemEl = h.$('#train-stem');
+    const tierEl = h.$('#train-tier');
+    const quantEl = h.$('#train-quant');
+    const estEl = h.$('#train-estimate');
+    if (!repoEl && !stemEl && !tierEl && !quantEl) return null;
+    const repoId = repoEl ? repoEl.value : '';
+    const stem = stemEl ? String(stemEl.value || '').trim() : '';
+    const tier = tierEl ? tierEl.value || 'low' : 'low';
+    const quant = quantEl ? quantEl.value : '';
+    if (!repoId || !stem) {
+      state.estimate = null;
+      state.estimateKey = '';
+      if (estEl) estEl.innerHTML = '';
+      return null;
+    }
+    const estimate = await loadEstimate(repoId, stem, tier, quant);
+    if (estEl) estEl.innerHTML = estimateHtml();
+    return estimate;
   }
 
   function estimateHtml() {
@@ -490,7 +514,7 @@ window.TS = window.TS || {};
         <section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></section>
       </div>
     </div>`;
-    applyStartAgainForm();
+    if (applyStartAgainForm()) await refreshEstimateFromDom();
     if (state.job && ACTIVE.includes(state.job.status)) poll();
     h.finishRender(view);
   }
@@ -520,7 +544,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml, advancedJobHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml, advancedJobHtml,
     poll, startFlow, startLighter, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

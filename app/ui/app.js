@@ -358,9 +358,17 @@ window.TS = window.TS || {};
       window.TS.models.state.quantization = e.target.value;
       return;
     }
+    if (['train-repo', 'train-stem', 'train-tier', 'train-quant'].includes(e.target.id)) {
+      window.TS.training.refreshEstimateFromDom();
+      return;
+    }
     if (e.target.id !== 'data-file') return;
     const file = e.target.files && e.target.files[0];
     window.TS.data.handleDroppedFile(file);
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'train-stem') window.TS.training.refreshEstimateFromDom();
   });
 
   document.addEventListener('dragover', (e) => { e.preventDefault(); });

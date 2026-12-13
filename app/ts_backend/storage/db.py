@@ -19,7 +19,15 @@ from ..observability.logging import get_logger
 logger = get_logger("storage")
 
 # Highest version present in MIGRATIONS.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
+
+
+class SchemaTooNewError(RuntimeError):
+    """The database was written by a newer TuningSea than this app (A4).
+
+    Raised before anything is written: a newer database is never migrated,
+    downgraded or touched by this build.
+    """
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -120,6 +128,23 @@ MIGRATIONS: dict[int, str] = {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_exports_single_flight
         ON exports(run_id, kind)
         WHERE status IN ('queued', 'validating', 'running', 'verifying');
+    """,
+    5: """
+    CREATE TABLE IF NOT EXISTS projects (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        name         TEXT NOT NULL,
+        goal         TEXT NOT NULL DEFAULT '',
+        dataset_stem TEXT,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL,
+        archived     INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name_nocase
+        ON projects(name COLLATE NOCASE);
+    ALTER TABLE runs ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+    ALTER TABLE exports ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id);
+    CREATE INDEX IF NOT EXISTS idx_exports_project ON exports(project_id);
     """,
 }
 
@@ -229,27 +254,140 @@ def connect(data_dir: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _split_statements(sql: str) -> list[str]:
+    """Split a migration script into single statements (no executescript)."""
+    statements: list[str] = []
+    pending = ""
+    for chunk in sql.splitlines(keepends=True):
+        pending += chunk
+        if sqlite3.complete_statement(pending):
+            statement = pending.strip()
+            if statement:
+                statements.append(statement)
+            pending = ""
+    if pending.strip():
+        statements.append(pending.strip())
+    return statements
+
+
+def _backup_before_v5(conn: sqlite3.Connection, path: Path) -> Path:
+    """Copy the live v4 database beside itself and verify the copy (A5).
+
+    Uses SQLite's backup API after folding the WAL in. The backup is kept
+    forever (no automatic cleanup may delete it) and moves with the data
+    folder like any other file there. Any failure aborts the migration.
+    """
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error:
+        pass  # the backup API still copies committed content consistently
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    dest = path.parent / f"ts_backend.db.pre-v5-{stamp}.bak"
+    counter = 1
+    while dest.exists():
+        dest = path.parent / f"ts_backend.db.pre-v5-{stamp}-{counter}.bak"
+        counter += 1
+    try:
+        backup_conn = sqlite3.connect(dest, timeout=30.0)
+        try:
+            conn.backup(backup_conn)
+            integrity = backup_conn.execute("PRAGMA integrity_check").fetchone()[0]
+            version = int(backup_conn.execute("PRAGMA user_version").fetchone()[0])
+        finally:
+            backup_conn.close()
+    except (sqlite3.Error, OSError) as exc:
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise RuntimeError(
+            "TuningSea couldn't back up your data before updating it, so nothing was changed."
+        ) from exc
+    if integrity != "ok" or version != 4:
+        raise RuntimeError(
+            "TuningSea couldn't verify its backup before updating your data, so nothing was changed."
+        )
+    logger.info("pre-v5 database backup written", extra={"extra": {"backup": str(dest)}})
+    return dest
+
+
+def _backfill_projects(conn: sqlite3.Connection) -> None:
+    """One project per existing dataset stem (runs by stem, exports by run)."""
+    from ..projects.names import dedupe_project_name, normalize_name_key, sanitize_project_name
+
+    now = datetime.now(UTC).isoformat()
+    taken = {
+        normalize_name_key(str(row[0]))
+        for row in conn.execute("SELECT name FROM projects").fetchall()
+    }
+    stems = conn.execute(
+        "SELECT dataset_stem, MIN(started_at), MIN(id) FROM runs "
+        "GROUP BY dataset_stem ORDER BY MIN(started_at) IS NULL, MIN(started_at), MIN(id)"
+    ).fetchall()
+    for stem_raw, first_started, _first_id in stems:
+        stem = str(stem_raw)
+        name = dedupe_project_name(sanitize_project_name(stem), taken)
+        taken.add(normalize_name_key(name))
+        created = str(first_started) if first_started else now
+        cursor = conn.execute(
+            "INSERT INTO projects(name, goal, dataset_stem, created_at, updated_at, archived) "
+            "VALUES (?, '', ?, ?, ?, 0)",
+            (name, stem, created, created),
+        )
+        conn.execute("UPDATE runs SET project_id = ? WHERE dataset_stem = ?", (int(cursor.lastrowid), stem))
+    conn.execute(
+        "UPDATE exports SET project_id = (SELECT project_id FROM runs WHERE runs.id = exports.run_id)"
+    )
+
+
 def initialize(app_version: str, data_dir: Path | None = None) -> Path:
-    """Create or upgrade the database. Idempotent; forward-only."""
+    """Create or upgrade the database. Idempotent; forward-only.
+
+    The connection runs with ``isolation_level=None`` and every migration is
+    one explicit ``BEGIN IMMEDIATE`` … ``COMMIT`` transaction with statements
+    executed one by one, so a failure mid-migration rolls back cleanly. A
+    database newer than this build is refused before anything is written.
+    """
     target_dir = data_dir or resolve_data_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
     path = target_dir / "ts_backend.db"
-    conn = sqlite3.connect(path, timeout=30.0)
+    existed_before = path.exists() and path.stat().st_size > 0
+    conn = sqlite3.connect(path, timeout=30.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
         current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if current > SCHEMA_VERSION:
+            raise SchemaTooNewError(
+                "This data was made by a newer TuningSea. Update TuningSea to open it. "
+                "Nothing was changed."
+            )
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys = ON")
         for version in sorted(MIGRATIONS):
             if version <= current:
                 continue
+            if version == 5 and existed_before:
+                # Re-read: a chain starting below 4 has just landed on 4.
+                at_five_gate = int(conn.execute("PRAGMA user_version").fetchone()[0])
+                if at_five_gate == 4:
+                    _backup_before_v5(conn, path)
             sql = MIGRATIONS[version]
-            conn.executescript(sql)
-            conn.execute(
-                "INSERT INTO schema_migrations(version, applied, sql) VALUES (?, ?, ?)",
-                (version, datetime.now(UTC).isoformat(), sql),
-            )
-            conn.execute(f"PRAGMA user_version = {version}")
-            conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _split_statements(sql):
+                    conn.execute(statement)
+                if version == 5:
+                    _backfill_projects(conn)
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, applied, sql) VALUES (?, ?, ?)",
+                    (version, datetime.now(UTC).isoformat(), sql),
+                )
+                conn.execute(f"PRAGMA user_version = {version}")
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
             logger.info("migration applied", extra={"extra": {"version": version}})
 
         now = datetime.now(UTC).isoformat()
@@ -264,7 +402,6 @@ def initialize(app_version: str, data_dir: Path | None = None) -> Path:
                 "UPDATE app SET app_version = ?, schema_version = ?, updated_at = ? WHERE id = 1",
                 (app_version, SCHEMA_VERSION, now),
             )
-        conn.commit()
 
         applied = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if applied != SCHEMA_VERSION:

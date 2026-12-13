@@ -816,6 +816,10 @@ def set_location(raw_path: Any) -> dict[str, Any]:
             target,
             ignore=shutil.ignore_patterns(_POINTER_NAME, "*.json.tmp"),
             copy_function=shutil.copy2,
+            # The target folder may already exist (empty) — the user picked it
+            # in a folder dialog. Without this, Windows copytree raises
+            # [WinError 183] "Cannot create a file when that file already exists".
+            dirs_exist_ok=True,
         )
     except OSError as exc:
         if created_target:

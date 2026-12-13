@@ -5,6 +5,8 @@
 # Light deps (direct AND transitive) are exported from uv.lock at build time
 # with the heavy stack pruned, so the shipped light stack cannot drift from
 # the lock. Run `uv sync --locked` first so .venv has the pinned LlamaFactory.
+# transformers is pruned too (a direct pin since the 5.15.1 fix, but it still
+# ships via the first-run downloaded runtime, never as a bundled light dep).
 #
 # Usage: cd app; powershell -ExecutionPolicy Bypass -File scripts\build_runtime.ps1
 $ErrorActionPreference = 'Stop'
@@ -50,7 +52,7 @@ $constraints = Join-Path $env:TEMP 'tuningsea-light-constraints.txt'
 Push-Location $root
 try {
     uv export --locked --no-dev --no-hashes --no-emit-project `
-        --prune llamafactory --prune torch --prune torchvision --prune torchaudio --prune bitsandbytes `
+        --prune llamafactory --prune torch --prune torchvision --prune torchaudio --prune bitsandbytes --prune transformers `
         --output-file $constraints
     if ($LASTEXITCODE -ne 0) { throw "uv export of the light deps failed (exit $LASTEXITCODE)" }
     Write-Host "light deps exported from uv.lock (heavy stack pruned)"

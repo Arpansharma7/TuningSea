@@ -847,3 +847,7 @@ h1, h2, h3 { font-weight: 600; }
 .goal-option { border: 0; background: var(--surface-sunken); }
 .goal-option.sel { border: 0; background: var(--surface-raised); box-shadow: inset 0 0 0 2px var(--accent); }
 .guided-steps { grid-column: span 12; margin: 0; }
+
+/* 19. De-box Runs: log is an inner tinted group, not a nested box. Form
+   controls keep their borders; job/steps/chart inherit sections 16-17. */
+.log { background: var(--surface-sunken); border-radius: var(--radius-control); padding: var(--space-3); }

@@ -19,6 +19,7 @@ window.TS = window.TS || {};
     estimate: null,
     estimateKey: '',
     sampleRows: 0,
+    startAgain: null,  // pending Runs-form preset from history "Start again"
   };
 
   const TERMINAL = ['completed', 'failed', 'paused', 'stopped', 'interrupted'];
@@ -139,6 +140,23 @@ window.TS = window.TS || {};
       }
     } catch { /* backend restarting */ }
     return state.job;
+  }
+
+  // Apply a history "Start again" preset to the Runs form controls.
+  function applyStartAgainForm() {
+    const preset = state.startAgain;
+    if (!preset) return false;
+    const set = (id, value) => {
+      const el = h.$(`#${id}`);
+      if (el && value != null) el.value = String(value);
+    };
+    set('train-project', preset.project_id == null ? '' : preset.project_id);
+    set('train-repo', preset.repo_id || '');
+    set('train-stem', preset.dataset_stem || '');
+    set('train-tier', preset.tier || '');
+    set('train-quant', preset.quantization || '');
+    state.startAgain = null;
+    return true;
   }
 
   function panelHtml() {
@@ -472,6 +490,7 @@ window.TS = window.TS || {};
         <section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></section>
       </div>
     </div>`;
+    applyStartAgainForm();
     if (state.job && ACTIVE.includes(state.job.status)) poll();
     h.finishRender(view);
   }
@@ -501,7 +520,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, panelHtml, advancedJobHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml, advancedJobHtml,
     poll, startFlow, startLighter, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

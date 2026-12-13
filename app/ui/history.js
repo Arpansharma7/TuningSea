@@ -767,6 +767,25 @@ window.TS = window.TS || {};
     return run;
   }
 
+  // "Start again" for a run with nothing to resume: stash its form values
+  // (model/dataset/tier/quantization/project) for the Runs screen, then go
+  // there. The training module applies and clears the preset on render.
+  function startAgain(id) {
+    const run = findRun(id);
+    if (!run || !window.TS.training || !window.TS.training.state) return run;
+    window.TS.training.state.startAgain = {
+      repo_id: run.repo_id || '',
+      dataset_stem: run.dataset_stem || '',
+      tier: run.tier || '',
+      quantization: run.quantization || '',
+      project_id: run.project_id == null ? null : Number(run.project_id),
+    };
+    if (window.TS.shell && typeof window.TS.shell.navigate === 'function') {
+      window.TS.shell.navigate('runs');
+    }
+    return run;
+  }
+
   function openInLibrary(id) {
     const lib = window.TS.library;
     if (lib && lib.state) {
@@ -795,7 +814,7 @@ window.TS = window.TS || {};
     diagnosticsPanelHtml, saveDiagnostics,
     setFilters, openProject, clearFilter, applyFiltersFromDom,
     nextPage, prevPage, refresh,
-    openDetail, closeDetail, prepResume, resumeRun,
+    openDetail, closeDetail, prepResume, resumeRun, startAgain,
     openInLibrary, openInEvaluation,
     isResumable, lossesOf, progressOf, scoresOf,
   };

@@ -235,6 +235,69 @@ test('AUDIT-03: lighter start uses the offered tier for the failed run', async (
   assert.equal(payload.goal, undefined, 'lighter start uses the offered preset tier, not the Guided goal preset');
 });
 
+test('AUDIT-02: history Start again stashes the run preset and navigates to Runs', () => {
+  const navigated = [];
+  const trainingState = { job: fakeJob('failed') };
+  const loaded = loadUiModule('history.js', {
+    api: { available: () => true },
+    extraTs: {
+      training: { state: trainingState },
+      shell: { navigate: (route) => navigated.push(route), currentRoute: () => 'projects', render: () => {} },
+    },
+  });
+  const run = fakeJob('failed', {
+    id: 11,
+    repo_id: 'org/model',
+    dataset_stem: 'support',
+    tier: 'medium',
+    quantization: '8bit',
+    project_id: 3,
+    has_checkpoint: false,
+    resumable: false,
+  });
+  loaded.TS.history.state.detail = run;
+  loaded.TS.history.state.runs = [run];
+  const out = loaded.TS.history.startAgain(11);
+  assert.equal(out && out.id, 11);
+  assert.deepEqual(navigated, ['runs']);
+  assert.deepEqual(JSON.parse(JSON.stringify(trainingState.startAgain)), {
+    repo_id: 'org/model',
+    dataset_stem: 'support',
+    tier: 'medium',
+    quantization: '8bit',
+    project_id: 3,
+  });
+});
+
+test('AUDIT-02: Runs form applies the Start again preset including project', () => {
+  const elements = {
+    '#train-project': { value: '' },
+    '#train-repo': { value: '' },
+    '#train-stem': { value: '' },
+    '#train-tier': { value: 'low' },
+    '#train-quant': { value: '4bit' },
+  };
+  const loaded = loadUiModule('training.js', { api: { available: () => true }, elements });
+  loaded.TS.training.state.startAgain = {
+    repo_id: 'org/model',
+    dataset_stem: 'support',
+    tier: 'medium',
+    quantization: '8bit',
+    project_id: 3,
+  };
+  loaded.TS.training.applyStartAgainForm();
+  assert.equal(elements['#train-project'].value, '3');
+  assert.equal(elements['#train-repo'].value, 'org/model');
+  assert.equal(elements['#train-stem'].value, 'support');
+  assert.equal(elements['#train-tier'].value, 'medium');
+  assert.equal(elements['#train-quant'].value, '8bit');
+  assert.equal(loaded.TS.training.state.startAgain, null, 'preset is consumed once applied');
+
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  assert.ok(!appSrc.includes("navigate('training')"), 'Start again must not navigate to a non-route');
+  assert.ok(appSrc.includes('history.startAgain'), 'app dispatch routes Start again through history');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

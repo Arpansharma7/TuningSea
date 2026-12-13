@@ -388,6 +388,65 @@ test('AUDIT-11: storage copy states exactly what moves and what stays', () => {
   assert.ok(/two-root/i.test(debt), 'debt item names the two-root move');
 });
 
+function loadModelsForSelection({ active = null, detail = null, trainingJob = null, recommendation = null } = {}) {
+  const loaded = loadUiModule('models.js', {
+    api: { available: () => true },
+    extraTs: {
+      projects: {
+        state: { detail },
+        activeProject: () => active,
+        activeId: () => (active ? active.id : null),
+      },
+      training: { state: { job: trainingJob } },
+    },
+  });
+  loaded.TS.models.state.catalog = [{ id: 'b/model' }, { id: 'a/model' }, { id: 'c/model' }];
+  loaded.TS.models.state.download = {
+    installed: {
+      'a/model': { downloaded: true },
+      'b/model': { downloaded: true },
+      'c/model': { downloaded: false },
+    },
+  };
+  loaded.TS.models.state.recommendation = recommendation;
+  return loaded;
+}
+
+test('AUDIT-10: active project last-run model wins when still downloaded', () => {
+  const loaded = loadModelsForSelection({
+    active: { id: 3, models: ['b/model'] },
+    detail: { id: 3, runs: [{ repo_id: 'a/model' }] },
+    trainingJob: { project_id: 9, repo_id: 'b/model' },
+    recommendation: { model: { id: 'b/model' } },
+  });
+  assert.equal(loaded.TS.models.selectedModelId(), 'a/model');
+});
+
+test('AUDIT-10: recommendation wins over first downloaded when no active-project run', () => {
+  const loaded = loadModelsForSelection({ recommendation: { model: { id: 'a/model' } } });
+  assert.equal(loaded.TS.models.selectedModelId(), 'a/model');
+});
+
+test('AUDIT-10: undownloaded last-run/recommendation falls back to first downloaded', () => {
+  const loaded = loadModelsForSelection({
+    active: { id: 3, models: ['c/model'] },
+    detail: { id: 3, runs: [{ repo_id: 'c/model' }] },
+    recommendation: { model: { id: 'c/model' } },
+  });
+  assert.equal(loaded.TS.models.selectedModelId(), 'b/model', 'catalog-first downloaded');
+});
+
+test('AUDIT-10: Guided and Advanced training paths use selectedModelId', () => {
+  const trainingSrc = fs.readFileSync(path.join(UI, 'training.js'), 'utf8');
+  const guidedSrc = fs.readFileSync(path.join(UI, 'guided.js'), 'utf8');
+  const screensSrc = fs.readFileSync(path.join(UI, 'screens.js'), 'utf8');
+  assert.ok(!trainingSrc.includes('installedRepo()'), 'training must not pick its own model');
+  assert.ok(!guidedSrc.includes('installedRepo()'), 'guided must not pick its own model');
+  assert.ok(!screensSrc.includes('installedRepo()'), 'projects next-step must not pick its own model');
+  assert.ok(trainingSrc.includes('selectedModelId()'), 'training uses the shared selection');
+  assert.ok(trainingSrc.includes('firstDownloaded') === false, 'advanced render drops its private first-downloaded pick');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

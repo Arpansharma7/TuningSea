@@ -52,7 +52,7 @@ window.TS = window.TS || {};
     if (job && job.status === 'completed') return 'try';
     if (job) return 'train';
     if (!window.TS.data.state.result) return 'data';
-    if (!window.TS.models.installedRepo()) return 'goal';
+    if (!window.TS.models.selectedModelId()) return 'goal';
     return 'train';
   }
 

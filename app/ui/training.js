@@ -310,7 +310,8 @@ window.TS = window.TS || {};
     const errEl = h.$('#train-error');
     try {
       await window.TS.models.ensureDownloadStatus();
-      const repoId = window.TS.models.installedRepo();
+      await ensureJob();
+      const repoId = window.TS.models.selectedModelId();
       if (!repoId) { if (errEl) errEl.innerHTML = `<p>${h.esc(S.trainNeedModel || '')}</p>`; return; }
       const stem = window.TS.data.datasetStem();
       if (!stem) { if (errEl) errEl.innerHTML = `<p>${h.esc(S.trainNeedData || '')}</p>`; return; }
@@ -464,12 +465,12 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const tier = hw && hw.machine_sense ? hw.machine_sense.tier : 'low';
     const installedMap = (window.TS.models.state.download && window.TS.models.state.download.installed) || {};
-    const firstDownloaded = catalog.find((m) => installedMap[m.id] && installedMap[m.id].downloaded);
-    await loadEstimate(firstDownloaded && firstDownloaded.id, window.TS.data.datasetStem(), tier);
+    const selectedRepoId = window.TS.models.selectedModelId();
+    await loadEstimate(selectedRepoId, window.TS.data.datasetStem(), tier);
     if (h.isStale(generation)) return;
     const options = catalog.map((m) => {
       const dl = installedMap[m.id] && installedMap[m.id].downloaded;
-      const selected = firstDownloaded && m.id === firstDownloaded.id;
+      const selected = selectedRepoId && m.id === selectedRepoId;
       return `<option value="${h.esc(m.id)}" ${dl ? '' : 'disabled'} ${selected ? 'selected' : ''}>${h.esc(m.display_name)} (${(m.size_bytes / h.GB).toFixed(1)} GB)${dl ? '' : ' — not downloaded'}</option>`;
     }).join('');
     const gpu = hw ? hw.gpu : null;
@@ -484,7 +485,7 @@ window.TS = window.TS || {};
             ${((window.TS.projects && window.TS.projects.state.projects) || []).map((p) => `<option value="${h.esc(p.id)}" ${window.TS.projects && Number(window.TS.projects.activeId()) === Number(p.id) ? 'selected' : ''}>${h.esc(p.name)}</option>`).join('')}
           </select></div>
           <div class="field"><label for="train-repo">Model (downloaded models only)</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
-          ${firstDownloaded ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
+          ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
           <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name (from Add data)</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
           <div class="field" style="margin-top:10px"><label for="train-tier">Computer level (preset)</label><select id="train-tier">
             ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
@@ -523,8 +524,8 @@ window.TS = window.TS || {};
   async function guidedTrainHtml() {
     const S = h.simple();
     await window.TS.models.ensureDownloadStatus();
-    if (!state.job) await ensureJob();
-    const downloadedRepo = window.TS.models.installedRepo();
+    await ensureJob();
+    const downloadedRepo = window.TS.models.selectedModelId();
     const hwForTier = window.TS.machine && window.TS.machine.state.hardware;
     const tierForEstimate = hwForTier && hwForTier.machine_sense ? hwForTier.machine_sense.tier : 'low';
     await loadEstimate(downloadedRepo, window.TS.data.datasetStem(), tierForEstimate);

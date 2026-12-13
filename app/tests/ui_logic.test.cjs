@@ -453,6 +453,11 @@ test('AUDIT-04: training poll does not update a never-rendered panel', () => {
   assert.ok(!trainingSrc.includes('advancedJobHtml'), 'unused advanced renderer removed with its panel');
 });
 
+test('AUDIT-05: no orphan guided-goto-runs handler remains', () => {
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  assert.ok(!appSrc.includes('guided-goto-runs'), 'handler with no emitter removed');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

@@ -117,7 +117,6 @@ window.TS = window.TS || {};
       navigate('guided');
       return;
     }
-    if (action === 'guided-goto-runs') { navigate('runs'); return; }
     if (action === 'simple-start') { window.TS.guided.goTo('data'); return; }
     if (action === 'simple-data-continue') { window.TS.guided.goTo('goal'); return; }
     if (action === 'simple-back-data') { window.TS.guided.goTo('data'); return; }

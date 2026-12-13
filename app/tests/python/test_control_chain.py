@@ -19,7 +19,7 @@ sys.path.insert(0, str(APP / "scripts"))
 import control_chain as cc  # noqa: E402
 
 KNOWN_PRELOAD_UNUSED = {"spikeTraining"}  # TD-10 / AUDIT-09
-KNOWN_ORPHAN_HANDLERS = {"guided-goto-runs"}  # AUDIT-05
+KNOWN_ORPHAN_HANDLERS: set[str] = set()  # AUDIT-05 fixed
 KNOWN_UNRENDERED_IDS: set[str] = set()  # AUDIT-04 fixed
 KNOWN_API_NEVER_CALLED = {
     # Small dead bridge surface (AUDIT-09). The project CRUD functions are

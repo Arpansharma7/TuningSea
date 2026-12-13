@@ -268,12 +268,13 @@ async function pushHfTokenToBackend(token) {
   } catch { return false; }
 }
 
-const HISTORY_QUERY_KEYS = new Set(['limit', 'offset', 'status', 'tier', 'repo_id', 'dataset_stem', 'query']);
+const HISTORY_QUERY_KEYS = new Set(['limit', 'offset', 'status', 'tier', 'repo_id', 'dataset_stem', 'query', 'project_id']);
 const ID_QUERY_ROUTES = new Map([
   ['GET /v1/system/training/job', 'id'],
   ['GET /v1/system/evaluation/scores', 'id'],
   ['GET /v1/system/exports/item', 'id'],
   ['GET /v1/system/history/runs/item', 'id'],
+  ['GET /v1/system/projects/item', 'id'],
   ['GET /v1/system/exports', 'run_id'],
 ]);
 
@@ -296,8 +297,12 @@ function queryAllowed(route, query) {
       if (!HISTORY_QUERY_KEYS.has(key)) return false;
       if (key === 'limit') return /^\d{1,3}$/.test(value) && Number(value) <= 200;
       if (key === 'offset') return /^\d{1,7}$/.test(value);
+      if (key === 'project_id') return /^\d+$/.test(value);
       return true;
     });
+  }
+  if (routeKey === 'GET /v1/system/projects') {
+    return entries.length === 1 && entries[0][0] === 'archived' && ['0', '1', 'all'].includes(entries[0][1]);
   }
   const idKey = ID_QUERY_ROUTES.get(routeKey);
   if (idKey) return entries.length === 1 && entries[0][0] === idKey && /^\d+$/.test(entries[0][1]);
@@ -344,6 +349,13 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/history/runs/item', { method: 'GET', path: '/v1/system/history/runs/item' }],
   ['GET /v1/system/history/projects', { method: 'GET', path: '/v1/system/history/projects' }],
   ['GET /v1/system/history/best', { method: 'GET', path: '/v1/system/history/best' }],
+  ['GET /v1/system/projects', { method: 'GET', path: '/v1/system/projects' }],
+  ['POST /v1/system/projects', { method: 'POST', path: '/v1/system/projects' }],
+  ['GET /v1/system/projects/item', { method: 'GET', path: '/v1/system/projects/item' }],
+  ['POST /v1/system/projects/rename', { method: 'POST', path: '/v1/system/projects/rename' }],
+  ['POST /v1/system/projects/archive', { method: 'POST', path: '/v1/system/projects/archive' }],
+  ['POST /v1/system/projects/set-dataset', { method: 'POST', path: '/v1/system/projects/set-dataset' }],
+  ['POST /v1/system/projects/delete', { method: 'POST', path: '/v1/system/projects/delete' }],
   ['POST /v1/system/diagnostics', { method: 'POST', path: '/v1/system/diagnostics' }],
   ['GET /v1/system/storage', { method: 'GET', path: '/v1/system/storage' }],
   ['POST /v1/system/storage/disk-check', { method: 'POST', path: '/v1/system/storage/disk-check' }],

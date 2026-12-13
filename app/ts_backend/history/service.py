@@ -11,8 +11,8 @@ earlier slices already persist:
   a redacted 40-line log tail, the numeric checkpoint list, and
   ``hardware_snapshot`` (always ``None`` today: no per-run snapshot is stored,
   and the view reports that honestly instead of inventing one).
-- :func:`projects_summary` — "projects" derived by grouping runs on
-  ``dataset_stem``.
+- :func:`projects_summary` — summaries of the real ``projects`` rows
+  (schema v5; supersedes the old derived-by-stem grouping).
 - :func:`best_validation_run` — highest succeeded *validation* pass rate
   among completed runs, latest run winning ties. Held-out scores are never
   consulted for selection (that would leak the held-out split).
@@ -433,9 +433,13 @@ def _where_clause(
     repo_id: str | None,
     dataset_stem: str | None,
     query: str | None,
+    project_id: int | None = None,
 ) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
+    if project_id is not None:
+        clauses.append("project_id = ?")
+        params.append(project_id)
     for column, value in (
         ("status", status),
         ("tier", tier),
@@ -465,6 +469,7 @@ def run_history(
     repo_id: str | None = None,
     dataset_stem: str | None = None,
     query: str | None = None,
+    project_id: int | None = None,
 ) -> dict[str, Any]:
     """Filtered, paginated run history: ``{items, total, limit, offset}``.
 
@@ -482,7 +487,11 @@ def run_history(
     if dataset_stem is not None and validate_dataset_stem(dataset_stem) is None:
         raise HistoryError("invalid_filter", "dataset_stem is not a safe dataset name.")
     query = _validate_optional_str(query, "query")
-    where, params = _where_clause(status=status, tier=tier, repo_id=repo_id, dataset_stem=dataset_stem, query=query)
+    if project_id is not None:
+        project_id = require_int(project_id, "project_id", code="invalid_filter")
+    where, params = _where_clause(
+        status=status, tier=tier, repo_id=repo_id, dataset_stem=dataset_stem, query=query, project_id=project_id
+    )
     data_directory = Path(str(get_settings()["data_directory"]))
     conn = connect()
     try:
@@ -551,60 +560,15 @@ def _best_by_rate(candidates: list[tuple[float, str, int]]) -> tuple[float, str,
 
 
 def projects_summary() -> list[dict[str, Any]]:
-    """Projects derived from runs grouped by ``dataset_stem`` (no new schema).
+    """Real project summaries (schema v5), enriched like the old derived view.
 
-    Returns the projects as a list ordered by latest run activity
-    (``started_at`` DESC, ``id`` DESC). Each project carries ``dataset_stem``,
-    ``run_count``, per-status counts, the latest run id/status, the best
-    succeeded-validation pass rate (and its run id), and the sorted model
-    repo ids used.
+    Supersedes the slice-7 derived grouping: projects are rows in the
+    ``projects`` table; runs with no project are not invented into projects.
+    Kept as the implementation behind ``GET /v1/system/history/projects``.
     """
-    conn = connect()
-    try:
-        rows = conn.execute(
-            "SELECT id, repo_id, dataset_stem, status, started_at FROM runs ORDER BY started_at DESC, id DESC"
-        ).fetchall()
-        rates = _validation_rates(conn)
-    finally:
-        conn.close()
+    from ..projects.service import project_summaries  # lazy: avoids an import cycle
 
-    projects: dict[str, dict[str, Any]] = {}
-    order: list[str] = []
-    for row in rows:
-        stem = str(row["dataset_stem"])
-        project = projects.get(stem)
-        if project is None:
-            project = {
-                "dataset_stem": stem,
-                "run_count": 0,
-                "statuses": {},
-                "latest_run_id": int(row["id"]),
-                "latest_status": row["status"],
-                "best_validation_pass_rate": None,
-                "best_validation_run_id": None,
-                "models": set(),
-                "_candidates": [],
-            }
-            projects[stem] = project
-            order.append(stem)
-        project["run_count"] += 1
-        project["statuses"][row["status"]] = int(project["statuses"].get(row["status"], 0)) + 1
-        project["models"].add(str(row["repo_id"]))
-        rate = rates.get(int(row["id"]))
-        if rate is not None:
-            project["_candidates"].append((rate, str(row["started_at"] or ""), int(row["id"])))
-
-    result: list[dict[str, Any]] = []
-    for stem in order:
-        project = projects[stem]
-        best = _best_by_rate(project.pop("_candidates"))
-        if best is not None:
-            project["best_validation_pass_rate"] = best[0]
-            project["best_validation_run_id"] = best[2]
-        project["statuses"] = {k: project["statuses"][k] for k in sorted(project["statuses"])}
-        project["models"] = sorted(project["models"])
-        result.append(project)
-    return result
+    return project_summaries(archived="all")
 
 
 def best_validation_run() -> dict[str, Any] | None:

@@ -376,9 +376,16 @@ def overview() -> dict[str, Any]:
         "database": {
             "label": "App database and settings",
             "path": str(db_path()),
+            # Pre-migration .bak backups live beside the DB and count here (A5);
+            # they are never deleted by automatic cleanup.
             "bytes": dir_bytes(db_path())
             + dir_bytes(Path(str(db_path()) + "-wal"))
-            + dir_bytes(Path(str(db_path()) + "-shm")),
+            + dir_bytes(Path(str(db_path()) + "-shm"))
+            + sum(
+                dir_bytes(p)
+                for p in sorted(db_path().parent.glob("ts_backend.db.pre-v*.bak"))
+                if p.is_file()
+            ),
         },
     }
     counted_top: set[Path] = set()

@@ -505,6 +505,22 @@ test('AUDIT-08: active Selected/Viewing buttons render disabled', () => {
   assert.ok(historySrc.includes("'ghost small', active"), 'viewing button passes the active disabled flag');
 });
 
+test('AUDIT-09: spike-training chain and dead sample() helper are removed', () => {
+  const preload = fs.readFileSync(path.join(APP, 'preload.cjs'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(APP, 'main.cjs'), 'utf8');
+  const backendApp = fs.readFileSync(path.join(APP, 'ts_backend', 'app.py'), 'utf8');
+  const runtimeSetup = fs.readFileSync(path.join(APP, 'ts_backend', 'system', 'runtime_setup.py'), 'utf8');
+  const helpersSrc = fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8');
+  assert.ok(!preload.includes('spikeTraining'), 'preload spike helper removed');
+  assert.ok(!mainSrc.includes('/v1/system/runtime/spike-training'), 'main allowlist entry removed');
+  assert.ok(!backendApp.includes('spike-training') && !backendApp.includes('run_spike_training'), 'backend spike route removed');
+  assert.ok(!runtimeSetup.includes('def run_spike_training'), 'spike runner removed');
+  assert.ok(!runtimeSetup.includes('def _spike_yaml'), 'spike yaml helper removed');
+  assert.ok(runtimeSetup.includes('def _build_tiny_stage'), 'tiny stage builder kept for the smoke proof');
+  assert.ok(!helpersSrc.includes('function sample()'), 'dead sample() helper removed');
+  assert.ok(helpersSrc.includes('function sampleBadge()'), 'sample badge helper kept for the Data sample table');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

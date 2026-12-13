@@ -814,35 +814,6 @@ def _mark_installed(name: str, pkg: dict[str, Any], dist_name: str | None = None
         _marker_path().write_text(json.dumps(installed, indent=2), encoding="utf-8")
 
 
-def _spike_yaml(stage: Path, cuda: bool) -> Path:
-    quant = "quantization_bit: 4\n" if cuda else ""
-    precision = "fp16: true\n" if cuda else "fp16: false\nbf16: false\n"
-    yaml_path = stage / "train.yaml"
-    yaml_path.write_text(
-        f"""do_train: true
-model_name_or_path: {(stage / 'tiny-model').as_posix()}
-dataset: tiny_spike
-dataset_dir: {(stage / 'data').as_posix()}
-template: default
-cutoff_len: 64
-max_samples: 16
-per_device_train_batch_size: 2
-gradient_accumulation_steps: 1
-learning_rate: 0.001
-num_train_epochs: 1.0
-logging_steps: 1
-save_strategy: epoch
-output_dir: {(stage / 'out').as_posix()}
-overwrite_output_dir: true
-{precision}{quant}optim: adamw_torch
-report_to: []
-logging_first_step: true
-""",
-        encoding="utf-8",
-    )
-    return yaml_path
-
-
 def _tiny_rows() -> list[dict[str, str]]:
     return [
         {"instruction": "Say hello", "output": "hello there"},
@@ -899,63 +870,6 @@ def _build_tiny_stage(stage: Path, dataset_name: str) -> bool:
     )
     LlamaForCausalLM(config).save_pretrained(stage / "tiny-model")
     return cuda
-
-
-def run_spike_training() -> dict[str, Any]:
-    """Tiny LlamaFactory run_exp through a subprocess (packaging-spike proof).
-
-    Builds a random tiny Llama + tokenizer + 16-row dataset under app data,
-    then runs llamafactory-cli train (4-bit when CUDA is available, plain
-    full-precision on CPU). Returns loss lines, artifacts and log tails.
-    """
-    ensure_runtime_path()
-    stage = resolve_data_dir() / "spike-training"
-    if stage.exists():
-        shutil.rmtree(stage)
-
-    try:
-        cuda = _build_tiny_stage(stage, "tiny_spike")
-        import torch
-    except ImportError as exc:
-        return {"ok": False, "error": f"training runtime is not installed yet ({exc})", "stage_dir": str(stage)}
-
-    yaml_path = _spike_yaml(stage, cuda)
-    # Spike variant: same ordered paths, minus the app root (the child only
-    # needs LlamaFactory CLI, and bootstraps sys.path order-preservingly).
-    paths = runner_paths(include_app_root=False)
-    env = runner_env(paths)
-
-    # The embeddable interpreter ignores PYTHONPATH when a _pth file is present,
-    # so the child bootstraps its own sys.path (runtime site-packages first).
-    bootstrap = (
-        "import sys; "
-        f"sys.path[:0] = {paths!r}; "
-        "from llamafactory.cli import main; main()"
-    )
-    result = subprocess.run(
-        [sys.executable, "-X", "utf8", "-c", bootstrap, "train", str(yaml_path)],
-        capture_output=True,
-        text=True,
-        timeout=1800,
-        cwd=str(stage),
-        env=env,
-    )
-    combined = (result.stdout or "") + (result.stderr or "")
-    loss_lines = [ln.strip() for ln in combined.splitlines() if "'loss'" in ln][-8:]
-    artifacts = sorted(
-        str(p.relative_to(stage)) for p in (stage / "out").rglob("*") if p.is_file()
-    ) if (stage / "out").exists() else []
-    return {
-        "ok": result.returncode == 0 and bool(loss_lines),
-        "exit_code": result.returncode,
-        "cuda": cuda,
-        "torch_version": torch.__version__,
-        "loss_lines": loss_lines,
-        "artifacts": artifacts,
-        "stage_dir": str(stage),
-        "stdout_tail": (result.stdout or "")[-2000:],
-        "stderr_tail": (result.stderr or "")[-2000:],
-    }
 
 
 SMOKE_RUNNER_TEMPLATE = (

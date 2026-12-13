@@ -384,7 +384,6 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/diagnostics`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/hf-token`, method: 'POST', body: '{"token":"hf_synthetic"}' },
       { path: `${rtPath}/cancel`, method: 'POST', body: '{}' },
-      { path: `${rtPath}/spike-training`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/models/download`, method: 'GET' },
       { path: `${base}/v1/system/models/download/cancel`, method: 'POST', body: '{}' },
     ];

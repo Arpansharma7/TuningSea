@@ -330,6 +330,7 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/training/job', { method: 'GET', path: '/v1/system/training/job' }],
   ['POST /v1/system/training/stop', { method: 'POST', path: '/v1/system/training/stop' }],
   ['POST /v1/system/training/resume', { method: 'POST', path: '/v1/system/training/resume' }],
+  ['POST /v1/system/training/estimate', { method: 'POST', path: '/v1/system/training/estimate' }],
   ['POST /v1/system/evaluation/ask', { method: 'POST', path: '/v1/system/evaluation/ask' }],
   ['POST /v1/system/evaluation/score', { method: 'POST', path: '/v1/system/evaluation/score' }],
   ['POST /v1/system/evaluation/chat', { method: 'POST', path: '/v1/system/evaluation/chat' }],

@@ -232,6 +232,41 @@ def test_reconcile_marks_running_jobs_interrupted(data_dir: Path) -> None:
     assert "saved progress is safe" not in jobs[0]["error_plain"]
 
 
+def test_detailed_job_log_tail_hides_dataset_text_with_fake_secret(data_dir: Path) -> None:
+    secret = "FAKE-DATASET-SECRET-do-not-leak-67890"
+    conn = db.connect()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, preset_json, output_dir, log_path) "
+            "VALUES ('failed', 'Qwen/Qwen2.5-0.5B-Instruct', 'tiny', 'low', '4bit', '{}', ?, ?)",
+            (str(data_dir / "runs" / "9" / "output"), str(data_dir / "runs" / "9" / "train.log")),
+        )
+        job_id = int(cursor.lastrowid)
+        conn.commit()
+    finally:
+        conn.close()
+    log = data_dir / "runs" / "9" / "train.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(
+        "training example:\n"
+        "input_ids:\n[111, 222, 333]\n"
+        "inputs:\n"
+        f"question containing {secret}\n"
+        "labels:\n"
+        f"{secret} answer\n"
+        "[INFO|2026-01-01] after example\n"
+        "Traceback (most recent call last):\n"
+        "TypeError: synthetic failure\n",
+        encoding="utf-8",
+    )
+    job = jobs_mod.detailed_job(job_id)
+    assert job is not None
+    joined = "\n".join(job["log_tail"])
+    assert secret not in joined and "111, 222" not in joined
+    assert "[hidden]" in joined
+    assert job["error_detail"] is not None and secret not in job["error_detail"]
+
+
 def test_reconcile_with_checkpoint_says_progress_is_safe(data_dir: Path) -> None:
     output = data_dir / "runs" / "3" / "output"
     (output / "checkpoint-5").mkdir(parents=True)
@@ -437,6 +472,42 @@ def _stub_start_job(monkeypatch, data_dir: Path, measured_tier: str) -> dict:
     monkeypatch.setattr(jobs_mod, "_spawn", lambda job, args: spawned.update(job=job, args=args))
     monkeypatch.setattr(jobs_mod.model_download, "models_dir", lambda: Path(data_dir) / "models")
     return spawned
+
+
+def test_training_estimate_large_data_offers_sample(data_dir: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs_mod, "get_model", lambda repo_id: MODEL)
+    datasets = Path(data_dir) / "datasets"
+    datasets.mkdir(parents=True, exist_ok=True)
+    (datasets / "big-train.jsonl").write_text(
+        "".join(json.dumps({"instruction": "Q", "output": "A"}) + "\n" for _ in range(3000)), encoding="utf-8"
+    )
+    estimate = jobs_mod.training_estimate(MODEL["id"], "big", "low")
+    assert estimate["total_rows"] == 3000 and estimate["rows"] == 3000
+    assert estimate["total_steps"] == 750  # ceil(3000 / (1*4)) * 1 epoch (low)
+    assert estimate["estimated_minutes"] > 0
+    assert estimate["large"] is True and estimate["sample_rows"] == 500
+    assert "500-row sample" in estimate["message"]
+
+    sampled = jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=500)
+    assert sampled["rows"] == 500 and sampled["sample_applied"] == 500
+    assert sampled["total_steps"] == 125 and sampled["large"] is False
+
+    with pytest.raises(jobs_mod.JobError) as exc:
+        jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=50)
+    assert exc.value.code == "invalid_settings"
+
+
+def test_start_job_sample_rows_caps_max_samples(data_dir: Path, monkeypatch) -> None:
+    spawned = _stub_start_job(monkeypatch, data_dir, "low")
+    result = jobs_mod.start_job(
+        {"repo_id": MODEL["id"], "dataset_stem": "tiny", "tier": "low", "sample_rows": 500}
+    )
+    assert spawned["args"]["max_samples"] == 500
+    assert result["id"]
+
+    with pytest.raises(jobs_mod.JobError) as exc:
+        jobs_mod.start_job({"repo_id": MODEL["id"], "dataset_stem": "tiny", "tier": "low", "sample_rows": "500"})
+    assert exc.value.code == "invalid_settings"
 
 
 def test_start_job_caps_client_tier_to_measured(data_dir: Path, monkeypatch) -> None:

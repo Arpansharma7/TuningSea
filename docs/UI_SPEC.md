@@ -99,7 +99,7 @@ be louder than mono). Mockups in the scratch folder toggle A/B live.
 ## 4. Layout & shell
 
 ```
-┌ titlebar (56px): brand · [progress slot] · theme · (clock removed, V-01)
+┌ titlebar (56px): brand · [progress slot] · theme · (clock ≥1100px only)
 ├ sidebar 88px (kept concept): 8 icon+label items, Settings pinned bottom,
 │  global job indicator (download/training) as badge+label, min 44px targets
 └ main (sole scroll container)
@@ -107,9 +107,18 @@ be louder than mono). Mockups in the scratch folder toggle A/B live.
       24px gutters (16px <1100px width), vertical rhythm 16/24/32
 ```
 
-- Minimum window: **1100×700** (proposed; `main.cjs` is 1024×680 today —
-  change lands in Phase 2 with the ≤768px bottom-bar CSS removed or
-  repurposed honestly, V-02). Default stays 1440×900.
+- Minimum window: **960×600** (owner Phase 2 decision; implemented in
+  `main.cjs`). Default stays 1440×900. Verified at real CSS widths
+  960×600, 1093×614, 1280×720, 1536×864, 1920×1080 in both themes
+  (`phase2_matrix.cjs`): 0 main-pane horizontal overflow, 0 true-clipped
+  text at every size, pre- and post-change.
+- Width breakpoints (CSS px): **≥1100** full sidebar (88px, icon+label,
+  clock shown), 12-col grid within the 1100px content cap; **769–1099**
+  icons-only sidebar (64px, labels hidden but `aria-label` kept, clock
+  hidden), all cards/rows/compare collapse to one column, generic `.row`
+  wraps (fixes Settings Mode crowding); **≤768** legacy bottom-bar layout
+  retained (unreachable at the 960px window minimum). Height ≤699px keeps
+  the compact chrome rules. No horizontal scroll at any size ≥960×600.
 - Grid: Advanced uses 12-col within 1100px; rows fixed-height rhythm
   (title 1 line ellipsis, meta 1 line, action right) — no stretched cards
   (V-06/V-19). Guided is a single 720px column; secondary info (specs,
@@ -209,7 +218,9 @@ Move, Diagnostics — no mega-card, V-20).
 
 ## 10. Acceptance gates (Phases 1–6)
 
-Matrix (1100×700, 1366×768, 1440×900, 1920×1080 × 100/125/150% × dark/light,
+Matrix (real CSS widths 960×600, 1093×614, 1280×720, 1536×864, 1920×1080 —
+the last four are the CSS-pixel equivalents of 1366×768@125%, 1920×1080@
+150%/125% and native 1920×1080 — × dark/light, viewport-set not DSF-only,
 generated on demand to ignored `out/`, ≤12 before/after committed total):
 one scroll container; no h-overflow; no clipped text
 (`scrollWidth≤clientWidth` or ellipsis+tooltip present); visible focus on
@@ -225,7 +236,7 @@ UX fix truly needs one — listed and asked first.
 1. **Foundation:** tokens + components in `styles.css` (frozen-prefix rule
    lifted by owner for this task; restructure to token layer + components,
    classic-script/CSS-only, no behaviour change). 2. **Shell:** titlebar,
-   sidebar, layout, 1100×700 minimum. 3. **Guided flow** incl. stepper
+   sidebar, layout, 960×600 minimum. 3. **Guided flow** incl. stepper
    buttons + mode decision. 4. **Advanced screens.** 5. **Dialogs, toasts,
    empty/error/loading.** 6. **Polish & accessibility** (contrast/clip/
    focus automation in CI-style gates above).

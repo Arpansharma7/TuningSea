@@ -555,3 +555,201 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
   .storage-row { grid-template-columns: minmax(0, 1fr) auto; }
   .storage-row > div:last-child { grid-column: 1 / -1; }
 }
+
+/* ============================================================================
+   13. Foundation (Phase 1, owner-approved Option B). Append-only: tokens and
+   new component classes for Phases 2-6. Visible change in this phase is
+   limited to the border/muted contrast token fixes below (spec section 2);
+   body font, sizes and layouts switch in Phase 2. Hex literals are allowed
+   only inside the token blocks in this section (test-pinned).
+   ============================================================================ */
+
+/* 13a. Vendored Archivo reading weights (Option B; OFL in assets/fonts/). */
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/archivo-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/archivo-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/archivo-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/archivo-600-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('assets/fonts/archivo-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('assets/fonts/archivo-700-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* 13b. Semantic tokens (dark defaults; light overrides below). The border
+   and light-muted values fix sub-3:1 / sub-4.5:1 contrast (audit V-11). */
+:root {
+  --surface: #121212;
+  --surface-raised: #191919;
+  --surface-sunken: #0f0f0f;
+  --border: #6e6e6e;
+  --border-strong: #6e6e6e;
+  --line: #6e6e6e;
+  --outline: #6e6e6e;
+  --text: #e8e8e8;
+  --text-muted: #8b8b8b;
+  --text-faint: #9a9a9a;
+  --accent: #2563ff;
+  --accent-strong: #2563ff;
+  --success: #3fb96c;
+  --warning: #e3b341;
+  --danger: #ff6b63;
+  --on-accent: #ffffff;
+  --font-reading: 'Archivo', 'Segoe UI', Arial, sans-serif;
+  --font-data: 'Space Mono', ui-monospace, Menlo, Consolas, monospace;
+  --font-size-display: 40px;
+  --font-size-title: 28px;
+  --font-size-headline: 20px;
+  --font-size-body: 16px;
+  --font-size-body-sm: 14px;
+  --font-size-caption: 12px;
+  --line-height-body: 1.6;
+  --radius-control: 8px;
+  --radius-card-f: 12px;
+  --radius-sheet: 16px;
+  --motion-fast: 120ms;
+  --motion-normal: 200ms;
+  --z-chrome: 10;
+  --z-toast: 40;
+  --z-dialog: 50;
+  --z-skip-link: 60;
+  --z-tooltip: 70;
+  --content-guided: 720px;
+  --content-advanced: 1100px;
+}
+[data-theme="light"] {
+  --surface: #ecebe7;
+  --surface-raised: #f7f6f2;
+  --surface-sunken: #e6e5e0;
+  --border: #7c7a72;
+  --border-strong: #7c7a72;
+  --line: #7c7a72;
+  --outline: #7c7a72;
+  --text: #272725;
+  --text-muted: #5f5d57;
+  --text-faint: #5a5852;
+  --accent: #2563ff;
+  --accent-strong: #1e51d1;
+  --success: #137333;
+  --warning: #7a4d00;
+  --danger: #b42318;
+  --on-accent: #ffffff;
+}
+
+/* 13c. Foundation components (adopted by screens in Phases 2-5; unused in
+   Phase 1 except where a screen already matches). No hex here by design. */
+.ts-badge-sample, .ts-badge-soon {
+  display: inline-block;
+  margin: 4px 4px 0 0;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ts-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+.ts-skeleton {
+  min-height: 44px;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+.segmented-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+.segmented-control > button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+}
+.segmented-control > button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.segmented-control > button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.icon-btn-44 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.field-error-f {
+  color: var(--danger);
+  font-weight: 700;
+  font-size: var(--font-size-body-sm);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ts-skeleton { animation: none; }
+}

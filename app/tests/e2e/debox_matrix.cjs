@@ -66,12 +66,36 @@ async function main() {
     library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
     settings: "document.body.innerText.includes('Save storage location')",
   };
+  const guidedSteps = argv.includes('--guided-steps');
+  const stepMarkers = {
+    computer: "document.body.innerText.includes('Your computer can')",
+    data: "document.body.innerText.includes('Add your examples')",
+    goal: "document.body.innerText.includes('What should your model do')",
+    train: "document.body.innerText.includes('Train your model')",
+    try: "document.body.innerText.includes('Ask your model a question') || document.body.innerText.includes('Train a model first')",
+    save: "document.body.innerText.includes('Saved on this computer') || document.body.innerText.includes('Train a model first')",
+  };
   for (const theme of ['dark', 'light']) {
     await evalJs(`window.TS.h.applyTheme('${theme}')`);
     await sleep(300);
     for (const [w, h] of [[1920, 1080], [1366, 768]]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
       await sleep(400);
+      if (guidedSteps) {
+        for (const step of Object.keys(stepMarkers)) {
+          await evalJs("window.TS.shell.navigate('guided')");
+          await sleep(600);
+          await evalJs(`window.TS.guided.goTo('${step}')`);
+          await waitFor(stepMarkers[step], `guided-${step} ${w}x${h}`, 30);
+          await evalJs("document.querySelector('main#view')?.scrollTo(0,0)");
+          await sleep(450);
+          const overflowX = await evalJs("document.querySelector('main#view') ? document.querySelector('main#view').scrollWidth > document.querySelector('main#view').clientWidth + 1 : false");
+          console.log(`CAP guided-${step} ${theme} ${w}x${h} overflowX=${overflowX}`);
+          const shot = await send('Page.captureScreenshot', { format: 'png' });
+          fs.writeFileSync(path.join(outDir, `guided-${step}-${theme}-${w}x${h}.png`), Buffer.from(shot.result.data, 'base64'));
+        }
+        continue;
+      }
       for (const route of routes) {
         await evalJs(`window.TS.shell.navigate('${route}')`);
         await waitFor(markers[route], `${route} ${w}x${h}`, 30);

@@ -295,16 +295,16 @@ window.TS = window.TS || {};
     const s = S();
     const active = activeProject();
     if (active) {
-      return `<section class="card span-12"><div class="ts-banner" role="status">
+      return `<div class="ts-banner project-banner" role="status">
         <span><strong>${esc(String(s.projectCurrent || 'Project: {name}').replace('{name}', active.name))}</strong>
         <span class="meta"> · ${esc(goalLabel(active.goal))}</span></span>
         <span>${h.button(s.projectRename || 'Rename', `project-rename:${active.id}`, 'ghost small')}
-        ${h.button(s.projectChange || 'Change', 'project-change', 'ghost small')}</span></div></section>`;
+        ${h.button(s.projectChange || 'Change', 'project-change', 'ghost small')}</span></div>`;
     }
-    return `<section class="card span-12"><div class="ts-banner" role="status">
+    return `<div class="ts-banner project-banner" role="status">
       <span>${esc(s.projectNone || 'No project selected')}</span>
       <span>${h.button(s.projectNew || 'New project', 'project-new', 'small')}
-      ${h.button(s.projectChange || 'Change', 'project-change', 'ghost small')}</span></div></section>`;
+      ${h.button(s.projectChange || 'Change', 'project-change', 'ghost small')}</span></div>`;
   }
 
   // --- dialogs ---------------------------------------------------------- //

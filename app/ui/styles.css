@@ -861,3 +861,9 @@ h1, h2, h3 { font-weight: 600; }
    buttons (controls) unchanged. */
 .status::before { border: 0; background: currentColor; }
 .status.complete::before { background: currentColor; }
+
+/* 22. De-box Guided steps: verdict lights are solid discs (no ring), the
+   project banner is one tinted row (no card wrapper, no banner outline). */
+.light-dot { border: 0; }
+.ts-banner { border: 0; }
+.project-banner { grid-column: span 12; margin: 0; }

@@ -523,10 +523,20 @@ def start_export(run_id: Any, kind: Any, idempotency_key: Any) -> dict[str, Any]
             ):
                 conn.rollback()
                 continue
+            run_project_id = _run.get("project_id")
             cursor = conn.execute(
                 "INSERT INTO exports(run_id, kind, status, dest_path, staging_path, log_path, idempotency_key, "
-                "created_at) VALUES (?, ?, 'queued', ?, '', '', ?, ?)",
-                (run_id_int, kind_str, str(dest), idempotency_key, _now()),
+                "created_at, project_id) VALUES (?, ?, 'queued', ?, '', '', ?, ?, ?)",
+                (
+                    run_id_int,
+                    kind_str,
+                    str(dest),
+                    idempotency_key,
+                    _now(),
+                    run_project_id
+                    if isinstance(run_project_id, int) and not isinstance(run_project_id, bool)
+                    else None,
+                ),
             )
             export_id = int(cursor.lastrowid)
             staging = exports_dir() / ".staging" / f"export-{export_id}"
@@ -588,10 +598,28 @@ def list_exports(run_id: Any = None) -> list[dict[str, Any]]:
     return [_public(dict(row)) for row in rows]
 
 
-def library_items() -> list[dict[str, Any]]:
-    """Completed runs with a usable adapter, newest first (Library source)."""
+def library_items(project_id: int | None = None) -> list[dict[str, Any]]:
+    """Completed runs with a usable adapter, newest first (Library source).
+
+    With ``project_id`` only that project's runs are returned (Guided Save,
+    A10); without it behaviour is the global Advanced Library. Rows carry
+    the project name when linked so Advanced screens can show it.
+    """
+    if project_id is not None and (isinstance(project_id, bool) or not isinstance(project_id, int)):
+        raise ExportError("project_not_found", "We couldn't find that project.")
+    project_names: dict[int, str] = {}
+    conn = connect()
+    try:
+        try:
+            project_names = {
+                int(r[0]): str(r[1]) for r in conn.execute("SELECT id, name FROM projects").fetchall()
+            }
+        except Exception:  # noqa: BLE001 - pre-v5 database
+            project_names = {}
+    finally:
+        conn.close()
     items: list[dict[str, Any]] = []
-    for run in list_jobs(500):
+    for run in list_jobs(500, project_id=project_id):
         if run["status"] != "completed":
             continue
         adapter_dir = Path(run["output_dir"]) if run.get("output_dir") else Path()
@@ -612,6 +640,10 @@ def library_items() -> list[dict[str, Any]]:
                 "license": model.get("license"),
                 "template": model.get("template"),
                 "dataset_stem": run["dataset_stem"],
+                "project_id": run.get("project_id"),
+                "project_name": project_names.get(int(run.get("project_id")))
+                if isinstance(run.get("project_id"), int)
+                else None,
                 "tier": run["tier"],
                 "quantization": run["quantization"],
                 "started_at": run.get("started_at"),

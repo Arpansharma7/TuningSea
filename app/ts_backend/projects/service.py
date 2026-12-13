@@ -264,6 +264,71 @@ def get_active_project() -> dict[str, Any] | None:
     return None if project["archived"] else project
 
 
+def resolve_project_for_run(explicit: Any, dataset_stem: str) -> dict[str, Any] | None:
+    """Pick the project a new run belongs to and validate its dataset (A3).
+
+    An explicit ``project_id`` wins over the active project; either way a
+    project that already names a different dataset refuses the run with a
+    plain message — never a silent re-pointing.
+    """
+    if explicit is not None:
+        project = get_project(explicit)
+        if project["archived"]:
+            raise ProjectError("project_archived", "That project is archived. Unarchive it first.")
+    else:
+        project = get_active_project()
+    if project is not None:
+        current = project.get("dataset_stem")
+        if current and dataset_stem != current:
+            raise ProjectError(
+                "project_dataset_mismatch",
+                f"This project uses {current}. Pick that data or switch project.",
+            )
+    return project
+
+
+def apply_imported_dataset(stem_raw: Any) -> dict[str, Any]:
+    """Bind a freshly imported dataset to the active project (A1/A2).
+
+    No active project → auto-create one named from the file (deduped) and
+    activate it. Active project with runs on a different dataset → report a
+    conflict and change nothing (the UI asks new-vs-replace). Empty active
+    project → set its dataset silently.
+    """
+    stem = validate_dataset_stem(stem_raw)
+    if stem is None:
+        raise ProjectError("invalid_dataset_stem", "That data name can't be used. Choose the data again.")
+    active = get_active_project()
+    if active is None:
+        created = auto_create_project_for_dataset(stem)
+        return {"action": "created", "project": created, "conflict": None}
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT dataset_stem FROM runs WHERE project_id = ? ORDER BY started_at DESC, id DESC LIMIT 1",
+            (active["id"],),
+        ).fetchone()
+        run_count = int(
+            conn.execute("SELECT COUNT(*) FROM runs WHERE project_id = ?", (active["id"],)).fetchone()[0]
+        )
+    finally:
+        conn.close()
+    current = active.get("dataset_stem") or (str(row[0]) if row is not None else None)
+    if run_count > 0 and current and stem != current:
+        return {
+            "action": "conflict",
+            "project": active,
+            "conflict": {
+                "project_id": active["id"],
+                "existing_dataset_stem": current,
+                "imported_stem": stem,
+            },
+        }
+    if active.get("dataset_stem") != stem:
+        active = set_dataset_stem(active["id"], stem)
+    return {"action": "set", "project": active, "conflict": None}
+
+
 # --------------------------------------------------------------------------- #
 # summaries / detail (enriched like the old derived projects_summary)
 # --------------------------------------------------------------------------- #

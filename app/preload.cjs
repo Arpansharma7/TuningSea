@@ -78,7 +78,9 @@ contextBridge.exposeInMainWorld('tuningSea', {
   hasToken: () => ipcRenderer.invoke('ts:hasToken'),
   // slice 4: training jobs (same API for Simple and Advanced runs screens)
   startTraining: (payload) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/start', body: payload }),
-  trainingJobs: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/training/jobs' }),
+  trainingJobs: (projectId) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: projectId == null ? '/v1/system/training/jobs' : `/v1/system/training/jobs?project_id=${encodeURIComponent(String(projectId))}`,
+  }),
   trainingJob: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/training/job?id=${encodeURIComponent(String(id))}` }),
   stopTraining: (jobId, pause) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/stop', body: { job_id: jobId, pause } }),
   resumeTraining: (jobId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/resume', body: { job_id: jobId } }),
@@ -89,7 +91,9 @@ contextBridge.exposeInMainWorld('tuningSea', {
   evaluationScores: (runId) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/evaluation/scores?id=${encodeURIComponent(String(runId))}` }),
   chatModel: (runId, prompt) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/evaluation/chat', body: { run_id: runId, prompt } }),
   // slice 6: real library + adapter/merged exports
-  library: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/library' }),
+  library: (projectId) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: projectId == null ? '/v1/system/library' : `/v1/system/library?project_id=${encodeURIComponent(String(projectId))}`,
+  }),
   startExport: (runId, kind, idempotencyKey) => ipcRenderer.invoke('ts:request', {
     method: 'POST', path: '/v1/system/exports/start', body: { run_id: runId, kind, idempotency_key: idempotencyKey },
   }),

@@ -178,7 +178,14 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(helpersSrc.includes('function sampleBadge()') && helpersSrc.includes('sampleBadge,'), 'sample badge helper remains defined/exported');
   assert.ok(screensSrc.includes('projects-history') && !screensSrc.includes('Sample projects'), 'Projects screen renders real history, not sample projects');
   assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
-  assert.ok(screensSrc.includes('comingSoonButton'), 'unbuilt actions render disabled Coming soon buttons');
+  // Changed with real projects (schema v5): New project is a real dialog now,
+  // so screens.js no longer renders it as Coming soon; other unbuilt actions
+  // (GGUF/Ollama/Local API, GPU rows, privacy toggles) keep their badges.
+  assert.ok(screensSrc.includes('project-new') && !screensSrc.includes("comingSoonButton('New project')"), 'New project is a real action, not Coming soon');
+  assert.ok(app.includes('comingSoonButton'), 'remaining unbuilt actions still render disabled Coming soon buttons');
+  const projectsSrc = fs.readFileSync(path.join(ui, 'projects.js'), 'utf8');
+  assert.ok(projectsSrc.includes('bannerHtml') && projectsSrc.includes('openImportConflict'), 'projects module wires Guided banner and import conflict');
+  assert.ok(mainSrc.includes('newer TuningSea'), 'main surfaces the newer-schema refusal (A4)');
 
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(css.includes('compute-visual'), 'original compute-visual rule restored');

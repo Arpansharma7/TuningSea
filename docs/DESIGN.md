@@ -94,7 +94,7 @@ open questions in §11.
 | Guided: train | Start (gated), progress/ETA, pause/resume, battery note | Pipeline step labels are inferred, not backend stages | — | `training.js`; `test_training.py` |
 | Guided: try | Ask base-vs-tuned against newest completed run | — | — | `evaluation.js`; `test_evaluation.py` (Slice 5 REAL*) |
 | Guided: save | Saved path/size, adapter export + status | — | GGUF/Ollama/Local API formats (Library card) | `library.js`; `test_exports.py` (Slice 6 REAL) |
-| Projects | Next-step + machine cards, **real derived history** (projects/runs/detail), diagnostics save | — | **New project** | `screens.js`, `history.js`; `test_history.py`, `test_diagnostics.py`, packaged Slice-7 harness |
+| Projects | Next-step + machine cards, **real projects** (create/rename/archive/delete, detail), runs history + detail, diagnostics save | — | — | `screens.js`, `projects.js`, `history.js`; `test_projects.py`, `test_projects_binding.py`, `test_projects_migration.py`, dev e2e projects scenario |
 | Data | Dropzone/path import, example, template, real summary/preview | **Datasets table** (`sampleBadge`) — saved-datasets list backend does not exist yet (TD-11) | — | `data.js`; `test_import_data.py` |
 | Models | Catalog, fit estimate, quantization select (download param), download panel | — | — | `models.js`; `test_models.py` |
 | Runs | Start form (model/dataset/tier/quant selects), current job, loss chart, log, pause/stop/resume | Loss caption now conditional on trend | **GPU usage, GPU temperature** rows | `training.js`; `test_training.py` |
@@ -103,8 +103,8 @@ open questions in §11.
 | Settings | Mode switch, HF token save (when a gated model exists), storage location, **storage sizes per category + open-folder + guarded deletes (model/run/export) + move-data**, keep-last-checkpoint choice, machine card | — | **Privacy toggles ×4** (local-only, telemetry, recovery points, temperature) | `settings.js`, `storage_ops.py`; `test_storage_ops.py`, Node storage HTTP test, `storage_screenshots.cjs` |
 
 Rendered **Sample**: only the Data datasets table (badged). Rendered **Coming
-soon**: New project, GGUF/Ollama/Local API, GPU usage/temperature, privacy
-toggles ×4. `Math.random`: none anywhere in `app/ui`.
+soon**: GGUF/Ollama/Local API, GPU usage/temperature, privacy toggles ×4.
+`Math.random`: none anywhere in `app/ui`.
 
 **Slice 5 (Compare) — REAL\*** and **Slice 6 (Use/export) — REAL/REAL\***,
 traced UI → preload → main allowlist → routes → services → subprocess/disk.
@@ -133,7 +133,7 @@ Renderer (sandboxed, CSP `connect-src 'none'`) → preload named helpers →
 Electron main (256-bit launch token in memory only, exact route allowlist +
 per-route query rules + trusted-sender check, `safeStorage` HF token,
 backend lifecycle) → HTTP `127.0.0.1` + Bearer (Host/Origin validated) →
-FastAPI transport → feature services → SQLite v4 + filesystem. Training,
+FastAPI transport → feature services → SQLite v5 + filesystem. Training,
 inference and merged export run in subprocesses via `runner_env` (secrets
 stripped, `trust_remote_code=False`). Persisted run/score/export state
 machines use compare-and-swap transitions and boot reconciliation; resume
@@ -143,7 +143,8 @@ absolute run paths remain valid under both roots. Guided and Advanced share
 one backend/API/state; Simple copy lives in `ui/strings.js`. Progress is
 polled, not SSE. Decisions (formerly ADRs): (1) main owns token + allowlist;
 (2) CAS persisted state machines; (3) split storage roots; (4) subprocess
-runners, secret-free env; (5) derived projects, no new schema, validation-only
+runners, secret-free env; (5) real projects table (schema v5, 2026-12-14 —
+supersedes slice-7 derived projects; see “New project” below), validation-only
 best-run; (6) installer bundles light runtime, heavy stack downloads first-use.
 
 ### Contract IDs (test traceability)
@@ -170,6 +171,14 @@ Key behaviours carry stable IDs; tests reference them by name prefix
 | CTL-HIST-01 | Best-run selection uses similarity validation only, never held-out/structure | `test_CTL_HIST_01_*`, `test_best_validation_ignores_structure_*` |
 | CTL-GOAL-01 | Every Guided goal maps to a validated preset; unknown goals rejected | `test_goal_presets_*`, `test_start_job_applies_goal_*` |
 | CTL-PKG-01 | Packaging fails loudly without a complete 3.13.15 runtime | Node forge-gate test |
+| CTL-PROJ-01 | Project create/rename: name rules (trimmed 1–60, safe chars, NFC+casefold unique), goal must be a known Guided goal | `test_CTL_PROJ_01_*` |
+| CTL-PROJ-02 | v4→v5 migration: verified pre-v5 `.bak`, one atomic transaction (forced failure leaves working v4 + backup intact), one project per stem backfilled | `test_CTL_PROJ_02_*` |
+| CTL-PROJ-03 | Project delete: preview sizes, list-only vs files exactly as previewed, active/tampered refusals, partial-failure keeps unremoved rows | `test_CTL_PROJ_03_*` |
+| CTL-PROJ-04 | Binding: runs/exports stamp the active (or explicit) project, resume inherits, dataset mismatch refused at start, import auto-create/conflict rules | `test_CTL_PROJ_04_*`, `test_A1_*`, `test_A2_*` |
+| CTL-PROJ-05 | Archive/unarchive + `active_project_id` setting (archived/deleted active clears; archived cannot be activated) | `test_CTL_PROJ_05_*` |
+| CTL-PROJ-06 | Diagnostics bundles carry project **counts only** — names/goals never appear | `test_CTL_PROJ_06_*` |
+| CTL-STORAGE-02 | DB newer than SCHEMA_VERSION refuses to open and is never written | `test_CTL_STORAGE_02_*` |
+| CTL-STORAGE-03 | Every `connect()` enables `PRAGMA foreign_keys` (ON DELETE SET NULL depends on it) | `test_CTL_STORAGE_03_*` |
 
 ### Slice 8 — installer & first run (status)
 
@@ -253,11 +262,20 @@ Key behaviours carry stable IDs; tests reference them by name prefix
 
 ## New project — real projects (design note for approval, 2026-12-14)
 
-> **Status: design only, no code yet. Waiting for owner approval (and a
-> “next”) before implementation.** Branch: `feat/new-project` from `5ac7f45`
-> (merged revamp tree tip: `feat/ui-revamp-phase3` == `feat/storage-management`).
-> No merge to `main`. This supersedes decision (5) above (“derived projects,
-> no new schema”) only if approved.
+> **Status: implemented 2026-12-14 on `feat/new-project` (from `5ac7f45`,
+> merged revamp tree tip), awaiting PR review — not merged to `main`.**
+> Decisions D1–D4 all landed as the ★ recommendations. Owner amendments
+> A1–A10 are incorporated and supersede this note where they differ:
+> import-conflict ask (A1), auto-create on first Guided import (A2),
+> server-side start validation + Advanced Project select (A3), newer-schema
+> refusal screen (A4), `.bak` beside/counting with the DB and never
+> auto-deleted (A5), no project text in diagnostics/logs (A6), explicit
+> per-statement migration transactions + FK-on (A7), NFC+casefold uniqueness
+> (A8), partial-delete reporting (A9), Guided Try/Save project filters with
+> Advanced staying global (A10). Proof: commits in five groups (migration,
+> service/API, binding, UI, e2e+docs), each gate-green; dev e2e projects
+> scenario ALL PASS. This supersedes decision (5) above (“derived projects,
+> no new schema”).
 >
 > Grounded in today’s code: “projects” are derived by grouping runs on
 > `dataset_stem` (`history/service.py:projects_summary`, served at

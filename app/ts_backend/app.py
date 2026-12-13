@@ -33,6 +33,7 @@ from .models.download import status as model_download_status
 from .observability.logging import get_logger
 from .projects.service import (
     ProjectError,
+    apply_imported_dataset,
     create_project,
     delete_project,
     list_projects,
@@ -325,6 +326,26 @@ def create_app(
         # Sync handler: runs in the threadpool, subprocess does the training.
         return run_spike_training()
 
+    def _with_project_binding(result: dict[str, Any]) -> dict[str, Any]:
+        """Bind the imported dataset to the active project (A1/A2).
+
+        Auto-creates a project when none is active, sets an empty project's
+        dataset, and reports a conflict (changing nothing) when the active
+        project already has results on a different dataset. A binding
+        failure never fails the import itself — the files are already saved.
+        """
+        from pathlib import Path as _Path
+
+        stem = _Path(str(result.get("output_path") or "")).stem
+        if not stem:
+            return result
+        try:
+            result["project_binding"] = apply_imported_dataset(stem)
+        except Exception:  # noqa: BLE001 - import succeeded; binding is advisory here
+            logger.warning("project binding after import failed", extra={"extra": {"stage": "import"}})
+            result["project_binding"] = {"action": "error", "project": None, "conflict": None}
+        return result
+
     @app.post("/v1/system/datasets/import", response_model=None)
     async def import_dataset(request: Request) -> dict[str, Any] | JSONResponse:
         # Parse async, run the file work in the threadpool so health checks
@@ -336,14 +357,15 @@ def create_app(
         if not isinstance(path, str) or not path.strip():
             return _error(422, "invalid_path", "Choose a file first, then try again.")
         try:
-            return await run_in_threadpool(import_file, path)
+            result = await run_in_threadpool(import_file, path)
+            return _with_project_binding(result)
         except DatasetImportError as exc:
             return _error(422, exc.code, exc.message)
 
     @app.post("/v1/system/datasets/example", response_model=None)
     def import_example() -> dict[str, Any] | JSONResponse:
         try:
-            return import_example_data()
+            return _with_project_binding(import_example_data())
         except DatasetImportError as exc:
             return _error(422, exc.code, exc.message)
 
@@ -414,9 +436,17 @@ def create_app(
         except JobError as exc:
             return _error(422, exc.code, exc.message, exc.blockers)
 
-    @app.get("/v1/system/training/jobs")
-    def read_jobs() -> dict[str, Any]:
-        return {"jobs": list_jobs()}
+    @app.get("/v1/system/training/jobs", response_model=None)
+    def read_jobs(project_id: str = "") -> dict[str, Any] | JSONResponse:
+        if not project_id:
+            return {"jobs": list_jobs()}
+        parsed = _query_id(project_id)
+        if parsed is None:
+            return _error(400, "invalid_id", "Choose a project first, then try again.")
+        try:
+            return {"jobs": list_jobs(project_id=parsed)}
+        except JobError as exc:
+            return _error(404 if exc.code == "project_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.get("/v1/system/training/job", response_model=None)
     def read_job(id: str = "") -> dict[str, Any] | JSONResponse:
@@ -511,9 +541,17 @@ def create_app(
         except EvaluationError as exc:
             return _error(404 if exc.code == "job_not_found" else 422, exc.code, exc.message)
 
-    @app.get("/v1/system/library")
-    def read_library() -> dict[str, Any]:
-        return {"items": library_items()}
+    @app.get("/v1/system/library", response_model=None)
+    def read_library(project_id: str = "") -> dict[str, Any] | JSONResponse:
+        if not project_id:
+            return {"items": library_items()}
+        parsed = _query_id(project_id)
+        if parsed is None:
+            return _error(400, "invalid_id", "Choose a project first, then try again.")
+        try:
+            return {"items": library_items(project_id=parsed)}
+        except ExportError as exc:
+            return _error(404 if exc.code == "project_not_found" else 422, exc.code, exc.message, exc.blockers)
 
     @app.post("/v1/system/exports/start", response_model=None)
     async def start_export_route(request: Request) -> dict[str, Any] | JSONResponse:

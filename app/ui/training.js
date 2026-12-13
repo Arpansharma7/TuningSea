@@ -102,9 +102,15 @@ window.TS = window.TS || {};
   }
 
   async function ensureJob() {
+    // Follow the active project when one is selected (Guided binding);
+    // a remembered job from another project is never shown as current.
+    const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+    if (state.job && activeId != null && Number(state.job.project_id) !== Number(activeId)) {
+      state.job = null;
+    }
     if (state.job) return state.job;
     try {
-      const res = await api.trainingJobs();
+      const res = await api.trainingJobs(activeId == null ? undefined : activeId);
       const jobs = (res.data && res.data.jobs) || [];
       state.jobs = jobs;
       if (jobs.length) {
@@ -230,6 +236,8 @@ window.TS = window.TS || {};
       const goalOverrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
       const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
       const payload = { repo_id: repoId, dataset_stem: stem, tier, overrides: goalOverrides, goal };
+      const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+      if (activeId != null) payload.project_id = activeId;
       if (state.sampleRows) payload.sample_rows = state.sampleRows;
       const res = await api.startTraining(payload);
       if (res.status !== 200) {
@@ -324,6 +332,10 @@ window.TS = window.TS || {};
     if (h.isStale(generation)) return;
     await window.TS.machine.ensureHardware();
     if (h.isStale(generation)) return;
+    if (window.TS.projects) {
+      try { await window.TS.projects.loadProjects(); } catch { /* select stays empty */ }
+      if (h.isStale(generation)) return;
+    }
     await ensureJob();
     if (h.isStale(generation)) return;
     try {
@@ -348,6 +360,10 @@ window.TS = window.TS || {};
       <div class="grid">
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
+          <div class="field"><label for="train-project">Project</label><select id="train-project">
+            <option value=""${window.TS.projects && window.TS.projects.activeId() == null ? ' selected' : ''}>No project</option>
+            ${((window.TS.projects && window.TS.projects.state.projects) || []).map((p) => `<option value="${h.esc(p.id)}" ${window.TS.projects && Number(window.TS.projects.activeId()) === Number(p.id) ? 'selected' : ''}>${h.esc(p.name)}</option>`).join('')}
+          </select></div>
           <div class="field"><label for="train-repo">Model (downloaded models only)</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
           ${firstDownloaded ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
           <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name (from Add data)</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>

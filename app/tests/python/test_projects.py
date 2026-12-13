@@ -314,7 +314,7 @@ def test_CTL_PROJ_03_partial_file_failure_keeps_unremoved_rows(
     real_remove = storage_ops._remove_tree
 
     def flaky_remove(path: Path) -> int:
-        if str(second) in str(path):
+        if str(second) in path.parts:  # exact path segment, not a substring
             raise OSError("simulated failure")
         return real_remove(path)
 

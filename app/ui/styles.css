@@ -753,3 +753,34 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
 @media (prefers-reduced-motion: reduce) {
   .ts-skeleton { animation: none; }
 }
+
+/* ============================================================================
+   14. Phase 2 shell (owner-approved): 960x600 minimum window, icons-only
+   sidebar below 1100px, one-column content below 1100px, reading font.
+   Font weights actually used: 400 body, 600 headings, 700 buttons/strong,
+   800 wordmark (pre-existing); Space Mono remains for data/chart text.
+   ============================================================================ */
+body { font-family: var(--font-reading); font-variant-numeric: tabular-nums; }
+h1, h2, h3 { font-weight: 600; }
+.app-shell { max-width: none; }
+.page { width: 100%; max-width: var(--content-advanced); margin-inline: auto; }
+
+/* Narrow desktop (769-1099px CSS width): icons-only sidebar, quiet titlebar. */
+@media (min-width: 769px) and (max-width: 1099px) {
+  .workspace { grid-template-columns: 64px minmax(0, 1fr); }
+  .nav-item { min-height: 48px; padding: 6px 2px; }
+  .nav-item span { display: none; }
+  .clock-wrap { display: none; }
+}
+
+/* Below 1100px every card/row stack to one column; generic rows wrap so
+   button groups (e.g. Settings Mode) drop under copy instead of crushing. */
+@media (max-width: 1099px) {
+  .card, .card.span-4, .card.span-6, .card.span-8 { grid-column: span 12; }
+  .project-row, .data-row, .model-row, .run-row, .library-row { grid-template-columns: 1fr; }
+  .compare { grid-template-columns: 1fr; }
+  .page-head { flex-wrap: wrap; }
+  .row { flex-wrap: wrap; row-gap: var(--space-2); }
+  .row > * { min-width: 0; }
+  .row .button { white-space: nowrap; }
+}

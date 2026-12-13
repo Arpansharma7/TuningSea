@@ -275,6 +275,8 @@ const ID_QUERY_ROUTES = new Map([
   ['GET /v1/system/exports/item', 'id'],
   ['GET /v1/system/history/runs/item', 'id'],
   ['GET /v1/system/projects/item', 'id'],
+  ['GET /v1/system/training/jobs', 'project_id'],
+  ['GET /v1/system/library', 'project_id'],
   ['GET /v1/system/exports', 'run_id'],
 ]);
 

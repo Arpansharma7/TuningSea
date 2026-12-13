@@ -224,6 +224,7 @@ def _insert_starting_run(
     dataset_fingerprint: str | None = None,
     resume_of: int | None = None,
     source_job_id: int | None = None,
+    project_id: int | None = None,
 ) -> int:
     """Insert a STARTING row atomically with its paths already filled in.
 
@@ -256,8 +257,8 @@ def _insert_starting_run(
             )
         cursor = conn.execute(
             "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, "
-            "preset_json, output_dir, log_path, started_at, resume_of, dataset_fingerprint) "
-            "VALUES ('starting', ?, ?, ?, ?, ?, '', '', ?, ?, ?)",
+            "preset_json, output_dir, log_path, started_at, resume_of, dataset_fingerprint, project_id) "
+            "VALUES ('starting', ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?)",
             (
                 repo_id,
                 dataset_stem,
@@ -267,6 +268,7 @@ def _insert_starting_run(
                 _now(),
                 resume_of,
                 dataset_fingerprint,
+                project_id,
             ),
         )
         job_id = int(cursor.lastrowid)
@@ -293,10 +295,17 @@ def get_job(job_id: int) -> dict[str, Any] | None:
     return _row_to_job(row) if row else None
 
 
-def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
+def list_jobs(limit: int = 20, project_id: int | None = None) -> list[dict[str, Any]]:
+    if project_id is not None and (isinstance(project_id, bool) or not isinstance(project_id, int)):
+        raise JobError("project_not_found", "We couldn't find that project.")
     conn = connect()
     try:
-        rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        if project_id is None:
+            rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM runs WHERE project_id = ? ORDER BY id DESC LIMIT ?", (project_id, limit)
+            ).fetchall()
     finally:
         conn.close()
     return [_row_to_job(r) for r in rows]
@@ -1162,6 +1171,16 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     if goal_label is not None:
         # Guided goal preset underneath; explicit Advanced overrides win.
         overrides = {**goal_overrides(goal_label), **overrides}
+    # Project binding (A3): explicit project_id wins, else the active project;
+    # a project naming a different dataset refuses before anything starts.
+    from ..projects.service import ProjectError as _ProjectError
+    from ..projects.service import resolve_project_for_run
+
+    try:
+        project = resolve_project_for_run(payload.get("project_id"), stem)
+    except _ProjectError as exc:
+        raise JobError(exc.code, exc.message) from exc
+    project_id = int(project["id"]) if project is not None else None
     # Never trust the client tier blindly: measure server-side and cap the
     # request at the measured tier. Choosing below the measured tier (gentler
     # settings on a strong machine) stays allowed.
@@ -1194,7 +1213,17 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
         quantization_label=quant_label,
         preset=preset,
         dataset_fingerprint=json.dumps(dataset_fingerprints(stem, data_directory), sort_keys=True),
+        project_id=project_id,
     )
+    if project is not None and not project.get("dataset_stem"):
+        # First run under a project names its dataset (D2); later imports and
+        # starts are validated against it instead of silently re-pointing.
+        try:
+            from ..projects.service import set_dataset_stem
+
+            set_dataset_stem(project_id, stem)
+        except Exception:  # noqa: BLE001 - binding already stored on the run
+            pass
 
     output_dir = runs_dir() / str(job_id) / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1340,6 +1369,11 @@ def resume_job(job_id: int) -> dict[str, Any]:
         dataset_fingerprint=json.dumps(current_fingerprints, sort_keys=True),
         resume_of=job_id,
         source_job_id=job_id,
+        project_id=(
+            int(job["project_id"])
+            if isinstance(job.get("project_id"), int) and not isinstance(job.get("project_id"), bool)
+            else None
+        ),
     )
     output_dir = Path(job["output_dir"])
     log_path = Path(job["log_path"])

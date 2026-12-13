@@ -226,7 +226,7 @@ window.TS = window.TS || {};
   function detailHtml() {
     if (state.detailId == null) return '';
     if (state.detailLoading || !state.detail) {
-      return `<p class="muted">${h.dotMatrix('scan', 'Loading project')}Loading project…</p>`;
+      return `<div class="history-detail" id="project-detail"><p class="muted">${h.dotMatrix('scan', 'Loading project')}Loading project…</p></div>`;
     }
     const d = state.detail;
     const steps = d.steps || {};
@@ -393,6 +393,8 @@ window.TS = window.TS || {};
       h.toast(S().projectCreated || 'Project created.');
       await loadProjects();
       if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    } catch (err) {
+      formError(err && err.message ? err.message : 'Could not create the project. Try again.');
     } finally {
       state.busy = false;
     }
@@ -414,6 +416,8 @@ window.TS = window.TS || {};
       h.toast(S().projectRenamed || 'Project renamed.');
       await loadProjects();
       if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    } catch (err) {
+      formError(err && err.message ? err.message : 'Could not rename the project. Try again.');
     } finally {
       state.busy = false;
     }
@@ -632,6 +636,14 @@ window.TS = window.TS || {};
     }
   });
   document.addEventListener('keydown', (e) => {
+    // Enter in the name field submits explicitly (implicit form submission
+    // is unreliable inside a method="dialog" form).
+    if (e.key === 'Enter' && e.target && e.target.id === 'project-name') {
+      e.preventDefault();
+      if (state.dialogKind === 'create') submitCreate();
+      else if (state.dialogKind === 'rename') submitRename();
+      return;
+    }
     // Native <dialog> handles Esc/focus trap; restore focus after Esc closes.
     if (e.key === 'Escape' && state.returnFocusTo) {
       const back = state.returnFocusTo;

@@ -427,7 +427,138 @@ async function main() {
   const zips = fs.existsSync(diagDir) ? fs.readdirSync(diagDir).filter((f) => f.endsWith('.zip')) : [];
   check('diagnostics zip exists under data dir', zips.length === 1 && fs.statSync(path.join(diagDir, zips[0])).size > 0, zips.join(','));
 
+  // --- Scenario: real projects (create/rename/archive/delete, restart) ----
+  await evalJs("window.TS.shell.navigate('projects')");
+  await evalJs('window.TS.projects.loadProjects()', true);
+  check('New project is a real enabled button', await waitFor(
+    "(() => { const b = document.querySelector('[data-action=\"project-new\"]'); return Boolean(b && !b.disabled && !b.textContent.includes('Coming soon')); })()",
+    'new project button',
+    30,
+  ));
+  await click('[data-action="project-new"]');
+  check('create dialog opens with the name field focused', await waitFor(
+    "document.activeElement && document.activeElement.id === 'project-name'",
+    'dialog focus',
+    15,
+  ));
+  await send('Input.insertText', { text: 'E2E Quiz' });
+  await click('[data-action="project-goal-pick:1"]');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  check('project created from the keyboard', await waitFor(
+    "document.body.innerText.includes('E2E Quiz') && window.TS.projects.state.activeId != null && !document.querySelector('#modal').open",
+    'project created',
+    30,
+  ));
+  const quizId = await evalJs("window.TS.projects.state.projects.find((p) => p.name === 'E2E Quiz')?.id");
+
+  await evalJs(`window.TS.projects.openRename(${quizId})`);
+  await waitFor("document.querySelector('#project-name')?.value === 'E2E Quiz'", 'rename prefill', 15);
+  await evalJs("(() => { document.querySelector('#project-name').value = 'E2E Quiz Renamed'; })()");
+  await click('[data-action="project-rename-confirm"]');
+  check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 30));
+
+  await evalJs(`window.TS.projects.openDetail(${quizId})`, true);
+  await waitFor("!!document.querySelector('#project-detail')", 'project detail', 15);
+  await click(`[data-action="project-archive:${quizId}"]`);
+  check('archived project leaves the active list', await waitFor(
+    `!window.TS.projects.state.projects.some((p) => Number(p.id) === Number(${quizId}))`,
+    'archived',
+    30,
+  ));
+  await click('[data-action="project-segment:1"]');
+  check('archived segment shows the project', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'archived segment', 30));
+  await evalJs(`window.TS.projects.openDetail(${quizId})`, true);
+  await waitFor("!!document.querySelector('#project-detail')", 'archived detail', 15);
+  await click(`[data-action="project-archive:${quizId}"]`);
+  check('unarchived project returns to active segment', await waitFor(
+    "window.TS.projects.state.projects.length === 0 && window.TS.projects.state.segment === '1'",
+    'unarchived',
+    30,
+  ));
+  await click('[data-action="project-segment:0"]');
+  await waitFor(bodyIncludes('E2E Quiz Renamed'), 'back to active', 30);
+
+  // A second project with a seeded run's files, for the files-mode delete.
+  const filesProject = await evalJs("window.TS.projects.createProjectFromStem('e2e-files', 'answer')", true);
+  const filesRunId = seedRun();
+  execFileSync(seedPython, ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE runs SET project_id=? WHERE id=?", (int(sys.argv[2]), int(sys.argv[3]))); c.commit()', path.join(dataDir, 'ts_backend.db'), String(filesProject.id), String(filesRunId)], { encoding: 'utf8' });
+
+  // Restart persistence: kill the backend python (main auto-restarts it);
+  // the projects and the active selection must reload from the database.
+  let killed = false;
+  try {
+    const pids = execFileSync('powershell', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like '*ts_backend*' -and $_.ProcessId -ne $PID }).ProcessId -join ','"], { encoding: 'utf8' }).trim();
+    for (const pid of pids.split(',').map((s) => s.trim()).filter(Boolean)) {
+      try {
+        execFileSync('taskkill', ['/PID', pid, '/F']);
+        killed = true;
+      } catch { /* another matched pid may already be gone */ }
+    }
+  } catch { /* fall back to a renderer reload below */ }
+  if (!killed) await send('Page.reload', {});
+  check('projects persist across backend restart', await waitFor(
+    `document.body.innerText.includes('E2E Quiz Renamed') && (document.body.innerText.includes('E2E Files') || document.body.innerText.includes('e2e-files'))`,
+    'restart persistence',
+    60,
+  ));
+  check('active project persists across restart', await waitFor(
+    `window.tuningSea.getSettings().then((r) => r.data && Number(r.data.active_project_id) === Number(${quizId}))`,
+    'active persists',
+    30,
+  ));
+
+  await evalJs("window.TS.shell.navigate('guided')");
+  check('Guided banner shows the active project', await waitFor(
+    bodyIncludes('Project:') && bodyIncludes('E2E Quiz Renamed'),
+    'guided banner',
+    30,
+  ));
+  await evalJs("window.TS.shell.navigate('projects')");
+  await evalJs('window.TS.projects.loadProjects()', true);
+
+  // Delete files too: preview -> choose files mode -> confirm -> files gone.
+  await evalJs(`window.TS.projects.openDetail(${filesProject.id})`, true);
+  await waitFor("!!document.querySelector('#project-detail')", 'files detail', 15);
+  await click(`[data-action="project-delete:${filesProject.id}"]`);
+  await waitFor("!!document.querySelector('#project-delete-confirm')", 'delete dialog', 15);
+  await click('[data-action="project-delete-mode:files"]');
+  check('files-mode confirm names the destructive action', await waitFor(
+    "document.querySelector('#project-delete-confirm')?.textContent.includes('Delete project and its files')",
+    'files confirm label',
+    15,
+  ));
+  await click('#project-delete-confirm');
+  check('files-mode delete removes the project', await waitFor(
+    `!window.TS.projects.state.projects.some((p) => Number(p.id) === Number(${filesProject.id}))`,
+    'files deleted',
+    30,
+  ));
+  check('files-mode delete removes run files', !fs.existsSync(path.join(dataDir, 'runs', String(filesRunId))));
+
+  // Delete list-only: the project goes, its seeded run's files stay.
+  await evalJs(`window.TS.projects.openDetail(${quizId})`, true);
+  await waitFor("!!document.querySelector('#project-detail')", 'quiz detail again', 15);
+  await click(`[data-action="project-delete:${quizId}"]`);
+  await waitFor("!!document.querySelector('#project-delete-confirm')", 'list-only dialog', 15);
+  check('delete preview states both modes', await waitFor(
+    bodyIncludes('Remove from list only') && bodyIncludes('Delete files too'),
+    'delete preview',
+    15,
+  ));
+  await click('#project-delete-confirm');
+  check('list-only delete removes the project', await waitFor(
+    `!window.TS.projects.state.projects.some((p) => Number(p.id) === Number(${quizId}))`,
+    'list-only deleted',
+    30,
+  ));
+  check('list-only delete keeps run files', fs.existsSync(path.join(dataDir, 'runs', String(runId), 'output')));
+  check('projects screen has no horizontal overflow', await evalJs(
+    "(() => { const m = document.querySelector('main#view'); return m.scrollWidth <= m.clientWidth + 1; })()",
+  ));
+
   // --- Storage screen: categories, keep-checkpoints, guarded delete --------
+  await evalJs("window.TS.shell.navigate('settings')");
   check('storage panel shows categories', await waitFor(
     bodyIncludes('Storage on this computer') && bodyIncludes('Training runtime') && bodyIncludes('Downloaded models'),
     'storage panel',

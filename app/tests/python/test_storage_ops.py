@@ -251,6 +251,20 @@ def test_move_copies_verifies_switches_and_removes_old(tmp_path, monkeypatch):
     assert row[0].startswith(str(target)) and row[1].startswith(str(target))
 
 
+def test_move_into_preexisting_empty_folder(tmp_path, monkeypatch):
+    # Folder-dialog picks usually pre-create the folder: copytree must accept
+    # an existing EMPTY target (Windows raised [WinError 183] without
+    # dirs_exist_ok=True when the user picked an existing empty folder).
+    old, _run_id, _job_dir = _seed_movable_root(tmp_path, monkeypatch)
+    target = tmp_path / "picked folder (dont delete)"
+    target.mkdir(parents=True)
+
+    result = storage_ops.set_location(str(target))
+    assert result["moved"] is True
+    assert (target / "ts_backend.db").exists()
+    assert not old.exists()
+
+
 def test_move_refuses_active_run_and_nonempty_target(tmp_path, monkeypatch):
     old, run_id, job_dir = _seed_movable_root(tmp_path, monkeypatch)
     target = tmp_path / "dest"

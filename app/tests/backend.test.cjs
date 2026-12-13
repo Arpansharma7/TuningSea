@@ -62,7 +62,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
-  for (const f of ['archivo-800-latin.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
+  for (const f of ['archivo-800-latin.woff2', 'archivo-400-latin.woff2', 'archivo-400-latin-ext.woff2', 'archivo-600-latin.woff2', 'archivo-600-latin-ext.woff2', 'archivo-700-latin.woff2', 'archivo-700-latin-ext.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
     assert.ok(fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `vendored font ${f} exists`);
   }
 
@@ -188,6 +188,36 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(!fs.existsSync(path.join(desktopRoot, 'scripts', 'sync-ui.cjs')), 'sync-ui removed');
   assert.ok(!fs.existsSync(path.join(desktopRoot, '..', 'WEB', 'app.js')), 'mock frontend removed');
   assert.ok(!fs.existsSync(path.join(desktopRoot, 'slice0')), 'slice0 folder folded into ui/');
+});
+
+// Phase 1 foundation (Option B): hex only inside token definitions in the
+// appended foundation section, and border tokens meet 3:1 UI contrast.
+// Reason for test change: guards TC acceptance rule for new CSS without
+// rewriting legacy sections in the foundation phase.
+test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
+  const css = fs.readFileSync(path.join(desktopRoot, 'ui', 'styles.css'), 'utf8');
+  const section = css.split('13. Foundation')[1];
+  assert.ok(section, 'foundation section 13 present');
+  const withoutTokens = section
+    .replace(/:root\s*\{[^}]*\}/g, '')
+    .replace(/\[data-theme="light"\]\s*\{[^}]*\}/g, '');
+  assert.ok(!/#[0-9a-f]{3,8}\b/i.test(withoutTokens), 'no hex outside token definitions in section 13');
+  assert.ok(css.includes('archivo-400-latin.woff2') && css.includes('archivo-700-latin-ext.woff2'), 'Archivo reading faces wired');
+  const lum = (hex) => {
+    const h = hex.replace('#', '');
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const darkBorder = /--border:\s*(#[0-9a-f]{6})/i.exec(section)[1];
+  const lightBlock = section.split('[data-theme="light"]')[1];
+  const lightBorder = /--border:\s*(#[0-9a-f]{6})/i.exec(lightBlock)[1];
+  assert.ok(ratio(darkBorder, '#191919') >= 3, `dark border ${darkBorder} meets 3:1 on raised surface`);
+  assert.ok(ratio(lightBorder, '#f7f6f2') >= 3, `light border ${lightBorder} meets 3:1 on raised surface`);
 });
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {

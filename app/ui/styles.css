@@ -784,3 +784,8 @@ h1, h2, h3 { font-weight: 600; }
   .row > * { min-width: 0; }
   .row .button { white-space: nowrap; }
 }
+
+/* 15. Hero wordmark restoration: previous versions rendered Archivo 800
+   expanded because it was the only Archivo face; declare weight/stretch
+   explicitly now that 400/600/700 exist for reading text. */
+.chrome-word { font-weight: 800; font-stretch: 125%; }

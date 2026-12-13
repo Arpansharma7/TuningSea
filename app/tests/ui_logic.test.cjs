@@ -447,6 +447,12 @@ test('AUDIT-10: Guided and Advanced training paths use selectedModelId', () => {
   assert.ok(trainingSrc.includes('firstDownloaded') === false, 'advanced render drops its private first-downloaded pick');
 });
 
+test('AUDIT-04: training poll does not update a never-rendered panel', () => {
+  const trainingSrc = fs.readFileSync(path.join(UI, 'training.js'), 'utf8');
+  assert.ok(!trainingSrc.includes('adv-train-panel'), 'no dead panel query remains');
+  assert.ok(!trainingSrc.includes('advancedJobHtml'), 'unused advanced renderer removed with its panel');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

@@ -222,38 +222,6 @@ window.TS = window.TS || {};
     return '';
   }
 
-  function advancedJobHtml(job) {
-    if (!job) return '<p class="muted">No training runs yet.</p>';
-    const losses = lossesOf(job);
-    const pct = pctOf(job);
-    const controls = [];
-    if (RUNNING.includes(job.status)) {
-      controls.push(h.button('Pause', 'train-pause', 'ghost small'), h.button('Stop', 'train-stop', 'danger small'));
-    }
-    if (lowerOffer(job)) {
-      controls.push(h.button('Try a lighter setting', 'train-start-lighter', 'small'));
-    }
-    if (resumable(job)) {
-      controls.push(h.button('Resume from saved progress', 'train-resume', 'small'));
-    }
-    if (TERMINAL.includes(job.status)) {
-      controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
-    }
-    const gpu = window.TS.machine && window.TS.machine.state.hardware ? window.TS.machine.state.hardware.gpu : null;
-    return `<div class="card-head"><div><div class="label">Run #${h.esc(job.id)} · ${h.esc(job.status)}</div><h2>${h.esc(job.repo_id)}</h2></div><div class="big">${pct}%</div></div>
-      <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}${job.eta_minutes != null ? ` · about ${h.esc(job.eta_minutes)} min left` : ''}</div>
-      ${h.meter(pct, true, `Training progress: ${pct}%`)}
-      <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><span>${controls.join(' ')}</span></div>
-      ${job.error_plain ? `<p class="meta"><strong>${h.esc(job.error_code || 'failed')}:</strong> ${h.esc(job.error_plain)}</p>` : ''}
-      <div class="metric"><div class="row"><span>Dataset</span><span>${h.esc(job.dataset_stem)}</span></div></div>
-      <div class="metric"><div class="row"><span>Preset</span><span>${h.esc(job.quantization)} · cutoff ${h.esc(job.preset.cutoff_len)} · lr ${h.esc(job.preset.learning_rate)} · epochs ${h.esc(job.preset.epochs)}</span></div></div>
-      ${gpu ? `<div class="metric"><div class="row"><span>Graphics memory (VRAM)</span><span>${gpu.vram_free_bytes != null ? `${h.gb(gpu.vram_total_bytes - gpu.vram_free_bytes)} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>` : ''}
-      ${losses.length > 1 ? `<div class="label" style="margin-top:10px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss' })}` : ''}
-      ${errorDetailHtml(job)}
-      <details class="details"><summary>Logs</summary><pre class="log">${h.esc((job.log_tail || []).join('\n'))}</pre></details>
-      <div class="meta">Output: ${h.esc(job.output_dir)} · ${hasCheckpoint(job) ? 'Resume uses the latest checkpoint in this folder.' : 'Nothing was saved yet — use Start training above to start again.'}</div>`;
-  }
-
   function poll() {
     clearTimeout(state.timer);
     const epoch = ++state.pollGen;
@@ -284,8 +252,6 @@ window.TS = window.TS || {};
         if (freshJob) state.job = freshJob;
         const panel = h.$('#train-panel');
         if (panel) panel.innerHTML = panelHtml();
-        const advPanel = h.$('#adv-train-panel');
-        if (advPanel && state.job) advPanel.innerHTML = advancedJobHtml(state.job);
         const runsPanel = h.$('#runs-job-panel');
         if (runsPanel) runsPanel.innerHTML = runsJobHtml(state.job);
         const terminal = state.job && TERMINAL.includes(state.job.status);
@@ -545,7 +511,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml, advancedJobHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml,
     poll, startFlow, startLighter, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

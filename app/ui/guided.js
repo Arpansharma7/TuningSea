@@ -30,7 +30,7 @@ window.TS = window.TS || {};
       const cls = i === idx ? 'active' : i < idx ? 'done' : '';
       return `<div class="step ${cls}">${i < idx ? '✓ ' : `${i + 1} `}${h.esc(label)}</div>`;
     }).join('');
-    return `<section class="card span-12"><div class="steps" aria-label="Guided steps" style="margin:0">${steps}</div></section>`;
+    return `<div class="steps guided-steps" aria-label="Guided steps">${steps}</div>`;
   }
 
   function pageWrap(stepKey, section, title, copy, bodyHtml) {

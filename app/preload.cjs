@@ -110,6 +110,29 @@ contextBridge.exposeInMainWorld('tuningSea', {
   historyRunDetail: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/history/runs/item?id=${encodeURIComponent(String(id))}` }),
   historyProjects: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/projects' }),
   historyBest: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/best' }),
+  // Real projects (schema v5): named workspaces holding runs/exports.
+  projects: (archived) => ipcRenderer.invoke('ts:request', {
+    method: 'GET', path: archived == null ? '/v1/system/projects' : `/v1/system/projects?archived=${encodeURIComponent(String(archived))}`,
+  }),
+  createProject: (name, goal, datasetStem) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects', body: { name, goal: goal || '', dataset_stem: datasetStem || null },
+  }),
+  projectItem: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/projects/item?id=${encodeURIComponent(String(id))}` }),
+  renameProject: (id, name) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/rename', body: { id, name },
+  }),
+  archiveProject: (id, archived) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/archive', body: { id, archived },
+  }),
+  setProjectDataset: (id, datasetStem) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/set-dataset', body: { id, dataset_stem: datasetStem },
+  }),
+  deleteProject: (id, mode) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/projects/delete', body: { id, mode },
+  }),
+  setActiveProject: (id) => ipcRenderer.invoke('ts:request', {
+    method: 'PUT', path: '/v1/system/settings', body: { active_project_id: id },
+  }),
   saveDiagnostics: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/diagnostics' }),
   // Bring the local backend back after it stopped (main resets its restart budget).
   restartBackend: () => ipcRenderer.invoke('ts:restartBackend'),

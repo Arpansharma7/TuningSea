@@ -318,6 +318,16 @@ def _export_aggregates(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
     return aggregates
 
 
+def _project_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Project counts only (A6): names/goals are user text and never bundled."""
+    try:
+        total = int(conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0])
+        archived = int(conn.execute("SELECT COUNT(*) FROM projects WHERE archived != 0").fetchone()[0])
+    except sqlite3.Error:  # pre-v5 database
+        return {"total": 0, "archived": 0}
+    return {"total": total, "archived": archived}
+
+
 def _count_by_status(conn: sqlite3.Connection, table: str) -> dict[str, int]:
     rows = conn.execute(f"SELECT status, COUNT(*) FROM {table} GROUP BY status").fetchall()
     counts = {str(status): int(count) for status, count in rows}
@@ -446,6 +456,7 @@ def build_diagnostics_bundle() -> dict[str, Any]:
         try:
             runs_by_status = _count_by_status(conn, "runs")
             exports_by_status = _count_by_status(conn, "exports")
+            project_counts = _project_counts(conn)
             run_summaries, log_refs, runs_truncated = _load_run_summaries(conn)
         finally:
             conn.close()
@@ -474,6 +485,7 @@ def build_diagnostics_bundle() -> dict[str, Any]:
             "exports_by_status": exports_by_status,
             "runs_included": len(run_summaries),
             "runs_truncated": runs_truncated,
+            "projects": project_counts,
         },
         "hardware": _hardware_summary(),
         "runs": run_summaries,

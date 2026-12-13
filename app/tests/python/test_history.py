@@ -400,7 +400,13 @@ def test_run_detail_rejects_bool_non_int_and_missing(data_dir: Path) -> None:
     assert hist.run_detail(real_id)["id"] == real_id
 
 
-def test_projects_summary_groups_by_stem(data_dir: Path) -> None:
+def test_projects_summary_uses_real_projects(data_dir: Path) -> None:
+    # Schema v5: summaries come from real project rows (the slice-7 derived
+    # grouping by stem was superseded); runs are linked by project_id.
+    from ts_backend.projects import service as projects_svc
+
+    quiz_project = projects_svc.create_project("quiz", goal="answer", dataset_stem="quiz")
+    drill_project = projects_svc.create_project("drill", goal="style", dataset_stem="drill")
     drill_a = insert_run(data_dir, stem="drill", status="completed", started_at="2026-01-01T00:00:00+00:00")
     insert_score(drill_a, "validation", 0.6)
     insert_score(drill_a, "held_out", 1.0)
@@ -416,8 +422,18 @@ def test_projects_summary_groups_by_stem(data_dir: Path) -> None:
     quiz = insert_run(data_dir, stem="quiz", status="paused", started_at="2026-01-04T00:00:00+00:00")
     insert_score(quiz, "validation", 1.0, status="failed")
 
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE runs SET project_id = ? WHERE dataset_stem = 'drill'", (drill_project["id"],))
+        conn.execute("UPDATE runs SET project_id = ? WHERE dataset_stem = 'quiz'", (quiz_project["id"],))
+        conn.commit()
+    finally:
+        conn.close()
+
     projects = hist.projects_summary()
     assert [p["dataset_stem"] for p in projects] == ["quiz", "drill"]
+    assert next(p for p in projects if p["dataset_stem"] == "drill")["id"] == drill_project["id"]
+    assert next(p for p in projects if p["dataset_stem"] == "drill")["goal"] == "style"
 
     drill = next(p for p in projects if p["dataset_stem"] == "drill")
     assert drill["run_count"] == 3

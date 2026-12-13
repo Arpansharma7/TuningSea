@@ -17,7 +17,7 @@ from typing import Any
 from ..storage.db import connect, default_data_dir, resolve_data_dir, write_pointer
 
 KNOWN_KEYS = frozenset(
-    {"data_directory", "mode", "keep_all_checkpoints", "storage_location_chosen"}
+    {"data_directory", "mode", "keep_all_checkpoints", "storage_location_chosen", "active_project_id"}
 )
 MODES = frozenset({"simple", "advanced"})
 _BOOL_KEYS = frozenset({"keep_all_checkpoints", "storage_location_chosen"})
@@ -59,6 +59,14 @@ def validate_settings(payload: dict[str, Any]) -> dict[str, str]:
             validated[key] = raw_bool.strip().lower()
         else:
             raise ValueError(f"{key} must be true or false")
+    if "active_project_id" in payload:
+        raw_project = payload["active_project_id"]
+        if raw_project is None:
+            validated["active_project_id"] = ""  # cleared (row deleted on save)
+        elif isinstance(raw_project, bool) or not isinstance(raw_project, int) or raw_project <= 0:
+            raise ValueError("active_project_id must be a project number or null")
+        else:
+            validated["active_project_id"] = str(raw_project)
     return validated
 
 
@@ -68,6 +76,7 @@ def get_settings() -> dict[str, Any]:
         "mode": "simple",
         "keep_all_checkpoints": False,
         "storage_location_chosen": False,
+        "active_project_id": None,
         "managed_root": str(resolve_data_dir()),
         "managed_root_is_default": resolve_data_dir() == default_data_dir(),
         "updated_at": None,
@@ -83,6 +92,10 @@ def get_settings() -> dict[str, Any]:
             settings["updated_at"] = row["updated_at"]
     for key in _BOOL_KEYS:
         settings[key] = str(settings.get(key)).lower() == "true"
+    raw_active = settings.get("active_project_id")
+    settings["active_project_id"] = (
+        int(raw_active) if isinstance(raw_active, str) and raw_active.isdigit() else None
+    )
     return settings
 
 
@@ -93,7 +106,24 @@ def update_settings(payload: dict[str, Any]) -> dict[str, Any]:
     now = datetime.now(UTC).isoformat()
     conn = connect()
     try:
+        active_value = validated.get("active_project_id")
+        if active_value:
+            # The active project must exist and not be archived (checked here
+            # because validate_settings stays a pure function).
+            try:
+                row = conn.execute(
+                    "SELECT archived FROM projects WHERE id = ?", (int(active_value),)
+                ).fetchone()
+            except Exception:  # noqa: BLE001 - pre-v5 database has no projects table
+                row = None
+            if row is None:
+                raise ValueError("Choose a project from the list first, then try again.")
+            if int(row[0]) != 0:
+                raise ValueError("That project is archived. Unarchive it first.")
         for key, value in validated.items():
+            if key == "active_project_id" and value == "":
+                conn.execute("DELETE FROM settings WHERE key = 'active_project_id'")
+                continue
             conn.execute(
                 "INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",

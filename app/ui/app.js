@@ -244,7 +244,9 @@ window.TS = window.TS || {};
       return;
     }
     if (action.startsWith('library-select:')) {
-      window.TS.library.state.selectedRunId = Number(action.slice('library-select:'.length));
+      const nextId = Number(action.slice('library-select:'.length));
+      if (nextId === window.TS.library.state.selectedRunId) return;
+      window.TS.library.state.selectedRunId = nextId;
       window.TS.library.state.chatResult = null;
       window.TS.library.state.error = '';
       render(currentRoute);

@@ -395,7 +395,7 @@ window.TS = window.TS || {};
       <div>${statusPillHtml(p.latest_status)}${active ? '<div class="meta">Showing runs below</div>' : ''}</div>
       <div><div class="meta">${best ? `Best check ${esc(best)} passed` : 'Not checked yet'}</div>
         <div class="meta">Models: ${esc(models.length ? models.join(' · ') : '—')}</div></div>
-      ${h.button(active ? 'Viewing runs' : 'Open', `history-open:${stem}`, 'ghost small')}
+      ${h.button(active ? 'Viewing runs' : 'Open', `history-open:${stem}`, 'ghost small', active)}
     </div>`;
   }
 
@@ -696,7 +696,9 @@ window.TS = window.TS || {};
   }
 
   async function openProject(stem) {
-    return setFilters({ dataset_stem: stem == null ? '' : String(stem) });
+    const nextStem = stem == null ? '' : String(stem);
+    if (nextStem === String(state.filters.dataset_stem || '')) return state.runs;
+    return setFilters({ dataset_stem: nextStem });
   }
 
   async function clearFilter() {

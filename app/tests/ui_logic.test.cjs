@@ -50,6 +50,7 @@ function makeH(elements) {
 
 function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   const timers = [];
+  const handlers = {};
   let consumed = new Set();
   const fakeSetTimeout = (cb, delay) => {
     const entry = { id: timers.length + 1, cb, delay, cleared: false };
@@ -79,7 +80,10 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   };
   const sandbox = {
     window: windowObj,
-    document: { addEventListener: () => {}, documentElement: { dataset: {} } },
+    document: {
+      addEventListener: (type, cb) => { handlers[type] = cb; },
+      documentElement: { dataset: {} },
+    },
     console,
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
@@ -96,7 +100,7 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   function pendingTimers() {
     return timers.filter((t) => !t.cleared && !consumed.has(t.id));
   }
-  return { TS: windowObj.TS, timers, runNextTimer, pendingTimers, elements };
+  return { TS: windowObj.TS, timers, handlers, runNextTimer, pendingTimers, elements };
 }
 
 function fakeJob(status, extra = {}) {
@@ -456,6 +460,49 @@ test('AUDIT-04: training poll does not update a never-rendered panel', () => {
 test('AUDIT-05: no orphan guided-goto-runs handler remains', () => {
   const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
   assert.ok(!appSrc.includes('guided-goto-runs'), 'handler with no emitter removed');
+});
+
+test('AUDIT-08: re-opening the viewed project does not reload runs', async () => {
+  let calls = 0;
+  const api = {
+    available: () => true,
+    historyRuns: async () => {
+      calls += 1;
+      return { status: 200, data: { items: [], total: 0 } };
+    },
+  };
+  const loaded = loadUiModule('history.js', { api });
+  loaded.TS.history.state.filters.dataset_stem = 'support';
+  loaded.TS.history.state.runs = [fakeJob('completed')];
+  const out = await loaded.TS.history.openProject('support');
+  assert.equal(calls, 0, 'already-viewed project must not refetch');
+  assert.equal(out.length, 1, 'current runs are kept');
+});
+
+test('AUDIT-08: re-selecting the selected library model clears nothing and does not re-render', () => {
+  let renders = 0;
+  const libraryState = { selectedRunId: 7, chatResult: { answer: 'keep me' }, error: 'keep-error', chatPrompt: 'typed' };
+  const loaded = loadUiModule('app.js', {
+    api: { available: () => true, ok: () => false, getSettings: async () => null },
+    extraTs: {
+      library: { state: libraryState },
+      screens: { renderProjects: () => { renders += 1; } },
+    },
+  });
+  const el = { dataset: { action: 'library-select:7' } };
+  loaded.handlers.click({ target: { closest: (sel) => (sel === '[data-action]' ? el : null) } });
+  assert.equal(libraryState.chatResult && libraryState.chatResult.answer, 'keep me');
+  assert.equal(libraryState.error, 'keep-error');
+  assert.equal(renders, 0, 'same-selection click must not re-render');
+});
+
+test('AUDIT-08: active Selected/Viewing buttons render disabled', () => {
+  const librarySrc = fs.readFileSync(path.join(UI, 'library.js'), 'utf8');
+  const historySrc = fs.readFileSync(path.join(UI, 'history.js'), 'utf8');
+  assert.ok(librarySrc.includes("i.run_id === state.selectedRunId ? 'Selected' : 'Open'"), 'selected label present');
+  assert.ok(/selectedRunId[^)]*,\s*true\)/.test(librarySrc) || librarySrc.includes('state.selectedRunId)'), 'selected button passes a disabled flag');
+  assert.ok(historySrc.includes("active ? 'Viewing runs' : 'Open'"), 'viewing label present');
+  assert.ok(historySrc.includes("'ghost small', active"), 'viewing button passes the active disabled flag');
 });
 
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {

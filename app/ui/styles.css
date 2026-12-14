@@ -851,3 +851,19 @@ h1, h2, h3 { font-weight: 600; }
 /* 19. De-box Runs: log is an inner tinted group, not a nested box. Form
    controls keep their borders; job/steps/chart inherit sections 16-17. */
 .log { background: var(--surface-sunken); border-radius: var(--radius-control); padding: var(--space-3); }
+
+/* 20. De-box Data: Sample badge becomes tint-only (tag identity from fill,
+   weight and text); dropzone dashed outline kept as a drop control. */
+.sample-badge { border: 0; background: var(--surface-sunken); }
+
+/* 21. De-box Models/status: status dots are filled discs (currentColor),
+   no ring; fit text beside them carries the meaning. Meters and Download
+   buttons (controls) unchanged. */
+.status::before { border: 0; background: currentColor; }
+.status.complete::before { background: currentColor; }
+
+/* 22. De-box Guided steps: verdict lights are solid discs (no ring), the
+   project banner is one tinted row (no card wrapper, no banner outline). */
+.light-dot { border: 0; }
+.ts-banner { border: 0; }
+.project-banner { grid-column: span 12; margin: 0; }

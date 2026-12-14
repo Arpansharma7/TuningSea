@@ -46,15 +46,14 @@ window.TS = window.TS || {};
     if (el) el.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
   }
 
-  // Theme toggle + clock live in the page head's tools slot (see pageHead);
-  // until the first screen renders they stay parked in the sidebar.
-  function placePageTools() {
-    const target = $('.page-head-tools') || $('#sidebar-tools');
-    if (!target) return;
-    for (const sel of ['#theme-toggle', '#clock-wrap']) {
-      const el = $(sel);
-      if (el && el.parentElement !== target) target.appendChild(el);
-    }
+  // Theme toggle + clock are rendered fresh by pageHead() on every screen
+  // render (the view's innerHTML is replaced each navigation, so persistent
+  // nodes parked in the slot would be destroyed). Theme click is delegated
+  // and the clock queries #clock per tick, so fresh nodes just work;
+  // syncPageTools re-applies the current theme to the new toggle.
+  function syncPageTools() {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+    tickClock();
   }
 
   function toast(message) {
@@ -81,7 +80,7 @@ window.TS = window.TS || {};
 
   // --- shared layout helpers (original 56aaa9e, kept) ---
   function pageHead(section, title, copy, action = '') {
-    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
+    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"><button class="theme-toggle" id="theme-toggle" aria-label="Switch to light theme" aria-pressed="false"><svg class="theme-icon sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg><svg class="theme-icon moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"></path></svg><span id="theme-label">Light theme</span></button><span class="clock-wrap" id="clock-wrap"><span>Local time</span><strong class="clock" id="clock">00:00:00</strong></span></span></div></header>`;
   }
 
   function button(text, action, type = '', disabled = false) {
@@ -153,14 +152,14 @@ window.TS = window.TS || {};
   function bumpGeneration() { generation += 1; return generation; }
   function isStale(gen) { return gen !== generation; }
   function finishRender(view) {
-    placePageTools();
+    syncPageTools();
     if (view && hasRendered) view.focus({ preventScroll: true });
     hasRendered = true;
   }
 
   window.TS.h = {
     $, $$, esc, gb, simple,
-    applyTheme, tickClock, placePageTools, toast, openModal, closeModal,
+    applyTheme, tickClock, syncPageTools, toast, openModal, closeModal,
     pageHead, button, meter, info, statusText, statusClass,
     emptyState, chart, messageScreen,
     sampleBadge, comingSoonButton, dotMatrix,

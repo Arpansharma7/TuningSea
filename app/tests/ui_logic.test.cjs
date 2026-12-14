@@ -533,7 +533,9 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
   assert.ok(!html.includes('class="titlebar"'), 'separate header row removed from index.html');
   assert.ok(html.indexOf('class="brand"') > html.indexOf('class="sidebar"'), 'brand lives at the top of the sidebar');
   assert.ok(helpersSrc.includes('page-head-tools'), 'pageHead renders the tools slot for theme toggle + clock');
-  assert.ok(helpersSrc.includes('placePageTools'), 'tools are relocated into the page head on render');
+  assert.ok(helpersSrc.includes('id="theme-toggle"'), 'pageHead renders the theme toggle');
+  assert.ok(!html.includes('theme-toggle'), 'theme toggle has a single source (pageHead, not index.html)');
+  assert.ok(helpersSrc.includes('syncPageTools'), 'fresh tools are theme-synced on render');
 });
 
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {

@@ -895,11 +895,10 @@ main#view { min-width: 0; padding: var(--page-pad); }
 .page-head { gap: var(--page-pad); margin-bottom: var(--page-pad); padding: 6px 0 calc(var(--page-pad) * 0.75); }
 .page-head-side { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: calc(var(--page-pad) / 2); margin-left: auto; }
 .page-head-tools { display: inline-flex; align-items: center; gap: calc(var(--page-pad) / 2); }
-#sidebar-tools { display: contents; }
 .hero-wordmark-card { height: clamp(140px, 18vh, 240px); min-height: 0; }
-.hero-wordmark-card .chrome-word.wordmark { font-size: clamp(34px, 8.5vh, 112px); line-height: 1.05; padding-top: .06em; padding-bottom: .1em; }
+.hero-wordmark-card .chrome-word.wordmark { font-size: clamp(34px, 8.5vh, 112px); line-height: 1.15; padding-top: .1em; padding-bottom: .14em; margin-top: clamp(8px, 1.5vh, 18px); margin-bottom: 24px; }
 .hero-wordmark-card.hero-collapsed { height: auto; min-height: 64px; }
-.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(30px, 4vw, 52px); }
+.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(30px, 4vw, 52px); margin-top: 0; margin-bottom: 56px; }
 @media (max-height: 699px) {
   .hero-wordmark-card.hero-collapsed { min-height: 56px; }
 }

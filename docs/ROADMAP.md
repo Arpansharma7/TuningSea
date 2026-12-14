@@ -1,0 +1,99 @@
+# TuningSea Studio — Roadmap (the single task list)
+
+One row per task. Status: `todo` / `doing` / `blocked` / `done`.
+"Owner" items need the repo owner (decision, hardware, or people) — an
+agent must not fake them. Debt detail lives in `docs/TECHNICAL_DEBT.md`
+(TD-xx); audit findings in `docs/UI_AUDIT.md` (AUDIT); contracts as CTL-*
+in `docs/ARCHITECTURE.md`.
+
+## Current state (updated 2026-12-14)
+
+- **Branch of truth:** `main` on the remote (`origin/main` at `d0de528`,
+  "Merge pull request #10 from Arpansharma7/feat/storage-management" when
+  this block was written). Always `git fetch` first — a stale local `main`
+  was observed lagging the remote by whole merged PRs. This cleanup branch
+  (`chore/repo-self-explanatory`) is based on `origin/main`, is not merged,
+  and the owner merges.
+- **Not on `main` yet (do not mistake for truth):** de-box tranche 2 +
+  keyboard/focus pass (5 commits on both `integration/recovery-20261214`
+  and `feat/ui-debox-final`; verified identical trees — owner picks one,
+  see R-028); the Phase-0 control-chain generator/ratchet and its
+  dead-code fixes (`audit/phase0-control-chain`, merged into
+  `origin/feat/new-project` by PR #12, not on `main` — see R-011).
+- **Last verified commit:** `d0de528` (2026-12-14, fresh worktree on this
+  machine: Node v24.19.0, uv 0.12.17, CPython 3.13.15 venv): `npm run check`
+  PASS, `npm run lint:python` PASS, `npm run test:python` 324 passed /
+  2 deselected (slow), `npm run test:node` 12/12 PASS (first cold run
+  flaked 11/12 with an empty-stderr backend exit; rerun green — see
+  known-flaky below), builds: `build_runtime.ps1` + `npm run make` PASS
+  (`TuningSea-Studio-Setup.exe` 145.9 MB), `npm run e2e:dev` ALL PASS,
+  `npm run e2e:packaged` ALL PASS. Not verified there: slow real-training
+  packaged e2e (nightly only), clean-machine install, Mistral benchmark.
+- **Schema / app version:** SQLite schema **v5**
+  (`SCHEMA_VERSION = 5` in `app/ts_backend/storage/db.py`), app `0.1.0`.
+- **Known broken / flaky:** no known broken screens. Sample = Data
+  datasets table only; Coming soon = GGUF/Ollama/Local API, GPU
+  usage/temperature rows, privacy toggles x4. Flaky: `test:node` cold
+  backend start failed once on 2026-12-14 (exit 1, empty stderr) and
+  passed on rerun — treat a single cold failure as suspected flake, rerun
+  once, and record both outcomes. Open P1 debt: TD-06, TD-08.
+
+## Done
+
+| ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
+|---|---|---|---|---|---|
+| R-001 | Real projects (schema v5, binding, UI) | done | PR #9 (in `main`) | CTL-PROJ-01..06 green; dev e2e projects scenario passes | CTL-PROJ-01..06, TD-07/TD-19 context |
+| R-002 | Storage management (location, sizes, guarded deletes, move) | done | PR #10 (in `main`) | Storage HTTP tests + storage e2e pass on `main` | Slice 8, `docs/DESIGN.md` |
+| R-003 | CI gates on Windows (check/lint/test:python/test:node) + nightly packaged slow | done | `.github/workflows/ci.yml`, `.github/workflows/nightly.yml` | Green CI on PRs; nightly runs packaged real training | TD-09 (part) |
+| R-004 | De-box tranche 1 (shell/cards, Projects/Guided/Runs) | done | PR #8 (in `main`) | e2e suites pass; committed debox before/after set | `docs/UI_SPEC.md` |
+| R-005 | Transformers 5.15.1 pin + runtime verification/repair | done | `fix/gradient-checkpointing-runtime-compat` (in `main`) | 2-step GC smoke train green on RTX 2050; manifest == lock == dist-info | `docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md` |
+
+## Open — seeds
+
+| ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
+|---|---|---|---|---|---|
+| R-010 | Audit Phase 0b dynamic pass (run the app, verify control chains live) | todo | `audit/phase0-control-chain` is Phase 0a static only | Dynamic findings recorded with AUDIT-xx IDs; defects fixed or filed as TD/R items | AUDIT (Phase 0 static in `docs/UI_AUDIT.md`), R-011 |
+| R-011 | Land control-chain ratchet on `main` (generator + test + its dead-code fixes) | todo | branch `audit/phase0-control-chain` / PR #12 content (currently only in `origin/feat/new-project`) | `test_control_chain` runs in CI `test:python` on `main` and passes; reverse views empty except documented drift | AUDIT-04, AUDIT-05, AUDIT-09, R-029 |
+| R-012 | Backup management follow-ups (list/inspect/restore pre-v5 `.bak`, retention policy) | todo | unassigned | Owner-approved policy implemented; never auto-delete by default; restore path tested on a copy | TD-19, CTL-PROJ-02 |
+| R-013 | Real training under a project, end to end | todo | unassigned | A real GPU run started inside a project stamps `project_id`, Try/Save scope to it, and the run is listed on the project detail | CTL-PROJ-04, R-001 |
+| R-014 | Clean-machine install test (second PC, no Python/Node/Git) | blocked | owner (needs a second PC) | Owner checklist in `docs/DESIGN.md` Slice 8 completed step-by-step; any Python/terminal/admin need filed as a bug | Slice 8 |
+| R-015 | Code signing decision + implementation | blocked | owner (decision + certificate) | Cert route chosen (OV/EV/Azure Trusted Signing); setup/app/Squirrel packages signed with RFC3161 timestamps; SmartScreen outcome recorded | Slice 8 |
+| R-016 | Mistral-7B QLoRA benchmark (>=16 GB GPU; protocol in DESIGN §10) | blocked | owner (needs >=16 GB GPU) | `bench_mistral_qlora.py` run to completion; numbers published only with machine + date; until then all resume numbers stay unverified | `app/scripts/bench_mistral_qlora.py` |
+| R-017 | CPU-mode decision (offer the `unsupported` CPU tier in Guided?) | todo | owner (decision) | Written decision; if yes, Guided copy + tests for the CPU path; if no, tier stays Advanced-only and copy says so | Handoff §4 measured Qwen-0.5B CPU run (recommendation was no) |
+| R-018 | Non-technical user test (3-5 people; testing plan proposes 5-8/round) | todo | owner (recruiting + sessions) | Task-based sessions on the packaged build; severity-rated findings converted to TD/R items; owner confirms count and thresholds (>=80% unaided per task, zero S1) | Testing plan tasks 1-6, R-014 |
+| R-019 | Tauri migration prep (`docs/TAURI_MIGRATION.md`, later) | todo | unassigned | Prep doc lists what Electron-specific pieces (main allowlist, token, updater) map to Tauri; no code change until owner starts it | later |
+| R-020 | Machine Sense tier verification | todo | unassigned | Measured trainer-log VRAM runs on representative machines confirm or revise thresholds in `machine_sense.json`; `unverified` flips only on that evidence | CTL-TRAIN-01 |
+| R-021 | Data generator script (realistic example datasets for users/tests) | todo | unassigned (owner confirms shape) | Script with CLI-arg counts generates the example dataset; output feeds the existing import path unchanged | `test_import_data.py`, R-027 |
+| R-022 | GGUF export format | todo | unassigned | Library GGUF button goes live (no longer Coming soon); export verified on a real adapter | TD-11 family, CTL-EXP-01 |
+| R-023 | Ollama export format | todo | unassigned | Library Ollama button goes live; produced artifact loads in Ollama | TD-11 family |
+| R-024 | Local API export format | todo | unassigned | Library Local API button goes live behind an explicit local-only design | TD-11 family |
+| R-025 | Privacy toggles backend (local-only, telemetry, recovery points, temperature) | todo | unassigned | Validated settings keys + handlers wired one at a time behind the existing toggles; no fake values | TD-17 |
+| R-026 | GPU usage / temperature rows | todo | unassigned | `collect_gpu` measures real values via nvidia-smi; rows show them or stay Coming soon — never faked | TD-18 |
+| R-027 | Saved-datasets list backend (replaces the Sample table) | todo | unassigned | Datasets registry/list endpoint exists; Data table renders real files; `h.sampleBadge()` table removed in the same change | TD-11, TD-05 |
+| R-028 | Land de-box tranche 2 + keyboard/focus pass; delete the duplicate branch | blocked | owner (picks `integration/recovery-20261214` or `feat/ui-debox-final` — trees verified identical 2026-12-14) | One branch merged by owner; the other branch + worktree removed only with owner approval | R-004 |
+| R-029 | Repo cleanup execution (dead code, stale docs/screenshots/scripts/deps) | blocked | owner (approval of the cleanup-candidates report first) | One commit per category, gates green after each, runtime manifest checks unchanged | TD-05, TD-10, R-011 |
+
+## Open — technical debt (detail in `docs/TECHNICAL_DEBT.md`)
+
+| ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
+|---|---|---|---|---|---|
+| R-030 | TD-06 concurrency: training proc assignment under lock; export registry critical sections | todo | unassigned | Lock-scoped registry/procs; cooperative-cancel race covered by a test | TD-06 (P1) |
+| R-031 | TD-08 recovery tests (reconcile barriers, `reconcile_scores`, stranded `starting` row) | todo | unassigned | Three small tests added; post-insert spawn failures transition to `failed` | TD-08 (P1) |
+| R-032 | TD-03 one validation helper (`strict_int`/`require_int`) | todo | unassigned | Single helper; `_payload_int`/`_query_id` delegate; contracts unchanged | TD-03 |
+| R-033 | TD-04 entry busy guards + generated `npm run check` module list | todo | unassigned | Every start-type action busy-guarded; check list cannot drift from `app/ui/*.js` | TD-04 |
+| R-034 | TD-07 parametrize v1/v2/v3 -> current upgrade tests | todo | unassigned | Interrupted-init + upgrade proven per early version | TD-07 |
+| R-035 | TD-09 remainder: pyright (basic), coverage-floor decision, test timeout | todo | unassigned | CI already runs check/lint/tests (R-003); remainder wired or explicitly deferred by owner | TD-09 |
+| R-036 | TD-12 hoist progress math to a shared pure module | todo | unassigned | `history` and `training` share one implementation; tolerance identical | TD-12 |
+| R-037 | TD-13 dev-startup lazy-import evaluation (cold import ~30 s) | todo | unassigned | Only with a packaged-runner proof; packaged light runtime unaffected | TD-13 |
+| R-038 | TD-14 cap retained hardware snapshots (keep last 20) | todo | unassigned | `save_snapshot` prunes; test covers the cap | TD-14 |
+| R-039 | TD-15 optional `frame-src 'none'` in both CSP copies | todo | unassigned | Both CSPs updated together with the equality test green | TD-15, CTL-AUTH-03 area |
+| R-040 | TD-16 TestClient slice for history/diagnostics HTTP shapes | todo | unassigned | Small TestClient tests land; `_query_id` unit cases added | TD-16 |
+| R-041 | TD-11 `models/recommend` measures tier server-side (stop trusting client tier/vram) | todo | unassigned | Server-measured tier/vram used like training-start; client values ignored or validated | TD-11, CTL-TRAIN-01 |
+| R-042 | TD-11 OOM lower-preset offer UI consumer | todo | unassigned | Backend offer renders in the UI with a one-click lighter preset | TD-11 |
+| R-043 | Offline installer variant (wheels inside the setup) | todo | owner (size tradeoff decision) | Built only if owner accepts ~3.0 GB CUDA setup; otherwise stays described-not-built | `docs/DESIGN.md` packaging |
+
+## Doing
+
+| ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
+|---|---|---|---|---|---|
+| R-044 | Repo self-explanatory pass: AGENTS.md, ARCHITECTURE.md, ROADMAP, guards | doing | `chore/repo-self-explanatory` (owner merges) | AGENTS guardrail test + roadmap PR guard green in `test:python`/CI; gates green on the branch | R-029 (report attached to the PR, deletions wait for owner "ok") |

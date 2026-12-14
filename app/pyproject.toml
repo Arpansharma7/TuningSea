@@ -27,8 +27,7 @@ dependencies = [
     # at this commit monkey-patches model.gradient_checkpointing_enable with
     # a (gradient_checkpointing_kwargs, use_unsloth_gc) signature, and
     # transformers 5.16+ Trainer.train() passes every_n_layers/offload to it
-    # (TypeError at step 0 on the Guided GC path; see
-    # docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md). 5.15.1 is the last release
+    # (TypeError at step 0 on the Guided GC path). 5.15.1 is the last release
     # in LlamaFactory's declared range whose Trainer call still matches.
     "llamafactory @ git+https://github.com/hiyouga/LlamaFactory@1dd33bae0f560f05549a9fd9a9492348ee2589a6",
     "transformers==5.15.1",

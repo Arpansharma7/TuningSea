@@ -37,6 +37,7 @@ window.TS = window.TS || {};
     deleteModel(repoId) { const desktop = bridge(); return desktop && typeof desktop.deleteModel === 'function' ? desktop.deleteModel(repoId) : unavailable(); },
     deleteRun(runId) { const desktop = bridge(); return desktop && typeof desktop.deleteRun === 'function' ? desktop.deleteRun(runId) : unavailable(); },
     deleteExport(exportId) { const desktop = bridge(); return desktop && typeof desktop.deleteExport === 'function' ? desktop.deleteExport(exportId) : unavailable(); },
+    deleteOldBackups() { const desktop = bridge(); return desktop && typeof desktop.deleteOldBackups === 'function' ? desktop.deleteOldBackups() : unavailable(); },
     openStorageFolder(kind) { const desktop = bridge(); return desktop && typeof desktop.openStorageFolder === 'function' ? desktop.openStorageFolder(kind) : unavailable(); },
     chooseDataFolder() { const desktop = bridge(); return desktop && typeof desktop.chooseDataFolder === 'function' ? desktop.chooseDataFolder() : Promise.resolve(null); },
     runtime() { const desktop = bridge(); return desktop ? desktop.runtime() : unavailable(); },

@@ -392,6 +392,73 @@ test('AUDIT-11: storage copy states exactly what moves and what stays', () => {
   assert.ok(/two-root/i.test(debt), 'debt item names the two-root move');
 });
 
+test('backups: storage panel shows Database backups line, note and delete state', () => {
+  const loaded = loadUiModule('settings.js', { api: { available: () => true, ok: () => false } });
+  const newest = { name: 'ts_backend.db.pre-v5-20260202T000000Z.bak', bytes: 200, modified_at: '2026-02-02T00:00:00+00:00' };
+  const oldest = { name: 'ts_backend.db.pre-v5-20260101T000000Z.bak', bytes: 100, modified_at: '2026-01-01T00:00:00+00:00' };
+  loaded.TS.settings.state.storage = {
+    managed_root: '/data', data_directory: '/data', total_bytes: 300, disk: {},
+    categories: {
+      database: {
+        label: 'App database and settings', path: '/data/ts_backend.db', bytes: 300,
+        backups: { count: 2, total_bytes: 300, files: [newest, oldest] },
+      },
+    },
+    models: [], runs: [], exports: [],
+  };
+  let html = loaded.TS.settings.storagePanelHtml();
+  assert.ok(html.includes('Database backups'), 'backups line title');
+  assert.ok(html.includes('2 backups'), 'backup count shown');
+  assert.ok(html.includes('saved test answers'), 'test-answers note shown');
+  assert.ok(html.includes('never deleted automatically'), 'no-automatic-deletion note shown');
+  assert.ok(/data-action="storage-delete-old-backups"(?![^>]*disabled)/.test(html), 'delete enabled with 2 backups');
+
+  loaded.TS.settings.state.storage.categories.database.backups = { count: 1, total_bytes: 200, files: [newest] };
+  html = loaded.TS.settings.storagePanelHtml();
+  assert.ok(html.includes('1 backup'), 'single backup count shown');
+  assert.ok(/data-action="storage-delete-old-backups"[^>]*disabled/.test(html), 'delete disabled when only the newest backup exists');
+});
+
+test('backups: confirm dialog lists exact sizes to delete and keeps the newest', async () => {
+  let deleted = 0;
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    deleteOldBackups: async () => {
+      deleted += 1;
+      return { status: 200, data: { deleted_count: 1, freed_bytes: 100, kept: 'ts_backend.db.pre-v5-20260202T000000Z.bak' } };
+    },
+  };
+  const loaded = loadUiModule('settings.js', { api });
+  let modalHtml = '';
+  loaded.TS.h.openModal = (html) => { modalHtml = html; };
+  loaded.TS.h.closeModal = () => {};
+  loaded.TS.settings.state.storage = {
+    managed_root: '/data', data_directory: '/data', total_bytes: 300, disk: {},
+    categories: {
+      database: {
+        label: 'App database and settings', path: '/data/ts_backend.db', bytes: 300,
+        backups: {
+          count: 2, total_bytes: 300,
+          files: [
+            { name: 'ts_backend.db.pre-v5-20260202T000000Z.bak', bytes: 200, modified_at: '2026-02-02T00:00:00+00:00' },
+            { name: 'ts_backend.db.pre-v5-20260101T000000Z.bak', bytes: 100, modified_at: '2026-01-01T00:00:00+00:00' },
+          ],
+        },
+      },
+    },
+    models: [], runs: [], exports: [],
+  };
+  loaded.TS.settings.confirmDeleteOldBackups();
+  assert.ok(modalHtml.includes('ts_backend.db.pre-v5-20260101T000000Z.bak'), 'old backup listed for deletion');
+  assert.ok(modalHtml.includes('100 bytes'), 'exact size of the backup to delete is shown');
+  assert.ok(modalHtml.includes('is kept'), 'newest backup is named as kept');
+  assert.ok(modalHtml.includes('data-action="storage-delete-old-backups-confirm"'), 'confirm action present');
+
+  await loaded.TS.settings.doDeleteOldBackups();
+  assert.equal(deleted, 1, 'confirm calls the delete-old-backups API once');
+});
+
 function loadModelsForSelection({ active = null, detail = null, trainingJob = null, recommendation = null } = {}) {
   const loaded = loadUiModule('models.js', {
     api: { available: () => true },

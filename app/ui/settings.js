@@ -24,6 +24,12 @@ window.TS = window.TS || {};
     return `${(n / 1024 ** 3).toFixed(2)} GB`;
   }
 
+  function fmtDateTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('en-GB', { hour12: false });
+  }
+
   // Original privacy/reliability toggles: kept visible, disabled, until a
   // backend setting exists for each (frontend is the spec).
   function privacyRow(title, copy) {
@@ -72,6 +78,17 @@ window.TS = window.TS || {};
           ? '<span class="status">In progress</span>'
           : h.button('Delete', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
     const listBlock = (title, rows, empty) => `<div class="label" style="margin-top:14px">${h.esc(title)}</div>${rows || `<p class="muted">${h.esc(empty)}</p>`}`;
+    const backups = (cats.database && cats.database.backups) || ov.backups || null;
+    const backupFiles = backups && Array.isArray(backups.files) ? backups.files : [];
+    const backupCount = backups && backups.count != null ? Number(backups.count) : backupFiles.length;
+    const backupBytes = backups && backups.total_bytes != null
+      ? Number(backups.total_bytes)
+      : backupFiles.reduce((sum, f) => sum + Number(f.bytes || 0), 0);
+    const backupsRow = `<div class="storage-row"><div><div class="item-title">Database backups</div>
+        <div class="meta">${backupCount} backup${backupCount === 1 ? '' : 's'} · ${h.esc(fmtSize(backupBytes))} total${backupFiles.length ? ` · newest ${h.esc(fmtDateTime(backupFiles[0].modified_at))} · oldest ${h.esc(fmtDateTime(backupFiles[backupFiles.length - 1].modified_at))}` : ''}<br>
+        A backup can contain saved test answers from evaluations. Backups are never deleted automatically — “Delete old backups” removes all but the newest, and only when you confirm.</div></div>
+        <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
+        <div>${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div></div>`;
     return `<div class="label" style="margin-top:16px">Storage on this computer</div>
       <div class="meta">App data folder: ${h.esc(ov.managed_root || '')}<br>
       ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: ${h.esc(ov.data_directory)}<br>` : ''}
@@ -84,6 +101,7 @@ window.TS = window.TS || {};
       ${catRow('logs')}
       ${catRow('datasets')}
       ${catRow('database')}
+      ${backupsRow}
       ${catRow('other')}
       <div style="margin-top:8px">${h.button('Open data folder', 'storage-open:root', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
       ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.')}
@@ -392,6 +410,39 @@ window.TS = window.TS || {};
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
   }
 
+  function confirmDeleteOldBackups() {
+    const ov = state.storage || {};
+    const backups = (ov.categories && ov.categories.database && ov.categories.database.backups) || ov.backups || { files: [] };
+    const files = Array.isArray(backups.files) ? backups.files : [];
+    if (files.length <= 1) {
+      h.toast('Only the newest backup is kept, so there is nothing to delete.');
+      return;
+    }
+    const toDelete = files.slice(1);
+    const freed = toDelete.reduce((sum, f) => sum + Number(f.bytes || 0), 0);
+    h.openModal(`<div class="label">Delete old backups</div>
+      <h2>Delete ${toDelete.length} old backup${toDelete.length === 1 ? '' : 's'}?</h2>
+      ${toDelete.map((f) => `<p class="meta">${h.esc(f.name)} · ${h.esc(fmtSize(f.bytes))} · ${h.esc(fmtDateTime(f.modified_at))}</p>`).join('')}
+      <p class="muted">This frees ${h.esc(fmtSize(freed))}. The newest backup (${h.esc(files[0].name)}) is kept. This cannot be undone. A backup can contain saved test answers from evaluations.</p>
+      <div class="row" style="margin-top:12px"><span></span><span>${h.button('Cancel', 'storage-delete-old-backups-cancel', 'ghost small')} ${h.button('Delete old backups', 'storage-delete-old-backups-confirm', 'danger small')}</span></div>`);
+  }
+
+  async function doDeleteOldBackups() {
+    h.closeModal();
+    try {
+      const res = await api.deleteOldBackups();
+      if (api.ok(res) && res.data) {
+        h.toast(res.data.deleted_count
+          ? `Deleted ${res.data.deleted_count} old backup${res.data.deleted_count === 1 ? '' : 's'}. Freed ${fmtSize(res.data.freed_bytes)}. The newest backup was kept.`
+          : 'Nothing deleted: the newest backup is always kept.');
+      } else {
+        h.toast((res.data && res.data.error && res.data.error.message) || 'Could not delete old backups.');
+      }
+    } catch { h.toast('Could not delete old backups.'); }
+    state.storage = null;
+    if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+  }
+
   function showFirstRunWizard(settingsData) {
     const current = (settingsData && (settingsData.managed_root || settingsData.data_directory)) || '';
     const modal = h.$('#modal');
@@ -488,7 +539,8 @@ window.TS = window.TS || {};
     state, invalidate, renderSettings, saveSettings, saveToken, showError,
     fmtSize, storagePanelHtml, loadStorage, setKeepCheckpoints,
     openStorageFolder, chooseFolder, diskCheck, confirmMove, doMove,
-    confirmDelete, doDelete, showFirstRunWizard, maybeShowFirstRun, useFirstRunChoice,
+    confirmDelete, doDelete, confirmDeleteOldBackups, doDeleteOldBackups,
+    showFirstRunWizard, maybeShowFirstRun, useFirstRunChoice,
     diskCheckFromValue, cacheFrom,
   };
 })();

@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld('tuningSea', {
   deleteExport: (exportId) => ipcRenderer.invoke('ts:request', {
     method: 'POST', path: '/v1/system/storage/delete-export', body: { export_id: exportId },
   }),
+  deleteOldBackups: () => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/storage/delete-old-backups', body: {},
+  }),
   // Main-only native helpers: open a known storage folder / folder picker.
   openStorageFolder: (kind) => ipcRenderer.invoke('ts:openStorageFolder', kind),
   chooseDataFolder: () => ipcRenderer.invoke('ts:chooseDataFolder'),

@@ -62,6 +62,7 @@ from .system.storage_ops import (
     StorageError,
     delete_export,
     delete_model,
+    delete_old_backups,
     delete_run,
     disk_check,
     overview,
@@ -221,6 +222,8 @@ def create_app(
             "corrupt_model": 422,
             "move_failed": 500,
             "move_verify_failed": 500,
+            "migration_running": 409,
+            "backup_delete_failed": 500,
         }.get(exc.code, 409)
         return _error(status, exc.code, exc.message)
 
@@ -275,6 +278,16 @@ def create_app(
             return payload
         try:
             return await run_in_threadpool(delete_export, _payload_int(payload, "export_id"))
+        except StorageError as exc:
+            return _storage_error(exc)
+
+    @app.post("/v1/system/storage/delete-old-backups", response_model=None)
+    async def delete_old_backups_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        try:
+            return delete_old_backups()
         except StorageError as exc:
             return _storage_error(exc)
 

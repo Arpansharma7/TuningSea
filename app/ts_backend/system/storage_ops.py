@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from ..storage.db import (
     connect,
     db_path,
     default_data_dir,
+    migration_in_progress,
     pointer_path,
     resolve_data_dir,
     write_pointer,
@@ -201,6 +203,115 @@ def _log_files(runs: list[dict[str, Any]], exports: list[dict[str, Any]]) -> set
             for log in root.glob(pattern):
                 add(str(log))
     return found
+
+
+# --------------------------------------------------------------------------- #
+# database backups (pre-migration .bak files beside the live DB)
+#
+# The v5 migration writes a verified copy beside ts_backend.db before
+# upgrading. Backups are NEVER deleted automatically; the user may delete
+# all but the newest from Settings. Eligibility is fail-closed: only regular
+# files directly beside the live DB whose names match what the migration
+# writes (ts_backend.db.pre-v<N>-<stamp>[-<counter>].bak) are ever listed
+# or removed — symlinks, subdirectories and look-alike names are ignored.
+
+_BACKUP_GLOB = "ts_backend.db.pre-v*.bak"
+_BACKUP_NAME_RE = re.compile(r"ts_backend\.db\.pre-v\d+-[0-9A-Za-z][0-9A-Za-z.\-]*\.bak")
+
+
+def list_db_backups() -> list[dict[str, Any]]:
+    """Eligible DB backups beside the live database, newest first."""
+    parent = _resolved(db_path().parent)
+    if not parent.is_dir():
+        return []
+    found: list[tuple[float, str, Path, int]] = []
+    for candidate in parent.glob(_BACKUP_GLOB):
+        try:
+            if candidate.is_symlink() or not candidate.is_file():
+                continue
+            if not _BACKUP_NAME_RE.fullmatch(candidate.name):
+                continue
+            if _resolved(candidate).parent != parent:
+                continue
+            stat = candidate.stat()
+        except OSError:
+            continue
+        found.append((float(stat.st_mtime), candidate.name, candidate, int(stat.st_size)))
+    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [
+        {
+            "name": name,
+            "path": str(path),
+            "bytes": size,
+            "modified_at": datetime.fromtimestamp(mtime, UTC).isoformat(),
+        }
+        for mtime, name, path, size in found
+    ]
+
+
+def backups_summary() -> dict[str, Any]:
+    files = list_db_backups()
+    return {
+        "count": len(files),
+        "total_bytes": sum(int(f["bytes"]) for f in files),
+        "files": files,
+        "newest_at": files[0]["modified_at"] if files else None,
+        "oldest_at": files[-1]["modified_at"] if files else None,
+    }
+
+
+def delete_old_backups() -> dict[str, Any]:
+    """Delete every DB backup except the newest (manual action only)."""
+    if migration_in_progress():
+        raise StorageError(
+            "migration_running",
+            "TuningSea is updating your data right now. Wait for that to finish, then delete old backups.",
+        )
+    backups = list_db_backups()
+    if len(backups) <= 1:
+        return {
+            "deleted": True,
+            "kind": "backups",
+            "deleted_count": 0,
+            "freed_bytes": 0,
+            "kept": backups[0]["name"] if backups else None,
+            "deleted_files": [],
+        }
+    parent = _resolved(db_path().parent)
+    freed = 0
+    deleted: list[dict[str, Any]] = []
+    for entry in backups[1:]:
+        candidate = Path(str(entry["path"]))
+        # Re-check containment at delete time: only eligible files directly
+        # beside the live DB may be removed, whatever the listing saw.
+        try:
+            if candidate.is_symlink() or not candidate.is_file():
+                continue
+            if _resolved(candidate).parent != parent:
+                continue
+            if not _BACKUP_NAME_RE.fullmatch(candidate.name):
+                continue
+            size = int(candidate.stat().st_size)
+            candidate.unlink()
+        except OSError as exc:
+            raise StorageError(
+                "backup_delete_failed",
+                "An old backup could not be deleted, so stopping there. Nothing else was changed.",
+            ) from exc
+        freed += size
+        deleted.append({"name": entry["name"], "bytes": size})
+    logger.info(
+        "old database backups deleted",
+        extra={"extra": {"deleted_count": len(deleted), "freed_bytes": freed, "kept": backups[0]["name"]}},
+    )
+    return {
+        "deleted": True,
+        "kind": "backups",
+        "deleted_count": len(deleted),
+        "freed_bytes": freed,
+        "kept": backups[0]["name"],
+        "deleted_files": deleted,
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -377,7 +488,10 @@ def overview() -> dict[str, Any]:
             "label": "App database and settings",
             "path": str(db_path()),
             # Pre-migration .bak backups live beside the DB and count here (A5);
-            # they are never deleted by automatic cleanup.
+            # they are never deleted by automatic cleanup. The eligible subset
+            # (containment-checked, newest first) is listed for Settings;
+            # its bytes are already inside "bytes" above — never double-count.
+            "backups": backups_summary(),
             "bytes": dir_bytes(db_path())
             + dir_bytes(Path(str(db_path()) + "-wal"))
             + dir_bytes(Path(str(db_path()) + "-shm"))

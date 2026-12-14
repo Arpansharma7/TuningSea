@@ -46,6 +46,17 @@ window.TS = window.TS || {};
     if (el) el.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
   }
 
+  // Theme toggle + clock live in the page head's tools slot (see pageHead);
+  // until the first screen renders they stay parked in the sidebar.
+  function placePageTools() {
+    const target = $('.page-head-tools') || $('#sidebar-tools');
+    if (!target) return;
+    for (const sel of ['#theme-toggle', '#clock-wrap']) {
+      const el = $(sel);
+      if (el && el.parentElement !== target) target.appendChild(el);
+    }
+  }
+
   function toast(message) {
     const el = $('#toast');
     if (!el) return;
@@ -70,7 +81,7 @@ window.TS = window.TS || {};
 
   // --- shared layout helpers (original 56aaa9e, kept) ---
   function pageHead(section, title, copy, action = '') {
-    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div>${action}</header>`;
+    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
   }
 
   function button(text, action, type = '', disabled = false) {
@@ -142,13 +153,14 @@ window.TS = window.TS || {};
   function bumpGeneration() { generation += 1; return generation; }
   function isStale(gen) { return gen !== generation; }
   function finishRender(view) {
+    placePageTools();
     if (view && hasRendered) view.focus({ preventScroll: true });
     hasRendered = true;
   }
 
   window.TS.h = {
     $, $$, esc, gb, simple,
-    applyTheme, tickClock, toast, openModal, closeModal,
+    applyTheme, tickClock, placePageTools, toast, openModal, closeModal,
     pageHead, button, meter, info, statusText, statusClass,
     emptyState, chart, messageScreen,
     sampleBadge, comingSoonButton, dotMatrix,

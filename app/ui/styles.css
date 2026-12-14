@@ -763,7 +763,7 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
 body { font-family: var(--font-reading); font-variant-numeric: tabular-nums; }
 h1, h2, h3 { font-weight: 600; }
 .app-shell { max-width: none; }
-.page { width: 100%; max-width: var(--content-advanced); margin-inline: auto; }
+/* .page width/cap: see section 23 (full-bleed frame). */
 
 /* Narrow desktop (769-1099px CSS width): icons-only sidebar, quiet titlebar. */
 @media (min-width: 769px) and (max-width: 1099px) {
@@ -809,9 +809,8 @@ h1, h2, h3 { font-weight: 600; }
   --tint-danger: rgb(180 35 24 / 0.08);
 }
 
-/* Shell: centred as one unit only beyond shell width; content starts next
-   to the sidebar (no centred-column gap at wide windows). */
-.app-shell { max-width: calc(88px + var(--gap) + var(--content-advanced) + var(--space-3) * 2); }
+/* Shell: full window width (section 23); the former centred max-width
+   shell rule is removed, not overridden. */
 .page { margin-inline: 0; }
 
 /* Chrome without frames. */
@@ -867,3 +866,47 @@ h1, h2, h3 { font-weight: 600; }
 .light-dot { border: 0; }
 .ts-banner { border: 0; }
 .project-banner { grid-column: span 12; margin: 0; }
+
+/* 23. Frame: full-bleed shell on one spacing token (layout only; copy and
+   type/colour tokens unchanged). Sidebar fixed width flush left; main is
+   the single scroll container at the window's right edge; every
+   structural gap derives from --page-pad. The centred shell/.page caps
+   of sections 14/16 are removed above, not overridden. Content is the
+   full available width at every size; long text/form measures are
+   capped at 72ch instead of capping the page. */
+:root {
+  --page-pad: clamp(16px, 2vw, 32px);
+  --sidebar-w: 88px;
+}
+@media (min-width: 769px) and (max-width: 1099px) {
+  :root { --sidebar-w: 64px; }
+}
+.app-shell { max-width: none; margin: 0; padding: 0; }
+.workspace { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); gap: 0; margin-top: 0; }
+.sidebar { padding: var(--page-pad) calc(var(--page-pad) / 3) var(--page-pad); gap: calc(var(--page-pad) / 2); }
+.brand { flex-direction: column; align-items: center; gap: 4px; padding: 0; text-align: center; }
+.brand span { font-size: 9px; letter-spacing: .06em; white-space: nowrap; }
+@media (min-width: 769px) and (max-width: 1099px) {
+  .brand span, .brand em { display: none; }
+}
+main#view { min-width: 0; padding: var(--page-pad); }
+.page { width: 100%; max-width: none; margin-inline: 0; }
+.grid { gap: var(--page-pad); align-items: stretch; }
+.page-head { gap: var(--page-pad); margin-bottom: var(--page-pad); padding: 6px 0 calc(var(--page-pad) * 0.75); }
+.page-head-side { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: calc(var(--page-pad) / 2); margin-left: auto; }
+.page-head-tools { display: inline-flex; align-items: center; gap: calc(var(--page-pad) / 2); }
+#sidebar-tools { display: contents; }
+.hero-wordmark-card { height: clamp(140px, 18vh, 240px); min-height: 0; }
+.hero-wordmark-card .chrome-word.wordmark { font-size: clamp(34px, 8.5vh, 112px); line-height: 1.05; padding-top: .06em; padding-bottom: .1em; }
+.hero-wordmark-card.hero-collapsed { height: auto; min-height: 64px; }
+.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(30px, 4vw, 52px); }
+@media (max-height: 699px) {
+  .hero-wordmark-card.hero-collapsed { min-height: 56px; }
+}
+.field input:not([type="radio"]):not([type="checkbox"]), .field select, .field textarea { max-width: 72ch; }
+.page-head p { max-width: 72ch; }
+.export-option { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); }
+@media (max-width: 768px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { padding: calc(var(--page-pad) / 2) var(--page-pad); }
+}

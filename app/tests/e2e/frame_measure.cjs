@@ -118,7 +118,7 @@ async function main() {
 
   const sizes = [
     [1920, 1080, 1], [1366, 768, 1], [1100, 700, 1], [960, 600, 1], [2560, 1440, 1],
-    [1536, 864, 1.25], [1280, 720, 1.5],
+    [1536, 864, 1.25], [1280, 720, 1.5], [768, 480, 1.25],
   ];
   for (const [w, h, dsf] of sizes) {
     const tag = `${w}x${h}@${dsf}`;
@@ -128,6 +128,12 @@ async function main() {
     await sleep(1200);
     await evalJs("document.querySelector('main#view')?.scrollTo(0,0)");
     await sleep(300);
+    // Settle the .page enter animation (translateY 3px -> 0) so rects are
+    // the settled layout, not a mid-animation frame.
+    await evalJs("document.querySelector('.page')?.getAnimations().forEach((a) => { try { a.finish(); } catch { /* already finished */ } })");
+    await sleep(100);
+    await evalJs("document.querySelector('main#view')?.scrollTo(0,0)");
+    await sleep(150);
     const m = await evalJs(measureProjects);
     if (!m || !m.main || !m.sidebar || !m.hero) { check(`${tag} measure available`, false, JSON.stringify(m)); continue; }
     const leftGutter = m.hero.left - m.sidebar.right;
@@ -139,8 +145,10 @@ async function main() {
       `scrollReserve=${reserve} heroH=${m.hero.height.toFixed(1)} scrollables=${m.scrollables.join(',')}`);
     check(`${tag} sidebar flush left (<=1px band)`, near(m.sidebar.left, 0), `left=${m.sidebar.left.toFixed(1)}`);
     check(`${tag} main flush right (<=1px band)`, near(m.main.right, m.innerW), `right=${m.main.right.toFixed(1)} innerW=${m.innerW}`);
-    check(`${tag} left==right gutter`, near(leftGutter, rightGutter), `${leftGutter.toFixed(1)} vs ${rightGutter.toFixed(1)}`);
-    check(`${tag} left==top gutter`, near(leftGutter, topGutter), `${leftGutter.toFixed(1)} vs ${topGutter.toFixed(1)}`);
+    if (w >= 769) {
+      check(`${tag} left==right gutter`, near(leftGutter, rightGutter), `${leftGutter.toFixed(1)} vs ${rightGutter.toFixed(1)}`);
+      check(`${tag} left==top gutter`, near(leftGutter, topGutter), `${leftGutter.toFixed(1)} vs ${topGutter.toFixed(1)}`);
+    }
     check(`${tag} main padding L==R==T`, near(m.main.padL, m.main.padR) && near(m.main.padL, m.main.padT), `${m.main.padL}/${m.main.padR}/${m.main.padT}`);
     const expectHero = Math.min(240, Math.max(140, Math.round(m.innerH * 0.18)));
     check(`${tag} hero height clamp`, Math.abs(m.hero.height - expectHero) <= 2, `h=${m.hero.height.toFixed(1)} expect~${expectHero}`);

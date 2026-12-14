@@ -55,7 +55,6 @@ contextBridge.exposeInMainWorld('tuningSea', {
     body: { packages },
   }),
   cancelRuntime: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/cancel' }),
-  spikeTraining: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/spike-training' }),
   // slice 2: dataset import (same API for Simple and Advanced data screens)
   importDataset: (path) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/datasets/import', body: { path } }),
   exampleDataset: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/datasets/example' }),

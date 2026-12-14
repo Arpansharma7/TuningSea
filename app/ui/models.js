@@ -80,6 +80,36 @@ window.TS = window.TS || {};
     return Object.keys(installed).find((k) => installed[k].downloaded) || null;
   }
 
+  function isDownloaded(id) {
+    const installed = (state.download && state.download.installed) || {};
+    return Boolean(id && installed[id] && installed[id].downloaded);
+  }
+
+  // Single model choice for Guided and Advanced: the active project's
+  // last-run model when still downloaded, else the recommendation when
+  // downloaded, else the first downloaded model in catalog order.
+  function selectedModelId() {
+    const projects = window.TS.projects || null;
+    const active = projects && typeof projects.activeProject === 'function' ? projects.activeProject() : null;
+    let lastRunRepo = null;
+    if (active) {
+      const detail = projects.state && projects.state.detail;
+      if (detail && Number(detail.id) === Number(active.id) && Array.isArray(detail.runs) && detail.runs.length) {
+        lastRunRepo = detail.runs[0].repo_id || null;
+      }
+      if (!lastRunRepo) {
+        const job = window.TS.training && window.TS.training.state ? window.TS.training.state.job : null;
+        if (job && Number(job.project_id) === Number(active.id)) lastRunRepo = job.repo_id || null;
+      }
+    }
+    if (lastRunRepo && isDownloaded(lastRunRepo)) return lastRunRepo;
+    const recId = state.recommendation && state.recommendation.model ? state.recommendation.model.id : null;
+    if (recId && isDownloaded(recId)) return recId;
+    const first = (state.catalog || []).find((m) => m && isDownloaded(m.id));
+    if (first) return first.id;
+    return installedRepo();
+  }
+
   function panelHtml() {
     const S = h.simple();
     const s = state.download || {};
@@ -248,7 +278,7 @@ window.TS = window.TS || {};
 
   window.TS.models = {
     state, ensureCatalog, ensureDownloadStatus, ensureRecommendation,
-    installedRepo, panelHtml, updatePanels, pollDownload,
+    installedRepo, isDownloaded, selectedModelId, panelHtml, updatePanels, pollDownload,
     startDownload, cancelDownload, renderScreen, guidedGoalHtml,
     selectedGoalId, goalOverrides, goalPresetText,
   };

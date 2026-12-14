@@ -1,0 +1,535 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const APP = path.resolve(__dirname, '..');
+const UI = path.join(APP, 'ui');
+
+function escText(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function makeH(elements) {
+  return {
+    GB: 1024 ** 3,
+    gb: (n) => String(n),
+    esc: escText,
+    simple: () => ({
+      trainWorking: 'Working',
+      trainMinutesLeft: '{n} minutes left',
+      trainPause: 'Pause',
+      trainResume: 'Continue training',
+      trainTryIt: 'Try it',
+      errorsTitle: 'Something went wrong',
+      errorRetry: 'Try again',
+    }),
+    $: (selector) => elements[selector] || null,
+    $$: () => [],
+    button: (text, action, type = '', disabled = false) =>
+      `<button data-action="${escText(action)}" ${disabled ? 'disabled' : ''}>${escText(text)}</button>`,
+    meter: () => '<meter></meter>',
+    chart: () => '<chart></chart>',
+    info: (label) => String(label || ''),
+    emptyState: (title) => `<div>${escText(title)}</div>`,
+    pageHead: (a, b, c) => `<h1>${escText(b || a)}</h1>`,
+    bumpGeneration: () => 1,
+    isStale: () => false,
+    finishRender: () => {},
+    toast: () => {},
+    statusText: (s) => String(s || ''),
+  };
+}
+
+function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
+  const timers = [];
+  const handlers = {};
+  let consumed = new Set();
+  const fakeSetTimeout = (cb, delay) => {
+    const entry = { id: timers.length + 1, cb, delay, cleared: false };
+    timers.push(entry);
+    return entry.id;
+  };
+  const fakeClearTimeout = (id) => {
+    const entry = timers.find((t) => t.id === id);
+    if (entry) entry.cleared = true;
+  };
+  const windowObj = {
+    TS: {
+      h: makeH(elements),
+      api,
+      machine: { state: { hardware: null } },
+      models: {
+        ensureDownloadStatus: async () => {},
+        installedRepo: () => 'org/model',
+        goalOverrides: () => ({}),
+        selectedGoalId: () => 'answer',
+      },
+      data: { datasetStem: () => 'stem', state: { result: null } },
+      projects: { activeId: () => null, activeProject: () => null },
+      shell: { render: () => {}, currentRoute: () => 'runs', navigate: () => {} },
+      ...extraTs,
+    },
+  };
+  const sandbox = {
+    window: windowObj,
+    document: {
+      addEventListener: (type, cb) => { handlers[type] = cb; },
+      documentElement: { dataset: {} },
+    },
+    console,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(UI, file), 'utf8'), sandbox, { filename: file });
+  async function runNextTimer() {
+    const entry = [...timers].reverse().find((t) => !t.cleared && !consumed.has(t.id));
+    assert.ok(entry, 'expected a pending poll timer');
+    consumed.add(entry.id);
+    await entry.cb();
+    return entry;
+  }
+  function pendingTimers() {
+    return timers.filter((t) => !t.cleared && !consumed.has(t.id));
+  }
+  return { TS: windowObj.TS, timers, handlers, runNextTimer, pendingTimers, elements };
+}
+
+function fakeJob(status, extra = {}) {
+  return {
+    id: 7,
+    status,
+    current_step: 1,
+    total_steps: 10,
+    losses: [],
+    preset: { cutoff_len: 512, learning_rate: 0.00005, epochs: 1 },
+    repo_id: 'org/model',
+    dataset_stem: 'stem',
+    quantization: '4bit',
+    output_dir: '/tmp/runs/7/output',
+    has_checkpoint: false,
+    resumable: false,
+    log_tail: [],
+    ...extra,
+  };
+}
+
+async function runTrainingSequence(statuses) {
+  let index = 0;
+  const elements = {
+    '#train-panel': { innerHTML: '' },
+    '#runs-job-panel': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    trainingJobs: async () => ({ status: 200, data: { jobs: [{ id: 7 }] } }),
+    trainingJob: async () => {
+      const status = statuses[Math.min(index, statuses.length - 1)];
+      index += 1;
+      return { status: 200, data: fakeJob(status) };
+    },
+    setPowerSave: async () => {},
+  };
+  const loaded = loadUiModule('training.js', { api, elements });
+  loaded.TS.training.poll();
+  const snapshots = [];
+  for (let i = 0; i < statuses.length; i += 1) {
+    await loaded.runNextTimer();
+    snapshots.push({
+      status: statuses[i],
+      guided: elements['#train-panel'].innerHTML,
+      runs: elements['#runs-job-panel'].innerHTML,
+      pending: loaded.pendingTimers().length,
+      jobStatus: loaded.TS.training.state.job && loaded.TS.training.state.job.status,
+    });
+  }
+  return { ...loaded, snapshots, elements };
+}
+
+test('AUDIT-01: poll continues through stopping until paused', async () => {
+  const { snapshots } = await runTrainingSequence(['running', 'stopping', 'paused']);
+  assert.equal(snapshots[0].pending, 1, 'running schedules another poll');
+  assert.match(snapshots[1].guided, /Stopping/, 'Guided panel names the stopping state');
+  assert.match(snapshots[1].runs, /Stopping/, 'Runs panel names the stopping state');
+  assert.doesNotMatch(snapshots[1].runs, /Paused — ready to resume/, 'stopping is not presented as paused');
+  assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
+  assert.equal(snapshots[2].pending, 0, 'paused is terminal for polling');
+});
+
+test('AUDIT-01: poll continues through stopping until completed', async () => {
+  const { snapshots } = await runTrainingSequence(['running', 'stopping', 'completed']);
+  assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
+  assert.equal(snapshots[2].pending, 0, 'completed stops polling');
+  assert.match(snapshots[2].guided, /Try it/, 'completed offers Try it');
+});
+
+test('AUDIT-01: poll continues through stopping until failed', async () => {
+  const { snapshots } = await runTrainingSequence(['running', 'stopping', 'failed']);
+  assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
+  assert.equal(snapshots[2].pending, 0, 'failed stops polling');
+});
+
+test('AUDIT-01: history detail for a stopping run offers no resume/start/open actions', () => {
+  const loaded = loadUiModule('history.js', { api: { available: () => true } });
+  const html = loaded.TS.history.renderRunDetailHtml(fakeJob('stopping', { has_checkpoint: true, resumable: false }));
+  assert.match(html, /stopping/, 'history row shows the raw stopping status');
+  assert.doesNotMatch(html, /Resume training|Start again|Open in Library|Open in Evaluation/, 'stopping is not actionable yet');
+});
+
+test('AUDIT-03: failed OOM panel offers Resume and one-click lighter setting', () => {
+  const api = { available: () => true, startTraining: async () => ({ status: 200, data: fakeJob('running') }) };
+  const loaded = loadUiModule('training.js', { api, elements: {} });
+  const job = fakeJob('failed', {
+    error_code: 'out_of_memory',
+    error_plain: 'Training ran out of graphics memory. Your saved progress is safe.',
+    has_checkpoint: true,
+    resumable: true,
+    tier: 'medium',
+    project_id: 3,
+    lower_preset_offer: { tier: 'low', preset: { cutoff_len: 256 } },
+  });
+  loaded.TS.training.state.job = job;
+  const guided = loaded.TS.training.panelHtml();
+  assert.match(guided, /Try a lighter setting/);
+  assert.match(guided, /data-action="train-start-lighter"/);
+  assert.match(guided, />Resume</);
+  assert.match(guided, /data-action="train-resume"/);
+  assert.doesNotMatch(guided, /data-action="train-start"/, 'failed recovery must not silently start fresh at the same setting');
+
+  const runs = loaded.TS.training.runsJobHtml(job);
+  assert.match(runs, /Try a lighter setting/);
+  assert.match(runs, /Resume training/);
+});
+
+test('AUDIT-03: lighter start uses the offered tier for the failed run', async () => {
+  let payload = null;
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    startTraining: async (body) => {
+      payload = body;
+      return { status: 200, data: fakeJob('running', { tier: 'low' }) };
+    },
+    setPowerSave: async () => {},
+  };
+  const loaded = loadUiModule('training.js', { api, elements: {} });
+  loaded.TS.training.state.job = fakeJob('failed', {
+    error_code: 'out_of_memory',
+    has_checkpoint: true,
+    resumable: true,
+    tier: 'medium',
+    project_id: 3,
+    repo_id: 'org/model',
+    dataset_stem: 'stem',
+    lower_preset_offer: { tier: 'low', preset: { cutoff_len: 256 } },
+  });
+  await loaded.TS.training.startLighter();
+  assert.equal(payload.tier, 'low');
+  assert.equal(payload.repo_id, 'org/model');
+  assert.equal(payload.dataset_stem, 'stem');
+  assert.equal(payload.project_id, 3);
+  assert.equal(payload.goal, undefined, 'lighter start uses the offered preset tier, not the Guided goal preset');
+});
+
+test('AUDIT-02: history Start again stashes the run preset and navigates to Runs', () => {
+  const navigated = [];
+  const trainingState = { job: fakeJob('failed') };
+  const loaded = loadUiModule('history.js', {
+    api: { available: () => true },
+    extraTs: {
+      training: { state: trainingState },
+      shell: { navigate: (route) => navigated.push(route), currentRoute: () => 'projects', render: () => {} },
+    },
+  });
+  const run = fakeJob('failed', {
+    id: 11,
+    repo_id: 'org/model',
+    dataset_stem: 'support',
+    tier: 'medium',
+    quantization: '8bit',
+    project_id: 3,
+    has_checkpoint: false,
+    resumable: false,
+  });
+  loaded.TS.history.state.detail = run;
+  loaded.TS.history.state.runs = [run];
+  const out = loaded.TS.history.startAgain(11);
+  assert.equal(out && out.id, 11);
+  assert.deepEqual(navigated, ['runs']);
+  assert.deepEqual(JSON.parse(JSON.stringify(trainingState.startAgain)), {
+    repo_id: 'org/model',
+    dataset_stem: 'support',
+    tier: 'medium',
+    quantization: '8bit',
+    project_id: 3,
+  });
+});
+
+test('AUDIT-02: Runs form applies the Start again preset including project', () => {
+  const elements = {
+    '#train-project': { value: '' },
+    '#train-repo': { value: '' },
+    '#train-stem': { value: '' },
+    '#train-tier': { value: 'low' },
+    '#train-quant': { value: '4bit' },
+  };
+  const loaded = loadUiModule('training.js', { api: { available: () => true }, elements });
+  loaded.TS.training.state.startAgain = {
+    repo_id: 'org/model',
+    dataset_stem: 'support',
+    tier: 'medium',
+    quantization: '8bit',
+    project_id: 3,
+  };
+  loaded.TS.training.applyStartAgainForm();
+  assert.equal(elements['#train-project'].value, '3');
+  assert.equal(elements['#train-repo'].value, 'org/model');
+  assert.equal(elements['#train-stem'].value, 'support');
+  assert.equal(elements['#train-tier'].value, 'medium');
+  assert.equal(elements['#train-quant'].value, '8bit');
+  assert.equal(loaded.TS.training.state.startAgain, null, 'preset is consumed once applied');
+
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  assert.ok(!appSrc.includes("navigate('training')"), 'Start again must not navigate to a non-route');
+  assert.ok(appSrc.includes('history.startAgain'), 'app dispatch routes Start again through history');
+});
+
+test('AUDIT-06: estimate refresh reads the Advanced form values including quantization', async () => {
+  const calls = [];
+  const elements = {
+    '#train-repo': { value: 'org/model' },
+    '#train-stem': { value: 'support' },
+    '#train-tier': { value: 'medium' },
+    '#train-quant': { value: '8bit' },
+    '#train-estimate': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    trainingEstimate: async (payload) => {
+      calls.push(payload);
+      return { status: 200, data: { total_steps: 42, estimated_minutes: 9, large: false, message: 'About 42 steps' } };
+    },
+  };
+  const loaded = loadUiModule('training.js', { api, elements });
+  await loaded.TS.training.refreshEstimateFromDom();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].repo_id, 'org/model');
+  assert.equal(calls[0].dataset_stem, 'support');
+  assert.equal(calls[0].tier, 'medium');
+  assert.equal(calls[0].overrides.quantization, '8bit');
+  assert.match(elements['#train-estimate'].innerHTML, /42 steps/);
+
+  elements['#train-tier'].value = 'low';
+  elements['#train-quant'].value = '4bit';
+  await loaded.TS.training.refreshEstimateFromDom();
+  assert.equal(calls.length, 2, 'changing tier/quantization must not reuse the stale estimate');
+  assert.equal(calls[1].tier, 'low');
+  assert.equal(calls[1].overrides.quantization, '4bit');
+
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  assert.ok(appSrc.includes('refreshEstimateFromDom'), 'change/input dispatch refreshes the estimate');
+  assert.ok(appSrc.includes('train-tier') && appSrc.includes('train-quant'), 'tier and quantization changes are wired');
+});
+
+test('AUDIT-12: first-run wizard is re-checked after an initial settings failure', async () => {
+  const responses = [
+    { status: 500, data: { error: { message: 'backend not ready' } } },
+    { status: 200, data: { mode: 'simple', storage_location_chosen: false, data_directory: 'D:\\\\TuningSea' } },
+  ];
+  let getCalls = 0;
+  const shown = [];
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data && res.data.mode),
+    getSettings: async () => {
+      const res = responses[Math.min(getCalls, responses.length - 1)];
+      getCalls += 1;
+      return res;
+    },
+  };
+  const loaded = loadUiModule('app.js', {
+    api,
+    extraTs: {
+      guided: { state: { mode: 'simple' } },
+      settings: {
+        state: {},
+        cacheFrom: (data) => ({ data_directory: data.data_directory }),
+        maybeShowFirstRun: (data) => shown.push(data),
+        invalidate: () => {},
+      },
+    },
+  });
+  assert.equal(typeof loaded.TS.shell.checkFirstRunWizard, 'function');
+  assert.equal(await loaded.TS.shell.checkFirstRunWizard(), null, 'failed first load does not mark the wizard checked');
+  assert.equal(shown.length, 0);
+  const data = await loaded.TS.shell.checkFirstRunWizard();
+  assert.equal(data && data.storage_location_chosen, false);
+  // The wizard is shown via a 400ms timer in app.js; run the pending timer.
+  await loaded.runNextTimer();
+  assert.equal(shown.length, 1, 'wizard shown once settings finally load');
+  await loaded.TS.shell.checkFirstRunWizard();
+  assert.equal(getCalls, 2, 'once checked, later re-checks are no-ops');
+});
+
+test('AUDIT-11: storage copy states exactly what moves and what stays', () => {
+  const settingsSrc = fs.readFileSync(path.join(UI, 'settings.js'), 'utf8');
+  assert.ok(!settingsSrc.includes('move everything (including those)'), 'no blanket move-everything claim');
+  assert.ok(!settingsSrc.includes('Move everything to'), 'confirm dialog must not promise a whole-root move');
+  assert.ok(settingsSrc.includes('moves only the app data folder'), 'separated-root case is called out');
+  assert.ok(settingsSrc.includes('stay where they are'), 'what stays behind is named');
+
+  const debt = fs.readFileSync(path.join(APP, '..', 'docs', 'TECHNICAL_DEBT.md'), 'utf8');
+  assert.ok(debt.includes('TD-20'), 'two-root move is tracked');
+  assert.ok(/two-root/i.test(debt), 'debt item names the two-root move');
+});
+
+function loadModelsForSelection({ active = null, detail = null, trainingJob = null, recommendation = null } = {}) {
+  const loaded = loadUiModule('models.js', {
+    api: { available: () => true },
+    extraTs: {
+      projects: {
+        state: { detail },
+        activeProject: () => active,
+        activeId: () => (active ? active.id : null),
+      },
+      training: { state: { job: trainingJob } },
+    },
+  });
+  loaded.TS.models.state.catalog = [{ id: 'b/model' }, { id: 'a/model' }, { id: 'c/model' }];
+  loaded.TS.models.state.download = {
+    installed: {
+      'a/model': { downloaded: true },
+      'b/model': { downloaded: true },
+      'c/model': { downloaded: false },
+    },
+  };
+  loaded.TS.models.state.recommendation = recommendation;
+  return loaded;
+}
+
+test('AUDIT-10: active project last-run model wins when still downloaded', () => {
+  const loaded = loadModelsForSelection({
+    active: { id: 3, models: ['b/model'] },
+    detail: { id: 3, runs: [{ repo_id: 'a/model' }] },
+    trainingJob: { project_id: 9, repo_id: 'b/model' },
+    recommendation: { model: { id: 'b/model' } },
+  });
+  assert.equal(loaded.TS.models.selectedModelId(), 'a/model');
+});
+
+test('AUDIT-10: recommendation wins over first downloaded when no active-project run', () => {
+  const loaded = loadModelsForSelection({ recommendation: { model: { id: 'a/model' } } });
+  assert.equal(loaded.TS.models.selectedModelId(), 'a/model');
+});
+
+test('AUDIT-10: undownloaded last-run/recommendation falls back to first downloaded', () => {
+  const loaded = loadModelsForSelection({
+    active: { id: 3, models: ['c/model'] },
+    detail: { id: 3, runs: [{ repo_id: 'c/model' }] },
+    recommendation: { model: { id: 'c/model' } },
+  });
+  assert.equal(loaded.TS.models.selectedModelId(), 'b/model', 'catalog-first downloaded');
+});
+
+test('AUDIT-10: Guided and Advanced training paths use selectedModelId', () => {
+  const trainingSrc = fs.readFileSync(path.join(UI, 'training.js'), 'utf8');
+  const guidedSrc = fs.readFileSync(path.join(UI, 'guided.js'), 'utf8');
+  const screensSrc = fs.readFileSync(path.join(UI, 'screens.js'), 'utf8');
+  assert.ok(!trainingSrc.includes('installedRepo()'), 'training must not pick its own model');
+  assert.ok(!guidedSrc.includes('installedRepo()'), 'guided must not pick its own model');
+  assert.ok(!screensSrc.includes('installedRepo()'), 'projects next-step must not pick its own model');
+  assert.ok(trainingSrc.includes('selectedModelId()'), 'training uses the shared selection');
+  assert.ok(trainingSrc.includes('firstDownloaded') === false, 'advanced render drops its private first-downloaded pick');
+});
+
+test('AUDIT-04: training poll does not update a never-rendered panel', () => {
+  const trainingSrc = fs.readFileSync(path.join(UI, 'training.js'), 'utf8');
+  assert.ok(!trainingSrc.includes('adv-train-panel'), 'no dead panel query remains');
+  assert.ok(!trainingSrc.includes('advancedJobHtml'), 'unused advanced renderer removed with its panel');
+});
+
+test('AUDIT-05: no orphan guided-goto-runs handler remains', () => {
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  assert.ok(!appSrc.includes('guided-goto-runs'), 'handler with no emitter removed');
+});
+
+test('AUDIT-08: re-opening the viewed project does not reload runs', async () => {
+  let calls = 0;
+  const api = {
+    available: () => true,
+    historyRuns: async () => {
+      calls += 1;
+      return { status: 200, data: { items: [], total: 0 } };
+    },
+  };
+  const loaded = loadUiModule('history.js', { api });
+  loaded.TS.history.state.filters.dataset_stem = 'support';
+  loaded.TS.history.state.runs = [fakeJob('completed')];
+  const out = await loaded.TS.history.openProject('support');
+  assert.equal(calls, 0, 'already-viewed project must not refetch');
+  assert.equal(out.length, 1, 'current runs are kept');
+});
+
+test('AUDIT-08: re-selecting the selected library model clears nothing and does not re-render', () => {
+  let renders = 0;
+  const libraryState = { selectedRunId: 7, chatResult: { answer: 'keep me' }, error: 'keep-error', chatPrompt: 'typed' };
+  const loaded = loadUiModule('app.js', {
+    api: { available: () => true, ok: () => false, getSettings: async () => null },
+    extraTs: {
+      library: { state: libraryState },
+      screens: { renderProjects: () => { renders += 1; } },
+    },
+  });
+  const el = { dataset: { action: 'library-select:7' } };
+  loaded.handlers.click({ target: { closest: (sel) => (sel === '[data-action]' ? el : null) } });
+  assert.equal(libraryState.chatResult && libraryState.chatResult.answer, 'keep me');
+  assert.equal(libraryState.error, 'keep-error');
+  assert.equal(renders, 0, 'same-selection click must not re-render');
+});
+
+test('AUDIT-08: active Selected/Viewing buttons render disabled', () => {
+  const librarySrc = fs.readFileSync(path.join(UI, 'library.js'), 'utf8');
+  const historySrc = fs.readFileSync(path.join(UI, 'history.js'), 'utf8');
+  assert.ok(librarySrc.includes("i.run_id === state.selectedRunId ? 'Selected' : 'Open'"), 'selected label present');
+  assert.ok(/selectedRunId[^)]*,\s*true\)/.test(librarySrc) || librarySrc.includes('state.selectedRunId)'), 'selected button passes a disabled flag');
+  assert.ok(historySrc.includes("active ? 'Viewing runs' : 'Open'"), 'viewing label present');
+  assert.ok(historySrc.includes("'ghost small', active"), 'viewing button passes the active disabled flag');
+});
+
+test('AUDIT-09: spike-training chain and dead sample() helper are removed', () => {
+  const preload = fs.readFileSync(path.join(APP, 'preload.cjs'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(APP, 'main.cjs'), 'utf8');
+  const backendApp = fs.readFileSync(path.join(APP, 'ts_backend', 'app.py'), 'utf8');
+  const runtimeSetup = fs.readFileSync(path.join(APP, 'ts_backend', 'system', 'runtime_setup.py'), 'utf8');
+  const helpersSrc = fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8');
+  assert.ok(!preload.includes('spikeTraining'), 'preload spike helper removed');
+  assert.ok(!mainSrc.includes('/v1/system/runtime/spike-training'), 'main allowlist entry removed');
+  assert.ok(!backendApp.includes('spike-training') && !backendApp.includes('run_spike_training'), 'backend spike route removed');
+  assert.ok(!runtimeSetup.includes('def run_spike_training'), 'spike runner removed');
+  assert.ok(!runtimeSetup.includes('def _spike_yaml'), 'spike yaml helper removed');
+  assert.ok(runtimeSetup.includes('def _build_tiny_stage'), 'tiny stage builder kept for the smoke proof');
+  assert.ok(!helpersSrc.includes('function sample()'), 'dead sample() helper removed');
+  assert.ok(helpersSrc.includes('function sampleBadge()'), 'sample badge helper kept for the Data sample table');
+});
+
+test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
+  const api = {
+    available: () => true,
+    trainingJobs: async () => ({
+      status: 200,
+      data: { jobs: [fakeJob('stopping'), fakeJob('failed'), fakeJob('completed', { id: 9 })] },
+    }),
+  };
+  const loaded = loadUiModule('evaluation.js', { api });
+  const run = await loaded.TS.evaluation.completedRun();
+  assert.equal(run && run.id, 9);
+});

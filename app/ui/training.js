@@ -19,10 +19,14 @@ window.TS = window.TS || {};
     estimate: null,
     estimateKey: '',
     sampleRows: 0,
+    startAgain: null,  // pending Runs-form preset from history "Start again"
   };
 
   const TERMINAL = ['completed', 'failed', 'paused', 'stopped', 'interrupted'];
   const RUNNING = ['running', 'starting'];
+  // Backend-active includes stopping: polling must continue until the row
+  // reaches a terminal state, even though Pause/Stop controls no longer apply.
+  const ACTIVE = ['starting', 'running', 'stopping'];
 
   function lossesOf(job) {
     return ((job && job.losses) || []).map((l) => Number(l.loss)).filter((v) => Number.isFinite(v));
@@ -52,14 +56,32 @@ window.TS = window.TS || {};
     return hasCheckpoint(job);
   }
 
+  // Backend OOM recovery offer (detailed_job): a genuinely lighter tier.
+  function lowerOffer(job) {
+    if (!job || job.status !== 'failed' || job.error_code !== 'out_of_memory') return null;
+    const offer = job.lower_preset_offer;
+    if (!offer || typeof offer.tier !== 'string' || !offer.tier || offer.tier === job.tier) return null;
+    return offer;
+  }
+
+  function recoveryButtons(job) {
+    const buttons = [];
+    const offer = lowerOffer(job);
+    if (offer) buttons.push(h.button('Try a lighter setting', 'train-start-lighter', 'big-action'));
+    if (resumable(job)) buttons.push(h.button('Resume', 'train-resume', offer ? '' : 'big-action'));
+    if (!buttons.length) buttons.push(h.button('Start again', 'train-start', 'big-action'));
+    return buttons.join(' ');
+  }
+
   function errorDetailHtml(job) {
     if (!job || !job.error_detail) return '';
     return `<details class="details"><summary>Show details</summary><pre class="log">${h.esc(job.error_detail)}</pre></details>`;
   }
 
-  async function loadEstimate(repoId, stem, tier) {
+  async function loadEstimate(repoId, stem, tier, quant) {
     if (!api.available() || !repoId || !stem) { state.estimate = null; return null; }
-    const overrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
+    const goalOverrides = window.TS.models.goalOverrides ? window.TS.models.goalOverrides() : {};
+    const overrides = quant ? { ...goalOverrides, quantization: quant } : goalOverrides;
     const key = [repoId, stem, tier, state.sampleRows || 0, JSON.stringify(overrides)].join('|');
     if (state.estimateKey === key && state.estimate) return state.estimate;
     state.estimateKey = key;
@@ -71,6 +93,29 @@ window.TS = window.TS || {};
       state.estimate = res && res.status === 200 ? res.data : null;
     } catch { state.estimate = null; }
     return state.estimate;
+  }
+
+  // Re-read the Advanced form controls and repaint the estimate in place.
+  async function refreshEstimateFromDom() {
+    const repoEl = h.$('#train-repo');
+    const stemEl = h.$('#train-stem');
+    const tierEl = h.$('#train-tier');
+    const quantEl = h.$('#train-quant');
+    const estEl = h.$('#train-estimate');
+    if (!repoEl && !stemEl && !tierEl && !quantEl) return null;
+    const repoId = repoEl ? repoEl.value : '';
+    const stem = stemEl ? String(stemEl.value || '').trim() : '';
+    const tier = tierEl ? tierEl.value || 'low' : 'low';
+    const quant = quantEl ? quantEl.value : '';
+    if (!repoId || !stem) {
+      state.estimate = null;
+      state.estimateKey = '';
+      if (estEl) estEl.innerHTML = '';
+      return null;
+    }
+    const estimate = await loadEstimate(repoId, stem, tier, quant);
+    if (estEl) estEl.innerHTML = estimateHtml();
+    return estimate;
   }
 
   function estimateHtml() {
@@ -121,6 +166,23 @@ window.TS = window.TS || {};
     return state.job;
   }
 
+  // Apply a history "Start again" preset to the Runs form controls.
+  function applyStartAgainForm() {
+    const preset = state.startAgain;
+    if (!preset) return false;
+    const set = (id, value) => {
+      const el = h.$(`#${id}`);
+      if (el && value != null) el.value = String(value);
+    };
+    set('train-project', preset.project_id == null ? '' : preset.project_id);
+    set('train-repo', preset.repo_id || '');
+    set('train-stem', preset.dataset_stem || '');
+    set('train-tier', preset.tier || '');
+    set('train-quant', preset.quantization || '');
+    state.startAgain = null;
+    return true;
+  }
+
   function panelHtml() {
     const S = h.simple();
     const job = state.job;
@@ -134,6 +196,12 @@ window.TS = window.TS || {};
         ${state.batteryNote ? `<p class="meta"><strong>${h.esc(state.batteryNote)}</strong></p>` : ''}
         <div class="row"><span></span>${h.button(S.trainPause || 'Pause', 'train-pause', 'small')}</div></div>`;
     }
+    if (job.status === 'stopping') {
+      const pct = pctOf(job);
+      return `<div class="found-box" role="status">
+        <p><strong>Stopping…</strong></p><p>${h.esc(S.trainWorking || '')}</p>
+        ${h.meter(pct, true, `Learning progress: ${pct}%`)}</div>`;
+    }
     if (['paused', 'interrupted', 'stopped'].includes(job.status)) {
       if (resumable(job)) {
         return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || S.trainWorking || '')}</p>
@@ -144,9 +212,8 @@ window.TS = window.TS || {};
         ${h.button('Start again', 'train-start', 'big-action')}</div>`;
     }
     if (job.status === 'failed') {
-      const label = hasCheckpoint(job) ? (S.errorRetry || 'Try again') : 'Start again';
       return `<div class="error-card" role="alert"><h2>${h.esc(S.errorsTitle || 'Something went wrong')}</h2>
-        <p>${h.esc(job.error_plain || '')}</p>${errorDetailHtml(job)}${h.button(label, 'train-start', 'big-action')}</div>`;
+        <p>${h.esc(job.error_plain || '')}</p>${errorDetailHtml(job)}${recoveryButtons(job)}</div>`;
     }
     if (job.status === 'completed') {
       return `<div class="found-box" role="status"><p><strong>${h.esc(S.trainDone || '')}</strong></p>
@@ -155,64 +222,46 @@ window.TS = window.TS || {};
     return '';
   }
 
-  function advancedJobHtml(job) {
-    if (!job) return '<p class="muted">No training runs yet.</p>';
-    const losses = lossesOf(job);
-    const pct = pctOf(job);
-    const controls = [];
-    if (RUNNING.includes(job.status)) {
-      controls.push(h.button('Pause', 'train-pause', 'ghost small'), h.button('Stop', 'train-stop', 'danger small'));
-    }
-    if (resumable(job)) {
-      controls.push(h.button('Resume from saved progress', 'train-resume', 'small'));
-    }
-    if (TERMINAL.includes(job.status)) {
-      controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
-    }
-    const gpu = window.TS.machine && window.TS.machine.state.hardware ? window.TS.machine.state.hardware.gpu : null;
-    return `<div class="card-head"><div><div class="label">Run #${h.esc(job.id)} · ${h.esc(job.status)}</div><h2>${h.esc(job.repo_id)}</h2></div><div class="big">${pct}%</div></div>
-      <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}${job.eta_minutes != null ? ` · about ${h.esc(job.eta_minutes)} min left` : ''}</div>
-      ${h.meter(pct, true, `Training progress: ${pct}%`)}
-      <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><span>${controls.join(' ')}</span></div>
-      ${job.error_plain ? `<p class="meta"><strong>${h.esc(job.error_code || 'failed')}:</strong> ${h.esc(job.error_plain)}</p>` : ''}
-      <div class="metric"><div class="row"><span>Dataset</span><span>${h.esc(job.dataset_stem)}</span></div></div>
-      <div class="metric"><div class="row"><span>Preset</span><span>${h.esc(job.quantization)} · cutoff ${h.esc(job.preset.cutoff_len)} · lr ${h.esc(job.preset.learning_rate)} · epochs ${h.esc(job.preset.epochs)}</span></div></div>
-      ${gpu ? `<div class="metric"><div class="row"><span>Graphics memory (VRAM)</span><span>${gpu.vram_free_bytes != null ? `${h.gb(gpu.vram_total_bytes - gpu.vram_free_bytes)} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>` : ''}
-      ${losses.length > 1 ? `<div class="label" style="margin-top:10px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss' })}` : ''}
-      ${errorDetailHtml(job)}
-      <details class="details"><summary>Logs</summary><pre class="log">${h.esc((job.log_tail || []).join('\n'))}</pre></details>
-      <div class="meta">Output: ${h.esc(job.output_dir)} · ${hasCheckpoint(job) ? 'Resume uses the latest checkpoint in this folder.' : 'Nothing was saved yet — use Start training above to start again.'}</div>`;
-  }
-
   function poll() {
     clearTimeout(state.timer);
     const epoch = ++state.pollGen;
     const tick = async () => {
       if (epoch !== state.pollGen) return;
       try {
-        const res = await api.trainingJobs();
-        if (epoch !== state.pollGen) return;
-        const jobs = (res.data && res.data.jobs) || [];
-        state.jobs = jobs;
-        if (jobs.length) {
-          const fresh = await api.trainingJob(jobs[0].id);
+        // Track the job this poll was started for (its project may differ
+        // from the active one); with no current job, follow the active
+        // project's newest job like ensureJob does.
+        let freshJob = null;
+        if (state.job && state.job.id != null) {
+          const fresh = await api.trainingJob(state.job.id);
           if (epoch !== state.pollGen) return;
-          if (fresh.status === 200 && fresh.data) state.job = fresh.data;
+          if (fresh.status === 200 && fresh.data) freshJob = fresh.data;
         }
+        if (!freshJob) {
+          const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+          const res = await api.trainingJobs(activeId == null ? undefined : activeId);
+          if (epoch !== state.pollGen) return;
+          const jobs = (res.data && res.data.jobs) || [];
+          state.jobs = jobs;
+          if (jobs.length) {
+            const fresh = await api.trainingJob(jobs[0].id);
+            if (epoch !== state.pollGen) return;
+            if (fresh.status === 200 && fresh.data) freshJob = fresh.data;
+          }
+        }
+        if (freshJob) state.job = freshJob;
         const panel = h.$('#train-panel');
         if (panel) panel.innerHTML = panelHtml();
-        const advPanel = h.$('#adv-train-panel');
-        if (advPanel && state.job) advPanel.innerHTML = advancedJobHtml(state.job);
         const runsPanel = h.$('#runs-job-panel');
         if (runsPanel) runsPanel.innerHTML = runsJobHtml(state.job);
         const terminal = state.job && TERMINAL.includes(state.job.status);
         if (terminal) api.setPowerSave(false).catch(() => {});
-        if (state.job && RUNNING.includes(state.job.status)) {
+        if (state.job && ACTIVE.includes(state.job.status)) {
           state.timer = setTimeout(tick, 2000);
         }
       } catch {
-        // Backend restarting: keep polling a running job instead of dying.
-        if (epoch === state.pollGen && state.job && RUNNING.includes(state.job.status)) {
+        // Backend restarting: keep polling an active job instead of dying.
+        if (epoch === state.pollGen && state.job && ACTIVE.includes(state.job.status)) {
           state.timer = setTimeout(tick, 2000);
         }
       }
@@ -227,7 +276,8 @@ window.TS = window.TS || {};
     const errEl = h.$('#train-error');
     try {
       await window.TS.models.ensureDownloadStatus();
-      const repoId = window.TS.models.installedRepo();
+      await ensureJob();
+      const repoId = window.TS.models.selectedModelId();
       if (!repoId) { if (errEl) errEl.innerHTML = `<p>${h.esc(S.trainNeedModel || '')}</p>`; return; }
       const stem = window.TS.data.datasetStem();
       if (!stem) { if (errEl) errEl.innerHTML = `<p>${h.esc(S.trainNeedData || '')}</p>`; return; }
@@ -284,6 +334,39 @@ window.TS = window.TS || {};
     } catch { /* ignore */ }
   }
 
+  // One-click OOM recovery: start the failed run's model/dataset/project at
+  // the backend-offered lighter tier (never the Guided goal preset).
+  async function startLighter() {
+    if (!api.available() || state.starting) return;
+    const job = state.job;
+    const offer = lowerOffer(job);
+    if (!job || !offer) return;
+    state.starting = true;
+    const errEl = h.$('#train-error');
+    try {
+      const payload = { repo_id: job.repo_id, dataset_stem: job.dataset_stem, tier: offer.tier };
+      if (job.project_id != null) payload.project_id = Number(job.project_id);
+      const res = await api.startTraining(payload);
+      if (res.status !== 200) {
+        const msg = (res.data && res.data.error && res.data.error.message) || 'Training could not start with the lighter setting.';
+        if (errEl) errEl.innerHTML = `<p><strong>${h.esc(h.simple().errorsTitle || 'Something went wrong')}</strong> ${h.esc(msg)}</p>`;
+        else h.toast(msg);
+        return;
+      }
+      state.job = res.data;
+      api.setPowerSave(true).catch(() => {});
+      state.batteryNote = '';
+      if (window.TS.shell) window.TS.shell.render();
+      poll();
+    } catch (err) {
+      const msg = 'Training could not start with the lighter setting.';
+      if (errEl) errEl.innerHTML = `<p><strong>${h.esc(h.simple().errorsTitle || 'Something went wrong')}</strong> ${h.esc(err && err.message ? err.message : msg)}</p>`;
+      else h.toast(msg);
+    } finally {
+      state.starting = false;
+    }
+  }
+
   // Original Runs progress card, fed by the real latest job (or an honest empty state).
   function runsJobHtml(job) {
     if (!job) {
@@ -292,6 +375,7 @@ window.TS = window.TS || {};
     const pct = pctOf(job);
     const losses = lossesOf(job);
     const headline = job.status === 'completed' ? 'Training complete'
+      : job.status === 'stopping' ? 'Stopping…'
       : RUNNING.includes(job.status) ? 'Training in progress'
       : job.status === 'failed' ? 'Training failed'
       : 'Paused — ready to resume';
@@ -301,8 +385,10 @@ window.TS = window.TS || {};
     const steps = stepLabels.map((label, i) => `<div class="step ${stepStates[i]}">${stepStates[i] === 'done' ? '✓ ' : `${i + 1} `}${h.esc(label)}</div>`).join('');
     const controls = [];
     if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost'), h.button('Stop', 'train-stop', 'danger'));
+    const offer = lowerOffer(job);
+    if (offer) controls.push(h.button('Try a lighter setting', 'train-start-lighter', ''));
     if (resumable(job)) controls.push(h.button('Resume training', 'train-resume', ''));
-    else if (RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
+    else if (!offer && RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     return `<div class="card-head"><div><div class="label">${h.esc(job.repo_id)}</div><h2>${headline}</h2></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
@@ -345,12 +431,12 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const tier = hw && hw.machine_sense ? hw.machine_sense.tier : 'low';
     const installedMap = (window.TS.models.state.download && window.TS.models.state.download.installed) || {};
-    const firstDownloaded = catalog.find((m) => installedMap[m.id] && installedMap[m.id].downloaded);
-    await loadEstimate(firstDownloaded && firstDownloaded.id, window.TS.data.datasetStem(), tier);
+    const selectedRepoId = window.TS.models.selectedModelId();
+    await loadEstimate(selectedRepoId, window.TS.data.datasetStem(), tier);
     if (h.isStale(generation)) return;
     const options = catalog.map((m) => {
       const dl = installedMap[m.id] && installedMap[m.id].downloaded;
-      const selected = firstDownloaded && m.id === firstDownloaded.id;
+      const selected = selectedRepoId && m.id === selectedRepoId;
       return `<option value="${h.esc(m.id)}" ${dl ? '' : 'disabled'} ${selected ? 'selected' : ''}>${h.esc(m.display_name)} (${(m.size_bytes / h.GB).toFixed(1)} GB)${dl ? '' : ' — not downloaded'}</option>`;
     }).join('');
     const gpu = hw ? hw.gpu : null;
@@ -365,7 +451,7 @@ window.TS = window.TS || {};
             ${((window.TS.projects && window.TS.projects.state.projects) || []).map((p) => `<option value="${h.esc(p.id)}" ${window.TS.projects && Number(window.TS.projects.activeId()) === Number(p.id) ? 'selected' : ''}>${h.esc(p.name)}</option>`).join('')}
           </select></div>
           <div class="field"><label for="train-repo">Model (downloaded models only)</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
-          ${firstDownloaded ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
+          ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
           <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name (from Add data)</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
           <div class="field" style="margin-top:10px"><label for="train-tier">Computer level (preset)</label><select id="train-tier">
             ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
@@ -395,7 +481,8 @@ window.TS = window.TS || {};
         <section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></section>
       </div>
     </div>`;
-    if (state.job && RUNNING.includes(state.job.status)) poll();
+    if (applyStartAgainForm()) await refreshEstimateFromDom();
+    if (state.job && ACTIVE.includes(state.job.status)) poll();
     h.finishRender(view);
   }
 
@@ -403,8 +490,8 @@ window.TS = window.TS || {};
   async function guidedTrainHtml() {
     const S = h.simple();
     await window.TS.models.ensureDownloadStatus();
-    if (!state.job) await ensureJob();
-    const downloadedRepo = window.TS.models.installedRepo();
+    await ensureJob();
+    const downloadedRepo = window.TS.models.selectedModelId();
     const hwForTier = window.TS.machine && window.TS.machine.state.hardware;
     const tierForEstimate = hwForTier && hwForTier.machine_sense ? hwForTier.machine_sense.tier : 'low';
     await loadEstimate(downloadedRepo, window.TS.data.datasetStem(), tierForEstimate);
@@ -424,7 +511,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, loadEstimate, estimateHtml, useSample, clearSample, ensureJob, panelHtml, advancedJobHtml,
-    poll, startFlow, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml,
+    poll, startFlow, startLighter, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

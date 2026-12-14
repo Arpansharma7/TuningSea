@@ -8,31 +8,33 @@ in `docs/ARCHITECTURE.md`.
 
 ## Current state (updated 2026-12-14)
 
-- **Branch of truth:** `main` on the remote (`origin/main` at `0a6d24c`,
-  "Merge pull request #13 from Arpansharma7/feat/new-project" when this
-  block was written — PR #13 carried the project work plus the Phase-0
-  audit branch (PR #12) into `main`). Always `git fetch` first — a stale
-  local `main` was observed lagging the remote by whole merged PRs, and
-  the remote advanced mid-session once. This cleanup branch
-  (`chore/repo-self-explanatory`) is based on `origin/main`, is not
-  merged, and the owner merges.
-- **Not on `main` yet (do not mistake for truth):** de-box tranche 2 +
-  keyboard/focus pass (5 commits on both `integration/recovery-20261214`
-  and `feat/ui-debox-final`; verified identical trees — owner picks one,
-  see R-028). The Phase-0 control-chain ratchet **is** on `main` now
-  (R-011 done): `test_control_chain` runs inside `test:python`/CI.
-- **Last verified:** 2026-12-14 on `origin/main` `0a6d24c` plus this
+- **Branch of truth:** `main` on the remote (`origin/main` at `478e76d`,
+  "Merge pull request #14 from Arpansharma7/feat/ui-debox-final" when this
+  block was written — PR #13 carried projects + the Phase-0 audit branch
+  (PR #12) into `main`, PR #14 carried de-box tranche 2). Always
+  `git fetch` first — a stale local `main` was observed lagging the remote
+  by whole merged PRs, and the remote advanced twice mid-session. This
+  cleanup branch (`chore/repo-self-explanatory`) is based on
+  `origin/main` (merged forward, never force-pushed), is not merged, and
+  the owner merges.
+- **Not on `main` (do not mistake for truth):** stale tranche-2 iterations
+  superseded by PR #14 (`origin/feat/ui-debox` at `722978d`, local
+  `feat/ui-debox` chain at `d4521b0`) and divergent integration WIP
+  (`integration/recovery-20261214`, 13 files differing from `main`
+  including storage code — verify before any deletion, see R-028). The
+  Phase-0 control-chain ratchet **is** on `main` (R-011 done):
+  `test_control_chain` runs inside `test:python`/CI.
+- **Last verified:** 2026-12-14 on `origin/main` `478e76d` plus this
   branch, in a fresh worktree (Node v24.19.0, uv 0.12.17, CPython 3.13.15
   venv): `npm run check` PASS, `npm run lint:python` PASS,
-  `npm run test:python` 337 passed / 2 deselected (slow; first full run
-  flaked 1 failure in `test_present_file_with_wrong_hash_is_not_skipped`,
-  passed alone and on full rerun), `npm run test:node` 34/34 PASS,
-  `build_runtime.ps1` + `npm run make` PASS (Setup.exe 146.4 MB),
-  `npm run e2e:dev` ALL PASS, `npm run e2e:packaged` ALL PASS. The same
-  gates on the previous base (`d0de528`) also passed the week before.
+  `npm run test:python` 337 passed / 2 deselected (slow), `npm run
+  test:node` 34/34 PASS, `build_runtime.ps1` + `npm run make` PASS
+  (Setup.exe 146.4 MB), `npm run e2e:dev` ALL PASS, `npm run
+  e2e:packaged` ALL PASS. Earlier same-day bases (`d0de528`, `0a6d24c`)
+  passed the same gates with two single-run flakes (see known-flaky).
   Not verified: slow real-training packaged e2e (nightly only),
   clean-machine install, Mistral benchmark, GitHub Actions runs of the new
-  workflows in this PR (no `gh` in the dev environment).
+  workflows in this PR (no authenticated `gh` in the dev environment).
 - **Schema / app version:** SQLite schema **v5**
   (`SCHEMA_VERSION = 5` in `app/ts_backend/storage/db.py`), app `0.1.0`.
 - **Known broken / flaky:** no known broken screens. Sample = Data
@@ -55,6 +57,7 @@ in `docs/ARCHITECTURE.md`.
 | R-005 | Transformers 5.15.1 pin + runtime verification/repair | done | `fix/gradient-checkpointing-runtime-compat` (in `main`) | 2-step GC smoke train green on RTX 2050; manifest == lock == dist-info | `docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md` |
 | R-011 | Land control-chain ratchet on `main` (generator + test + dead-code fixes) | done | PR #12 (`audit/phase0-control-chain`) via PR #13 (in `main`) | `test_control_chain` runs in CI `test:python` on `main` and passes; reverse views empty except documented drift (`exportItem`/`hasToken`/`historyBest`) | AUDIT-04, AUDIT-05, AUDIT-09 |
 | R-042 | TD-11 OOM lower-preset offer UI consumer | done | PR #12 via PR #13 (in `main`) | Failed OOM runs offer a one-click genuinely lighter tier in the training UI; never applied silently | TD-11 (OOM part) |
+| R-046 | De-box tranche 2 (all screens) + keyboard/focus pass | done | PR #14 (`feat/ui-debox-final`, in `main`) | e2e suites pass; committed debox tranche-2 before/after set (all screens) | R-004 |
 
 ## Open — seeds
 
@@ -77,7 +80,7 @@ in `docs/ARCHITECTURE.md`.
 | R-025 | Privacy toggles backend (local-only, telemetry, recovery points, temperature) | todo | unassigned | Validated settings keys + handlers wired one at a time behind the existing toggles; no fake values | TD-17 |
 | R-026 | GPU usage / temperature rows | todo | unassigned | `collect_gpu` measures real values via nvidia-smi; rows show them or stay Coming soon — never faked | TD-18 |
 | R-027 | Saved-datasets list backend (replaces the Sample table) | todo | unassigned | Datasets registry/list endpoint exists; Data table renders real files; `h.sampleBadge()` table removed in the same change | TD-11, TD-05 |
-| R-028 | Land de-box tranche 2 + keyboard/focus pass; delete the duplicate branch | blocked | owner (picks `integration/recovery-20261214` or `feat/ui-debox-final` — trees verified identical 2026-12-14) | One branch merged by owner; the other branch + worktree removed only with owner approval | R-004 |
+| R-028 | Consolidate stale tranche-2 branches; verify divergent integration WIP | blocked | owner (deletion approval) | Tranche 2 landed via PR #14 (R-046). Owner verifies `integration/recovery-20261214` (13 files differ from `main`, incl. storage code — possibly TD-20 WIP) is kept/merged separately, then stale iterations (`origin/feat/ui-debox` `722978d`, local `feat/ui-debox` `d4521b0` chain) and merged `feat/ui-debox-final` refs are deleted only with owner approval | R-046, R-045 |
 | R-029 | Repo cleanup execution (dead code, stale docs/screenshots/scripts/deps) | blocked | owner (approval of the cleanup-candidates report first) | One commit per category, gates green after each, runtime manifest checks unchanged | TD-05, TD-10, R-011 |
 
 ## Open — technical debt (detail in `docs/TECHNICAL_DEBT.md`)

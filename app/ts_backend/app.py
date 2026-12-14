@@ -16,7 +16,6 @@ from .evaluation.compare import EvaluationError, ask_question, chat_with_run, li
 from .exports.service import (
     ExportError,
     cancel_export,
-    get_export,
     library_items,
     list_exports,
     reconcile_exports,
@@ -24,7 +23,7 @@ from .exports.service import (
 )
 from .exports.service import ensure_worker as ensure_export_worker
 from .history.diagnostics import DiagnosticsError, build_diagnostics_bundle
-from .history.service import HistoryError, best_validation_run, projects_summary, run_detail, run_history
+from .history.service import HistoryError, projects_summary, run_detail, run_history
 from .models.catalog import get_model, public_models, recommend
 from .models.download import cancel as cancel_model_download
 from .models.download import set_hf_token
@@ -585,16 +584,6 @@ def create_app(
             return _error(400, "invalid_id", "Choose a training run first, then try again.")
         return {"exports": list_exports(parsed)}
 
-    @app.get("/v1/system/exports/item", response_model=None)
-    def read_export(id: str = "") -> dict[str, Any] | JSONResponse:
-        export_id = _query_id(id)
-        if export_id is None:
-            return _error(400, "invalid_id", "Choose an export first, then try again.")
-        record = get_export(export_id)
-        if record is None:
-            return _error(404, "export_not_found", "We couldn't find that export.")
-        return record
-
     @app.post("/v1/system/exports/cancel", response_model=None)
     async def cancel_export_route(request: Request) -> dict[str, Any] | JSONResponse:
         payload = await _json_object(request)
@@ -735,10 +724,6 @@ def create_app(
             )
         except ProjectError as exc:
             return _project_error(exc)
-
-    @app.get("/v1/system/history/best", response_model=None)
-    def read_history_best() -> dict[str, Any]:
-        return best_validation_run()
 
     @app.post("/v1/system/diagnostics", response_model=None)
     def save_diagnostics() -> dict[str, Any] | JSONResponse:

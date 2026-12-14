@@ -368,12 +368,10 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: `${base}/v1/system/library`, method: 'GET' },
       { path: `${base}/v1/system/exports/start`, method: 'POST', body: '{"run_id":1,"kind":"adapter","idempotency_key":"k"}' },
       { path: `${base}/v1/system/exports`, method: 'GET' },
-      { path: `${base}/v1/system/exports/item?id=1`, method: 'GET' },
       { path: `${base}/v1/system/exports/cancel`, method: 'POST', body: '{"export_id":1}' },
       { path: `${base}/v1/system/history/runs`, method: 'GET' },
       { path: `${base}/v1/system/history/runs/item?id=1`, method: 'GET' },
       { path: `${base}/v1/system/history/projects`, method: 'GET' },
-      { path: `${base}/v1/system/history/best`, method: 'GET' },
       { path: `${base}/v1/system/projects`, method: 'GET' },
       { path: `${base}/v1/system/projects`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/projects/item?id=1`, method: 'GET' },
@@ -701,8 +699,6 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     const projRes = await fetch(`${base}/v1/system/history/projects`, { headers: auth(token) });
     assert.equal(projRes.status, 200);
     assert.ok(Array.isArray((await projRes.json()).projects), 'history projects envelope');
-    const bestRes = await fetch(`${base}/v1/system/history/best`, { headers: auth(token) });
-    assert.equal(bestRes.status, 200, 'history best answers (null or a run) with 200');
     const histMissing = await fetch(`${base}/v1/system/history/runs/item?id=999999`, { headers: auth(token) });
     assert.equal(histMissing.status, 404);
     assert.equal((await histMissing.json()).error.code, 'job_not_found');
@@ -802,7 +798,8 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     let exported = started;
     for (let i = 0; i < 100 && exported.status !== 'completed'; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      exported = await (await fetch(`${base}/v1/system/exports/item?id=${started.id}`, { headers: auth(token) })).json();
+      const exportList = await (await fetch(`${base}/v1/system/exports?run_id=${seededRunId}`, { headers: auth(token) })).json();
+      exported = (exportList.exports || []).find((e) => e.id === started.id) || exported;
     }
     assert.equal(exported.status, 'completed');
     assert.ok(fs.existsSync(path.join(exported.dest_path, 'adapter_model.safetensors')));

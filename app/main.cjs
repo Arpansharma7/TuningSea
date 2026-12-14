@@ -282,7 +282,6 @@ const HISTORY_QUERY_KEYS = new Set(['limit', 'offset', 'status', 'tier', 'repo_i
 const ID_QUERY_ROUTES = new Map([
   ['GET /v1/system/training/job', 'id'],
   ['GET /v1/system/evaluation/scores', 'id'],
-  ['GET /v1/system/exports/item', 'id'],
   ['GET /v1/system/history/runs/item', 'id'],
   ['GET /v1/system/projects/item', 'id'],
   ['GET /v1/system/training/jobs', 'project_id'],
@@ -354,12 +353,10 @@ const IPC_ROUTES = new Map([
   ['GET /v1/system/library', { method: 'GET', path: '/v1/system/library' }],
   ['POST /v1/system/exports/start', { method: 'POST', path: '/v1/system/exports/start' }],
   ['GET /v1/system/exports', { method: 'GET', path: '/v1/system/exports' }],
-  ['GET /v1/system/exports/item', { method: 'GET', path: '/v1/system/exports/item' }],
   ['POST /v1/system/exports/cancel', { method: 'POST', path: '/v1/system/exports/cancel' }],
   ['GET /v1/system/history/runs', { method: 'GET', path: '/v1/system/history/runs' }],
   ['GET /v1/system/history/runs/item', { method: 'GET', path: '/v1/system/history/runs/item' }],
   ['GET /v1/system/history/projects', { method: 'GET', path: '/v1/system/history/projects' }],
-  ['GET /v1/system/history/best', { method: 'GET', path: '/v1/system/history/best' }],
   ['GET /v1/system/projects', { method: 'GET', path: '/v1/system/projects' }],
   ['POST /v1/system/projects', { method: 'POST', path: '/v1/system/projects' }],
   ['GET /v1/system/projects/item', { method: 'GET', path: '/v1/system/projects/item' }],
@@ -444,12 +441,6 @@ ipcMain.handle('ts:saveToken', async (event, token) => {
   process.env.TS_HF_TOKEN = trimmed;
   const backendUpdated = await pushHfTokenToBackend(trimmed);
   return { saved: true, backendUpdated };
-});
-
-ipcMain.handle('ts:hasToken', async (event) => {
-  assertTrustedSender(event);
-  try { return { hasToken: safeStorage.isEncryptionAvailable() && fs.existsSync(hfTokenPath()) }; }
-  catch { return { hasToken: false }; }
 });
 
 ipcMain.handle('ts:setPowerSave', async (event, active) => {

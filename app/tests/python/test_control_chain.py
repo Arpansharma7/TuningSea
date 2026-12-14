@@ -21,13 +21,7 @@ import control_chain as cc  # noqa: E402
 KNOWN_PRELOAD_UNUSED: set[str] = set()  # AUDIT-09 fixed (spikeTraining removed)
 KNOWN_ORPHAN_HANDLERS: set[str] = set()  # AUDIT-05 fixed
 KNOWN_UNRENDERED_IDS: set[str] = set()  # AUDIT-04 fixed
-KNOWN_API_NEVER_CALLED = {
-    # Small dead bridge surface (AUDIT-09). The project CRUD functions are
-    # wired by PR #9 and must not reappear here.
-    "exportItem",
-    "hasToken",
-    "historyBest",
-}
+KNOWN_API_NEVER_CALLED: set[str] = set()  # cleanup Part B: exportItem/hasToken/historyBest chains removed
 KNOWN_MAIN_DIRECT = {
     "POST /v1/system/hf-token (write_hf_token)",
     "POST /v1/system/shutdown (shutdown)",
@@ -56,7 +50,7 @@ def test_render_routes_and_api_members_parse() -> None:
 
     api_map, members = cc.parse_api()
     assert api_map["onEvent"] == "onEvent"
-    assert api_map["hasToken"] == "hasToken"
+    assert "hasToken" not in api_map and "exportItem" not in api_map and "historyBest" not in api_map
     assert api_map["bridge"] is None
     assert {"historyRuns", "projects", "createProject"} <= members
 

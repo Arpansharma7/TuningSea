@@ -8,9 +8,11 @@ ever drops or rewrites user data.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,6 +30,28 @@ class SchemaTooNewError(RuntimeError):
     Raised before anything is written: a newer database is never migrated,
     downgraded or touched by this build.
     """
+
+
+_migration_state_lock = threading.Lock()
+_migration_depth = 0
+
+
+def migration_in_progress() -> bool:
+    """True while initialize() is creating/upgrading the database."""
+    with _migration_state_lock:
+        return _migration_depth > 0
+
+
+@contextlib.contextmanager
+def _migration_guard():
+    global _migration_depth
+    with _migration_state_lock:
+        _migration_depth += 1
+    try:
+        yield
+    finally:
+        with _migration_state_lock:
+            _migration_depth -= 1
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -340,7 +364,7 @@ def _backfill_projects(conn: sqlite3.Connection) -> None:
     )
 
 
-def initialize(app_version: str, data_dir: Path | None = None) -> Path:
+def _initialize_database(app_version: str, data_dir: Path | None = None) -> Path:
     """Create or upgrade the database. Idempotent; forward-only.
 
     The connection runs with ``isolation_level=None`` and every migration is
@@ -409,3 +433,9 @@ def initialize(app_version: str, data_dir: Path | None = None) -> Path:
     finally:
         conn.close()
     return path
+
+
+def initialize(app_version: str, data_dir: Path | None = None) -> Path:
+    """Create or upgrade the database (guarded by migration_in_progress())."""
+    with _migration_guard():
+        return _initialize_database(app_version, data_dir)

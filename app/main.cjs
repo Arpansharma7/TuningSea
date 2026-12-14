@@ -374,6 +374,7 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/storage/delete-model', { method: 'POST', path: '/v1/system/storage/delete-model' }],
   ['POST /v1/system/storage/delete-run', { method: 'POST', path: '/v1/system/storage/delete-run' }],
   ['POST /v1/system/storage/delete-export', { method: 'POST', path: '/v1/system/storage/delete-export' }],
+  ['POST /v1/system/storage/delete-old-backups', { method: 'POST', path: '/v1/system/storage/delete-old-backups' }],
 ]);
 
 ipcMain.handle('ts:request', async (event, payload) => {

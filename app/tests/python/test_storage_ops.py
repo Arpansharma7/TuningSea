@@ -6,6 +6,7 @@ tampered paths, and remove files + DB rows together otherwise.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -322,3 +323,131 @@ def test_disk_check_reports_free_space(tmp_path, monkeypatch):
         storage_ops.disk_check("relative/path")
     # settings still default to the managed root in this fixture
     assert settings_mod.get_settings()["data_directory"] == str(tmp_path)
+
+
+# --- database backups (pre-migration .bak files beside the live DB) --- #
+
+_BAK_OLD = "ts_backend.db.pre-v5-20260101T000000Z.bak"
+_BAK_MID = "ts_backend.db.pre-v5-20260201T000000Z.bak"
+_BAK_NEW = "ts_backend.db.pre-v5-20260301T000000Z.bak"
+_T0 = 1_700_000_000.0
+
+
+def _seed_backup(data_dir: Path, name: str, size: int, mtime: float) -> Path:
+    path = data_dir / name
+    path.write_bytes(b"b" * size)
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def _seed_decoys(data_dir: Path) -> dict[str, Path]:
+    decoys = {
+        "notes": _seed_backup(data_dir, "ts_backend.db.pre-v5-notes.txt", 11, _T0),
+        "other_db": _seed_backup(data_dir, "other.db.pre-v5-20260101T000000Z.bak", 12, _T0),
+        "no_stamp": _seed_backup(data_dir, "ts_backend.db.pre-v5.bak", 13, _T0),
+        "bad_version": _seed_backup(data_dir, "ts_backend.db.pre-vX-20260101T000000Z.bak", 14, _T0),
+    }
+    sub = data_dir / "nested"
+    sub.mkdir(exist_ok=True)
+    decoys["subdir"] = _seed_backup(sub, _BAK_OLD, 15, _T0 + 9999)
+    return decoys
+
+
+def test_db_backups_listed_counted_newest_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
+    db.initialize(app_version="0.1.0")
+    _seed_backup(tmp_path, _BAK_OLD, 100, _T0)
+    _seed_backup(tmp_path, _BAK_MID, 200, _T0 + 100)
+    _seed_backup(tmp_path, _BAK_NEW, 300, _T0 + 200)
+    decoys = _seed_decoys(tmp_path)
+
+    ov = storage_ops.overview()
+    backups = ov["categories"]["database"]["backups"]
+    assert backups["count"] == 3
+    assert backups["total_bytes"] == 600
+    assert [f["name"] for f in backups["files"]] == [_BAK_NEW, _BAK_MID, _BAK_OLD]
+    assert backups["newest_at"] == backups["files"][0]["modified_at"]
+    assert backups["oldest_at"] == backups["files"][-1]["modified_at"]
+    for decoy in decoys.values():
+        assert all(f["path"] != str(decoy) for f in backups["files"])
+    # Backups count inside the database category; categories stay disjoint
+    # so the total is still exactly their sum (no double counting).
+    assert ov["categories"]["database"]["bytes"] >= 600
+    assert ov["total_bytes"] == sum(c["bytes"] for c in ov["categories"].values())
+
+
+def test_delete_old_backups_keeps_newest_and_skips_decoys(tmp_path, monkeypatch):
+    monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
+    db.initialize(app_version="0.1.0")
+    old = _seed_backup(tmp_path, _BAK_OLD, 100, _T0)
+    mid = _seed_backup(tmp_path, _BAK_MID, 200, _T0 + 100)
+    new = _seed_backup(tmp_path, _BAK_NEW, 300, _T0 + 200)
+    decoys = _seed_decoys(tmp_path)
+
+    result = storage_ops.delete_old_backups()
+    assert result["deleted_count"] == 2
+    assert result["freed_bytes"] == 300
+    assert result["kept"] == _BAK_NEW
+    assert {f["name"] for f in result["deleted_files"]} == {_BAK_OLD, _BAK_MID}
+    assert new.exists() and not old.exists() and not mid.exists()
+    for decoy in decoys.values():
+        assert decoy.exists(), f"decoy must survive: {decoy}"
+    assert (tmp_path / "ts_backend.db").exists()
+
+    # Second call is a no-op: only the newest eligible backup remains.
+    again = storage_ops.delete_old_backups()
+    assert again["deleted_count"] == 0 and again["freed_bytes"] == 0
+    assert new.exists()
+
+
+def test_delete_old_backups_refused_while_migrating(tmp_path, monkeypatch):
+    monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
+    db.initialize(app_version="0.1.0")
+    first = _seed_backup(tmp_path, _BAK_OLD, 100, _T0)
+    second = _seed_backup(tmp_path, _BAK_NEW, 200, _T0 + 100)
+
+    with db._migration_guard():  # noqa: SLF001 - same-package test hook
+        assert db.migration_in_progress() is True
+        with pytest.raises(StorageError) as exc:
+            storage_ops.delete_old_backups()
+    assert exc.value.code == "migration_running"
+    assert first.exists() and second.exists()
+    assert db.migration_in_progress() is False
+
+    # Once the migration finishes, the same call goes through.
+    assert storage_ops.delete_old_backups()["deleted_count"] == 1
+    assert not first.exists() and second.exists()
+
+
+def test_initialize_sets_migration_flag_during_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("TS_DATA_DIR", str(tmp_path))
+    seen: list[bool] = []
+    real = db._initialize_database  # noqa: SLF001
+
+    def spy(*args, **kwargs):
+        seen.append(db.migration_in_progress())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(db, "_initialize_database", spy)
+    db.initialize(app_version="0.1.0")
+    assert seen == [True]
+    assert db.migration_in_progress() is False
+
+
+def test_backups_move_with_storage_and_remain_counted(tmp_path, monkeypatch):
+    old, _run_id, _job_dir = _seed_movable_root(tmp_path, monkeypatch)
+    _seed_backup(old, _BAK_OLD, 100, _T0)
+    _seed_backup(old, _BAK_NEW, 250, _T0 + 100)
+    target = tmp_path / "other-drive" / "TuningSeaData"
+
+    result = storage_ops.set_location(str(target))
+    assert result["moved"] is True
+    assert (target / _BAK_OLD).exists() and (target / _BAK_OLD).stat().st_size == 100
+    assert (target / _BAK_NEW).exists() and (target / _BAK_NEW).stat().st_size == 250
+    assert not old.exists()
+
+    monkeypatch.delenv("TS_DATA_DIR")
+    backups = storage_ops.overview()["categories"]["database"]["backups"]
+    assert backups["count"] == 2 and backups["total_bytes"] == 350
+    assert storage_ops.delete_old_backups()["deleted_count"] == 1
+    assert (target / _BAK_NEW).exists() and not (target / _BAK_OLD).exists()

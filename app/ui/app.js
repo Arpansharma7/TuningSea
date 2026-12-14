@@ -351,6 +351,9 @@ window.TS = window.TS || {};
     if (action.startsWith('storage-delete-export:')) { window.TS.settings.confirmDelete('export', action.slice('storage-delete-export:'.length)); return; }
     if (action === 'storage-delete-confirm') { window.TS.settings.doDelete(); return; }
     if (action === 'storage-delete-cancel') { window.TS.settings.state.pendingDelete = null; h.closeModal(); return; }
+    if (action === 'storage-delete-old-backups') { window.TS.settings.confirmDeleteOldBackups(); return; }
+    if (action === 'storage-delete-old-backups-confirm') { window.TS.settings.doDeleteOldBackups(); return; }
+    if (action === 'storage-delete-old-backups-cancel') { h.closeModal(); return; }
     if (action === 'first-run-use') { window.TS.settings.useFirstRunChoice(); return; }
     if (action === 'settings-retry') {
       window.TS.settings.invalidate();

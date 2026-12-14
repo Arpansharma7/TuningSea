@@ -147,7 +147,7 @@ described but **not built**. Packaging fails loudly until
   transformers 5.16+ passes `every_n_layers`/`offload` to it (TypeError at
   step 0 on the Guided gradient-checkpointing path). 5.15.1 is the last
   release in LlamaFactory's declared range whose Trainer call still
-  matches. Full incident report: `docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md`.
+  matches.
 
 ### Machine Sense policy
 

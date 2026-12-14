@@ -48,7 +48,7 @@ function assertBundledRuntime(runtimeRoot = runtimeRootDefault) {
   }
 }
 
-const extraResource = ['ts_backend', 'pyproject.toml', 'uv.lock', 'runtime', 'NOTICE.txt', 'licenses'];
+const extraResource = ['ts_backend', 'runtime', 'NOTICE.txt', 'licenses'];
 
 module.exports = {
   // Fail loudly (rather than shipping a Python-less installer) when the
@@ -71,14 +71,13 @@ module.exports = {
     // runtime/ (built by scripts/build_runtime.ps1; packaging fails loudly
     // without it - see hooks above) and ts_backend/ beside the asar. Heavy
     // pieces (torch, bitsandbytes, training deps) are downloaded on first
-    // use into app data (runtime_setup.py); pyproject.toml + uv.lock ship
-    // alongside as the reference lock for that stack. TS_PYTHON can still
-    // override the interpreter (main.cjs).
+    // use into app data (runtime_setup.py). pyproject.toml + uv.lock are
+    // build-time references only and ship nowhere (nothing packaged reads
+    // them). TS_PYTHON can still override the interpreter (main.cjs).
     extraResource,
     // Never package pinned-dependency checkouts, venvs, scratch, tests, lockfile
-    // duplicates, or sources not needed at runtime. (pyproject/uv.lock still
-    // ship via extraResource above; ignoring them here only keeps them out of
-    // the asar.)
+    // duplicates, or sources not needed at runtime. (pyproject.toml/uv.lock
+    // are ignored here and absent from extraResource: build-time only.)
     ignore: [
       /(^|[\\/])another([\\/]|$)/,
       /(^|[\\/])third_party([\\/]|$)/,

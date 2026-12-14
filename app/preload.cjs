@@ -77,7 +77,6 @@ contextBridge.exposeInMainWorld('tuningSea', {
   saveToken: (token) => ipcRenderer.invoke('ts:saveToken', token),
   setPowerSave: (active) => ipcRenderer.invoke('ts:setPowerSave', Boolean(active)),
   battery: () => ipcRenderer.invoke('ts:battery'),
-  hasToken: () => ipcRenderer.invoke('ts:hasToken'),
   // slice 4: training jobs (same API for Simple and Advanced runs screens)
   startTraining: (payload) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/training/start', body: payload }),
   trainingJobs: (projectId) => ipcRenderer.invoke('ts:request', {
@@ -102,7 +101,6 @@ contextBridge.exposeInMainWorld('tuningSea', {
   exports: (runId) => ipcRenderer.invoke('ts:request', {
     method: 'GET', path: runId == null ? '/v1/system/exports' : `/v1/system/exports?run_id=${encodeURIComponent(String(runId))}`,
   }),
-  exportItem: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/exports/item?id=${encodeURIComponent(String(id))}` }),
   cancelExport: (exportId) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/exports/cancel', body: { export_id: exportId } }),
   // slice 7: run history + diagnostics bundle (privacy-safe, no secrets/datasets)
   historyRuns: (params) => {
@@ -115,7 +113,6 @@ contextBridge.exposeInMainWorld('tuningSea', {
   },
   historyRunDetail: (id) => ipcRenderer.invoke('ts:request', { method: 'GET', path: `/v1/system/history/runs/item?id=${encodeURIComponent(String(id))}` }),
   historyProjects: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/projects' }),
-  historyBest: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/history/best' }),
   // Real projects (schema v5): named workspaces holding runs/exports.
   projects: (archived) => ipcRenderer.invoke('ts:request', {
     method: 'GET', path: archived == null ? '/v1/system/projects' : `/v1/system/projects?archived=${encodeURIComponent(String(archived))}`,

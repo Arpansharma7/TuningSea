@@ -63,8 +63,8 @@ def test_manifest_training_entries_match_uv_lock_for_target() -> None:
 
 
 def test_transformers_pin_matches_manifest_lock_and_trainer_signature() -> None:
-    # Regression (docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md): LlamaFactory at
-    # the pinned commit monkey-patches gradient_checkpointing_enable without
+    # Regression for the gradient-checkpointing crash (see DESIGN decisions):
+    # LlamaFactory at the pinned commit monkey-patches gradient_checkpointing_enable without
     # every_n_layers/offload; transformers >=5.16 Trainer passes those kwargs
     # and crash-loops at step 0 on every gradient-checkpointing preset. The
     # direct pin, the lock and the downloaded-runtime manifest must therefore

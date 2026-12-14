@@ -6,35 +6,36 @@ agent must not fake them. Debt detail lives in `docs/TECHNICAL_DEBT.md`
 (TD-xx); audit findings in `docs/UI_AUDIT.md` (AUDIT); contracts as CTL-*
 in `docs/ARCHITECTURE.md`.
 
-## Current state (updated 2026-12-14)
+## Current state (updated 2026-12-15)
 
-- **Branch of truth:** `main` on the remote (`origin/main` at `478e76d`,
-  "Merge pull request #14 from Arpansharma7/feat/ui-debox-final" when this
-  block was written — PR #13 carried projects + the Phase-0 audit branch
-  (PR #12) into `main`, PR #14 carried de-box tranche 2). Always
-  `git fetch` first — a stale local `main` was observed lagging the remote
-  by whole merged PRs, and the remote advanced twice mid-session. This
-  cleanup branch (`chore/repo-self-explanatory`) is based on
-  `origin/main` (merged forward, never force-pushed), is not merged, and
-  the owner merges.
+- **Branch of truth:** `main` on the remote (`origin/main` at `7eb2e92`,
+  "Update README.md" after PR #16 merged integration backup retention,
+  when this block was written). Always `git fetch` first — a stale local
+  `main` was observed lagging the remote by whole merged PRs, and the
+  remote advanced repeatedly mid-session. This cleanup branch
+  (`chore/cleanup-part-b`) is based on `origin/main` (merged forward,
+  never force-pushed), is not merged, and the owner merges. Repo writes
+  are serialized by the agent-coordination lock (`claim_task`/`board_status`);
+  this session completed Part B under it (R-029).
 - **Not on `main` (do not mistake for truth):** stale tranche-2 iterations
   superseded by PR #14 (`origin/feat/ui-debox` at `722978d`, local
-  `feat/ui-debox` chain at `d4521b0`) and divergent integration WIP
-  (`integration/recovery-20261214`, 13 files differing from `main`
-  including storage code — verify before any deletion, see R-028). The
-  Phase-0 control-chain ratchet **is** on `main` (R-011 done):
-  `test_control_chain` runs inside `test:python`/CI.
-- **Last verified:** 2026-12-14 on `origin/main` `478e76d` plus this
-  branch, in a fresh worktree (Node v24.19.0, uv 0.12.17, CPython 3.13.15
-  venv): `npm run check` PASS, `npm run lint:python` PASS,
-  `npm run test:python` 337 passed / 2 deselected (slow), `npm run
-  test:node` 34/34 PASS, `build_runtime.ps1` + `npm run make` PASS
-  (Setup.exe 146.4 MB), `npm run e2e:dev` ALL PASS, `npm run
-  e2e:packaged` ALL PASS. Earlier same-day bases (`d0de528`, `0a6d24c`)
-  passed the same gates with two single-run flakes (see known-flaky).
-  Not verified: slow real-training packaged e2e (nightly only),
-  clean-machine install, Mistral benchmark, GitHub Actions runs of the new
-  workflows in this PR (no authenticated `gh` in the dev environment).
+  `feat/ui-debox` chain at `d4521b0` — see R-028). The integration branch's
+  backup-retention work landed via PR #16; re-diff before any deletion.
+  The Phase-0 control-chain ratchet **is** on `main` (R-011 done):
+  `test_control_chain` runs inside `test:python`/CI and stays clean after
+  the Part B dead-chain removal (reverse views all empty).
+- **Last verified:** 2026-12-15 on `origin/main` `7eb2e92` plus this
+  branch (all six Part B categories, gates green after each): `npm run
+  check` PASS, `npm run lint:python` PASS, `npm run test:python` 342
+  passed / 2 deselected (slow), `npm run test:node` 36/36 PASS (incl.
+  CTL-PKG-01 packaging gate), `npm run e2e:dev` ALL PASS per category,
+  `npm run make` PASS (Setup.exe 146.1 MB, zero lockfiles under `out/`),
+  `npm run e2e:packaged` ALL PASS. Earlier bases (`d0de528`, `0a6d24c`,
+  `478e76d`) passed the same gates with two single-run flakes (see
+  known-flaky). Not verified: slow real-training packaged e2e (nightly
+  only), clean-machine install, Mistral benchmark, GitHub Actions runs in
+  this PR (no authenticated `gh` in the dev environment; compare URL
+  handed to the owner instead of using stored git credentials).
 - **Schema / app version:** SQLite schema **v5**
   (`SCHEMA_VERSION = 5` in `app/ts_backend/storage/db.py`), app `0.1.0`.
 - **Known broken / flaky:** no known broken screens. Sample = Data
@@ -54,7 +55,7 @@ in `docs/ARCHITECTURE.md`.
 | R-002 | Storage management (location, sizes, guarded deletes, move) | done | PR #10 (in `main`) | Storage HTTP tests + storage e2e pass on `main` | Slice 8, `docs/DESIGN.md` |
 | R-003 | CI gates on Windows (check/lint/test:python/test:node) + nightly packaged slow | done | `.github/workflows/ci.yml`, `.github/workflows/nightly.yml` | Green CI on PRs; nightly runs packaged real training | TD-09 (part) |
 | R-004 | De-box tranche 1 (shell/cards, Projects/Guided/Runs) | done | PR #8 (in `main`) | e2e suites pass; committed debox before/after set | `docs/UI_SPEC.md` |
-| R-005 | Transformers 5.15.1 pin + runtime verification/repair | done | `fix/gradient-checkpointing-runtime-compat` (in `main`) | 2-step GC smoke train green on RTX 2050; manifest == lock == dist-info | `docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md` |
+| R-005 | Transformers 5.15.1 pin + runtime verification/repair | done | `fix/gradient-checkpointing-runtime-compat` (in `main`) | 2-step GC smoke train green on RTX 2050; manifest == lock == dist-info | DESIGN (transformers pin decision) |
 | R-011 | Land control-chain ratchet on `main` (generator + test + dead-code fixes) | done | PR #12 (`audit/phase0-control-chain`) via PR #13 (in `main`) | `test_control_chain` runs in CI `test:python` on `main` and passes; reverse views empty except documented drift (`exportItem`/`hasToken`/`historyBest`) | AUDIT-04, AUDIT-05, AUDIT-09 |
 | R-042 | TD-11 OOM lower-preset offer UI consumer | done | PR #12 via PR #13 (in `main`) | Failed OOM runs offer a one-click genuinely lighter tier in the training UI; never applied silently | TD-11 (OOM part) |
 | R-046 | De-box tranche 2 (all screens) + keyboard/focus pass | done | PR #14 (`feat/ui-debox-final`, in `main`) | e2e suites pass; committed debox tranche-2 before/after set (all screens) | R-004 |
@@ -70,7 +71,7 @@ in `docs/ARCHITECTURE.md`.
 | R-015 | Code signing decision + implementation | blocked | owner (decision + certificate) | Cert route chosen (OV/EV/Azure Trusted Signing); setup/app/Squirrel packages signed with RFC3161 timestamps; SmartScreen outcome recorded | Slice 8 |
 | R-016 | Mistral-7B QLoRA benchmark (>=16 GB GPU; protocol in DESIGN §10) | blocked | owner (needs >=16 GB GPU) | `bench_mistral_qlora.py` run to completion; numbers published only with machine + date; until then all resume numbers stay unverified | `app/scripts/bench_mistral_qlora.py` |
 | R-017 | CPU-mode decision (offer the `unsupported` CPU tier in Guided?) | todo | owner (decision) | Written decision; if yes, Guided copy + tests for the CPU path; if no, tier stays Advanced-only and copy says so | Handoff §4 measured Qwen-0.5B CPU run (recommendation was no) |
-| R-018 | Non-technical user test (3-5 people; testing plan proposes 5-8/round) | todo | owner (recruiting + sessions) | Task-based sessions on the packaged build; severity-rated findings converted to TD/R items; owner confirms count and thresholds (>=80% unaided per task, zero S1) | Testing plan tasks 1-6, R-014 |
+| R-018 | Non-technical user test (3-5 people; testing plan proposes 5-8/round) | todo | owner (recruiting + sessions) | Task-based sessions on the packaged build; severity-rated findings converted to TD/R items; owner confirms count and thresholds (>=80% unaided per task, zero S1) | Testing plan tasks 1-6, R-014; deferred-not-adopted: blind multi-model generation, hash-lock manifests, mutation testing |
 | R-019 | Tauri migration prep (`docs/TAURI_MIGRATION.md`, later) | todo | unassigned | Prep doc lists what Electron-specific pieces (main allowlist, token, updater) map to Tauri; no code change until owner starts it | later |
 | R-020 | Machine Sense tier verification | todo | unassigned | Measured trainer-log VRAM runs on representative machines confirm or revise thresholds in `machine_sense.json`; `unverified` flips only on that evidence | CTL-TRAIN-01 |
 | R-021 | Data generator script (realistic example datasets for users/tests) | todo | unassigned (owner confirms shape) | Script with CLI-arg counts generates the example dataset; output feeds the existing import path unchanged | `test_import_data.py`, R-027 |
@@ -79,9 +80,9 @@ in `docs/ARCHITECTURE.md`.
 | R-024 | Local API export format | todo | unassigned | Library Local API button goes live behind an explicit local-only design | TD-11 family |
 | R-025 | Privacy toggles backend (local-only, telemetry, recovery points, temperature) | todo | unassigned | Validated settings keys + handlers wired one at a time behind the existing toggles; no fake values | TD-17 |
 | R-026 | GPU usage / temperature rows | todo | unassigned | `collect_gpu` measures real values via nvidia-smi; rows show them or stay Coming soon — never faked | TD-18 |
-| R-027 | Saved-datasets list backend (replaces the Sample table) | todo | unassigned | Datasets registry/list endpoint exists; Data table renders real files; `h.sampleBadge()` table removed in the same change | TD-11, TD-05 |
+| R-027 | Saved-datasets list backend (replaces the Sample table) | todo | unassigned | Datasets registry/list endpoint exists; Data table renders real files; `h.sampleBadge()` table removed in the same change | TD-11 (TD-05 plumbing removed in cleanup Part B) |
 | R-028 | Consolidate stale tranche-2 branches; verify divergent integration WIP | blocked | owner (deletion approval) | Tranche 2 landed via PR #14 (R-046). Owner verifies `integration/recovery-20261214` (13 files differ from `main`, incl. storage code — possibly TD-20 WIP) is kept/merged separately, then stale iterations (`origin/feat/ui-debox` `722978d`, local `feat/ui-debox` `d4521b0` chain) and merged `feat/ui-debox-final` refs are deleted only with owner approval | R-046, R-045 |
-| R-029 | Repo cleanup execution (dead code, stale docs/screenshots/scripts/deps) | blocked | owner (approval of the cleanup-candidates report first) | One commit per category, gates green after each, runtime manifest checks unchanged | TD-05, TD-10, R-011 |
+| R-029 | Repo cleanup execution (dead code, stale docs/screenshots/scripts/deps) | doing | `chore/cleanup-part-b` (owner-approved 2026-12-14; owner merges) | One commit per category, gates green after each, runtime manifest checks unchanged. Done 2026-12-15: 4 stale docs deleted; 53 screenshots deleted (3.79 MB saved); exportItem/hasToken/historyBest chains removed (ratchet clean); sample-data plumbing removed (TD-05 fixed); duplicate license key fixed; lockfiles no longer shipped (TD-10 fixed, packaged gates pass). No branches/worktrees deleted | TD-05, TD-10, R-011 |
 
 ## Open — technical debt (detail in `docs/TECHNICAL_DEBT.md`)
 

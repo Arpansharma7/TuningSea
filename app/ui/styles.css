@@ -92,7 +92,7 @@ main { min-width: 0; }
    (background-position 0% -> -200%), and the gradient starts/ends on the
    same #555 (with flat 5% plateaus) so tile seams are invisible too. */
 .chrome-word { display: inline-block; font-family: var(--display); font-size: clamp(62px, 10vw, 112px); line-height: .8; letter-spacing: -.06em; background: linear-gradient(100deg, #555 0%, #555 5%, #fff 28%, #7a7a7a 46%, #fff 64%, #555 95%, #555 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px #fff3); animation: shimmer 6s linear infinite; }
-.chrome-word.wordmark { width: 100%; max-width: 100%; padding: .14em 6px .28em; overflow: visible; font-size: clamp(60px, 10vw, 136px); line-height: 1.18; letter-spacing: -.055em; text-align: center; white-space: nowrap; }
+.chrome-word.wordmark { width: 100%; max-width: 100%; padding: .14em 6px .28em; overflow: visible; font-size: clamp(60px, 10vw, 140px); line-height: 1.18; letter-spacing: -.055em; text-align: center; white-space: nowrap; }
 @keyframes shimmer { from { background-position: 0% 0; } to { background-position: -200% 0; } }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
 .card { grid-column: span 4; position: relative; overflow: hidden; min-height: 150px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }

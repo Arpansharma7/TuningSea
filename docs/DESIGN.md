@@ -91,6 +91,16 @@ Landed as the recommended options; amendments supersede the original note
   models are never deleted by project delete. Migration v4->v5 is
   backup-first and atomic: a forced failure leaves a working v4 plus its
   verified backup (CTL-PROJ-02).
+- **Backup retention (manual only; refines A5, 2026-12-14, PR #16).**
+  Settings → Storage shows a “Database backups” line (count, total size,
+  newest/oldest dates) with a plain note that a backup can contain saved
+  test answers from evaluations. “Delete old backups” (confirm dialog
+  listing each file with its exact size) removes every eligible
+  `ts_backend.db.pre-v*.bak` beside the live DB except the newest; it is
+  refused while a migration is running and containment-checks every file
+  server-side. Nothing is ever deleted automatically (A5 stands).
+  Backups count in the database category sizes and move with the data
+  folder like any other file beside the DB.
 
 ### Frontend restoration rules (original `56aaa9e` design)
 

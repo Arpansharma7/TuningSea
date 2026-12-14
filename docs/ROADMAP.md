@@ -107,3 +107,4 @@ in `docs/ARCHITECTURE.md`.
 | ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
 |---|---|---|---|---|---|
 | R-044 | Repo self-explanatory pass: AGENTS.md, ARCHITECTURE.md, ROADMAP, guards | doing | `chore/repo-self-explanatory` (owner merges) | AGENTS guardrail test + roadmap PR guard green in `test:python`/CI; gates green on the branch | R-029 (report attached to the PR, deletions wait for owner "ok") |
+| R-047 | App frame/spacing: full-bleed shell, `--page-pad` gutters, hero clamp | doing | `fix/app-frame-spacing` (owner review of frame screenshots, then owner merges) | CTL-FRAME-01 + `frame_measure.cjs` DOM acceptance green at 1920x1080/1366x768/1100x700/960x600/2560x1440 + 125%/150% DSF; Projects above the fold at 1366x768/1920x1080; gates + packaged e2e green | CTL-FRAME-01 |

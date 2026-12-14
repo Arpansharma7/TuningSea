@@ -588,6 +588,23 @@ test('AUDIT-09: spike-training chain and dead sample() helper are removed', () =
   assert.ok(helpersSrc.includes('function sampleBadge()'), 'sample badge helper kept for the Data sample table');
 });
 
+test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero clamp, tools in page head)', () => {
+  const css = fs.readFileSync(path.join(UI, 'styles.css'), 'utf8');
+  const html = fs.readFileSync(path.join(UI, 'index.html'), 'utf8');
+  const helpersSrc = fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8');
+  assert.ok(css.includes('--page-pad: clamp(16px, 2vw, 32px)'), 'page-pad token defined');
+  assert.ok(!/\.app-shell\s*\{[^}]*max-width:\s*calc\(88px/.test(css), 'centred max-width shell rule removed (not overridden)');
+  assert.ok(!css.includes('max-width: var(--content-advanced)'), 'centred .page cap removed');
+  assert.ok(css.includes('height: clamp(140px, 18vh, 240px)'), 'hero height clamp present');
+  assert.ok(css.includes('grid-template-columns: var(--sidebar-w) minmax(0, 1fr)'), 'sidebar/main fr grid present');
+  assert.ok(!html.includes('class="titlebar"'), 'separate header row removed from index.html');
+  assert.ok(html.indexOf('class="brand"') > html.indexOf('class="sidebar"'), 'brand lives at the top of the sidebar');
+  assert.ok(helpersSrc.includes('page-head-tools'), 'pageHead renders the tools slot for theme toggle + clock');
+  assert.ok(helpersSrc.includes('id="theme-toggle"'), 'pageHead renders the theme toggle');
+  assert.ok(!html.includes('theme-toggle'), 'theme toggle has a single source (pageHead, not index.html)');
+  assert.ok(helpersSrc.includes('syncPageTools'), 'fresh tools are theme-synced on render');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,

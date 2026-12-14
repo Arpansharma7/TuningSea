@@ -8,35 +8,41 @@ in `docs/ARCHITECTURE.md`.
 
 ## Current state (updated 2026-12-14)
 
-- **Branch of truth:** `main` on the remote (`origin/main` at `d0de528`,
-  "Merge pull request #10 from Arpansharma7/feat/storage-management" when
-  this block was written). Always `git fetch` first — a stale local `main`
-  was observed lagging the remote by whole merged PRs. This cleanup branch
-  (`chore/repo-self-explanatory`) is based on `origin/main`, is not merged,
-  and the owner merges.
+- **Branch of truth:** `main` on the remote (`origin/main` at `0a6d24c`,
+  "Merge pull request #13 from Arpansharma7/feat/new-project" when this
+  block was written — PR #13 carried the project work plus the Phase-0
+  audit branch (PR #12) into `main`). Always `git fetch` first — a stale
+  local `main` was observed lagging the remote by whole merged PRs, and
+  the remote advanced mid-session once. This cleanup branch
+  (`chore/repo-self-explanatory`) is based on `origin/main`, is not
+  merged, and the owner merges.
 - **Not on `main` yet (do not mistake for truth):** de-box tranche 2 +
   keyboard/focus pass (5 commits on both `integration/recovery-20261214`
   and `feat/ui-debox-final`; verified identical trees — owner picks one,
-  see R-028); the Phase-0 control-chain generator/ratchet and its
-  dead-code fixes (`audit/phase0-control-chain`, merged into
-  `origin/feat/new-project` by PR #12, not on `main` — see R-011).
-- **Last verified commit:** `d0de528` (2026-12-14, fresh worktree on this
-  machine: Node v24.19.0, uv 0.12.17, CPython 3.13.15 venv): `npm run check`
-  PASS, `npm run lint:python` PASS, `npm run test:python` 324 passed /
-  2 deselected (slow), `npm run test:node` 12/12 PASS (first cold run
-  flaked 11/12 with an empty-stderr backend exit; rerun green — see
-  known-flaky below), builds: `build_runtime.ps1` + `npm run make` PASS
-  (`TuningSea-Studio-Setup.exe` 145.9 MB), `npm run e2e:dev` ALL PASS,
-  `npm run e2e:packaged` ALL PASS. Not verified there: slow real-training
-  packaged e2e (nightly only), clean-machine install, Mistral benchmark.
+  see R-028). The Phase-0 control-chain ratchet **is** on `main` now
+  (R-011 done): `test_control_chain` runs inside `test:python`/CI.
+- **Last verified:** 2026-12-14 on `origin/main` `0a6d24c` plus this
+  branch, in a fresh worktree (Node v24.19.0, uv 0.12.17, CPython 3.13.15
+  venv): `npm run check` PASS, `npm run lint:python` PASS,
+  `npm run test:python` 337 passed / 2 deselected (slow; first full run
+  flaked 1 failure in `test_present_file_with_wrong_hash_is_not_skipped`,
+  passed alone and on full rerun), `npm run test:node` 34/34 PASS,
+  `build_runtime.ps1` + `npm run make` PASS (Setup.exe 146.4 MB),
+  `npm run e2e:dev` ALL PASS, `npm run e2e:packaged` ALL PASS. The same
+  gates on the previous base (`d0de528`) also passed the week before.
+  Not verified: slow real-training packaged e2e (nightly only),
+  clean-machine install, Mistral benchmark, GitHub Actions runs of the new
+  workflows in this PR (no `gh` in the dev environment).
 - **Schema / app version:** SQLite schema **v5**
   (`SCHEMA_VERSION = 5` in `app/ts_backend/storage/db.py`), app `0.1.0`.
 - **Known broken / flaky:** no known broken screens. Sample = Data
   datasets table only; Coming soon = GGUF/Ollama/Local API, GPU
-  usage/temperature rows, privacy toggles x4. Flaky: `test:node` cold
-  backend start failed once on 2026-12-14 (exit 1, empty stderr) and
-  passed on rerun — treat a single cold failure as suspected flake, rerun
-  once, and record both outcomes. Open P1 debt: TD-06, TD-08.
+  usage/temperature rows, privacy toggles x4. Flaky (both observed
+  2026-12-14, both green on rerun): `test:node` cold backend start exited
+  1 with empty stderr once; `test_models` hash-skip test failed once in a
+  full `test:python` run but passed alone and on rerun — treat a single
+  such failure as suspected flake, rerun once, record both outcomes.
+  Open P1 debt: TD-06, TD-08.
 
 ## Done
 
@@ -47,13 +53,14 @@ in `docs/ARCHITECTURE.md`.
 | R-003 | CI gates on Windows (check/lint/test:python/test:node) + nightly packaged slow | done | `.github/workflows/ci.yml`, `.github/workflows/nightly.yml` | Green CI on PRs; nightly runs packaged real training | TD-09 (part) |
 | R-004 | De-box tranche 1 (shell/cards, Projects/Guided/Runs) | done | PR #8 (in `main`) | e2e suites pass; committed debox before/after set | `docs/UI_SPEC.md` |
 | R-005 | Transformers 5.15.1 pin + runtime verification/repair | done | `fix/gradient-checkpointing-runtime-compat` (in `main`) | 2-step GC smoke train green on RTX 2050; manifest == lock == dist-info | `docs/RUNTIME_GRADIENT_CHECKPOINTING_FIX.md` |
+| R-011 | Land control-chain ratchet on `main` (generator + test + dead-code fixes) | done | PR #12 (`audit/phase0-control-chain`) via PR #13 (in `main`) | `test_control_chain` runs in CI `test:python` on `main` and passes; reverse views empty except documented drift (`exportItem`/`hasToken`/`historyBest`) | AUDIT-04, AUDIT-05, AUDIT-09 |
+| R-042 | TD-11 OOM lower-preset offer UI consumer | done | PR #12 via PR #13 (in `main`) | Failed OOM runs offer a one-click genuinely lighter tier in the training UI; never applied silently | TD-11 (OOM part) |
 
 ## Open — seeds
 
 | ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
 |---|---|---|---|---|---|
 | R-010 | Audit Phase 0b dynamic pass (run the app, verify control chains live) | todo | `audit/phase0-control-chain` is Phase 0a static only | Dynamic findings recorded with AUDIT-xx IDs; defects fixed or filed as TD/R items | AUDIT (Phase 0 static in `docs/UI_AUDIT.md`), R-011 |
-| R-011 | Land control-chain ratchet on `main` (generator + test + its dead-code fixes) | todo | branch `audit/phase0-control-chain` / PR #12 content (currently only in `origin/feat/new-project`) | `test_control_chain` runs in CI `test:python` on `main` and passes; reverse views empty except documented drift | AUDIT-04, AUDIT-05, AUDIT-09, R-029 |
 | R-012 | Backup management follow-ups (list/inspect/restore pre-v5 `.bak`, retention policy) | todo | unassigned | Owner-approved policy implemented; never auto-delete by default; restore path tested on a copy | TD-19, CTL-PROJ-02 |
 | R-013 | Real training under a project, end to end | todo | unassigned | A real GPU run started inside a project stamps `project_id`, Try/Save scope to it, and the run is listed on the project detail | CTL-PROJ-04, R-001 |
 | R-014 | Clean-machine install test (second PC, no Python/Node/Git) | blocked | owner (needs a second PC) | Owner checklist in `docs/DESIGN.md` Slice 8 completed step-by-step; any Python/terminal/admin need filed as a bug | Slice 8 |
@@ -89,7 +96,7 @@ in `docs/ARCHITECTURE.md`.
 | R-039 | TD-15 optional `frame-src 'none'` in both CSP copies | todo | unassigned | Both CSPs updated together with the equality test green | TD-15, CTL-AUTH-03 area |
 | R-040 | TD-16 TestClient slice for history/diagnostics HTTP shapes | todo | unassigned | Small TestClient tests land; `_query_id` unit cases added | TD-16 |
 | R-041 | TD-11 `models/recommend` measures tier server-side (stop trusting client tier/vram) | todo | unassigned | Server-measured tier/vram used like training-start; client values ignored or validated | TD-11, CTL-TRAIN-01 |
-| R-042 | TD-11 OOM lower-preset offer UI consumer | todo | unassigned | Backend offer renders in the UI with a one-click lighter preset | TD-11 |
+| R-045 | TD-20 two-root storage move (`set_location` with a separate `data_directory`) | todo | unassigned | Copy/verify/remap both roots behind the same busy guards, with a separated-root fixture; Settings copy updated to match | TD-20 |
 | R-043 | Offline installer variant (wheels inside the setup) | todo | owner (size tradeoff decision) | Built only if owner accepts ~3.0 GB CUDA setup; otherwise stays described-not-built | `docs/DESIGN.md` packaging |
 
 ## Doing

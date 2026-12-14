@@ -79,7 +79,7 @@ complete `app/runtime/` (CTL-PKG-01). `app/NOTICE.txt` and
 | Projects | Real projects (create/rename/archive/delete, detail), runs history + detail, diagnostics save | — | `projects.js`, `history.js`; `test_projects.py`, `test_projects_binding.py`, `test_projects_migration.py` |
 | Data | Dropzone/path import, example, template, real summary/preview | **Datasets table = Sample** (no saved-datasets backend yet, TD-11) | `data.js`; `test_import_data.py` |
 | Models | Catalog, fit estimate, quantization select, download panel | — | `models.js`; `test_models.py` |
-| Runs | Start form, current job, loss chart, log, pause/stop/resume | **GPU usage, GPU temperature** (TD-18) | `training.js`; `test_training.py` |
+| Runs | Start form, current job, loss chart, log, pause/stop/resume, one-click lighter preset after OOM | **GPU usage, GPU temperature** (TD-18) | `training.js` (OOM offer); `test_training.py` |
 | Evaluation | Ask both models, Run test (validation scoring), score cards | — | `evaluation.js`; `test_evaluation.py` |
 | Library | Saved versions, tuned-only chat, adapter + merged export, cancel | **GGUF, Ollama, Local API** | `library.js`; `test_exports.py` |
 | Settings | Mode switch, HF token save, storage location/sizes/open/delete/move, keep-last-checkpoint, machine card | **Privacy toggles x4** (TD-17) | `settings.js`; `test_storage_ops.py`, Node storage HTTP test, storage e2e screenshots |

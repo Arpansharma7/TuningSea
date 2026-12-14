@@ -89,7 +89,7 @@ npm run make
 Installers are written to `app\out\make` (`out\` is generated and git-ignored).
 
 The installer bundles an embeddable CPython 3.13.15, the light backend
-dependencies, and LlamaFactory itself (145.9 MB setup measured 2026-12-14).
+dependencies, and LlamaFactory itself (146.4 MB setup measured 2026-12-14).
 The heavy training runtime (torch/torchvision/torchaudio, bitsandbytes,
 transformers/peft/trl/datasets/accelerate and their closure) downloads on
 first use into the app data folder — about 2.9 GB for the CUDA build,

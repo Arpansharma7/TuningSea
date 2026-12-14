@@ -1,0 +1,2 @@
+# Git hooks are executed by sh even on Windows; CRLF would break them.
+scripts/githooks/* text eol=lf

@@ -53,6 +53,20 @@ jobs:
           set -o pipefail
           npm run test:python 2>&1 | tee "$GITHUB_WORKSPACE/logs/pytest.log"
 
+      - name: Agent coordination tests (Python unittest)
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s scripts/tests -v 2>&1 | tee "$GITHUB_WORKSPACE/logs/agent-coord.log"
+
+      - name: Agent coordination plugin tests (Node)
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test scripts/tests/agent_coord_plugin.test.mjs 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/agent-coord.log"
+
       - name: Node integration tests (real backend over HTTP)
         shell: bash
         run: |
@@ -66,3 +80,48 @@ jobs:
           name: ci-logs
           path: logs/
           if-no-files-found: ignore
+
+  verify-coordination:
+    name: Coordination (Python + plugin) on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install hooks + doctor
+        shell: bash
+        run: |
+          python scripts/install_hooks.py
+          python scripts/install_hooks.py --doctor
+
+      - name: Hook mode check (POSIX)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: test -x scripts/githooks/pre-commit && test -x scripts/githooks/pre-push
+
+      - name: Coordination tests (Python unittest)
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s scripts/tests -v 2>&1 | tee "$GITHUB_WORKSPACE/agent-coord-python.log"
+
+      - name: Coordination plugin tests (Node)
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test scripts/tests/agent_coord_plugin.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/agent-coord-node.log"

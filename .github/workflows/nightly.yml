@@ -9,6 +9,9 @@ on:
 jobs:
   packaged-real-training:
     name: Packaged e2e + real 2-step GC training (Windows)
+    # Windows-only by design: build_runtime.ps1 + Electron Windows installer.
+    # POSIX coverage lives in ci.yml (verify-coordination); the V1 plugin
+    # fallback remains untested (see AGENTS.md).
     runs-on: windows-latest
     timeout-minutes: 180
     defaults:

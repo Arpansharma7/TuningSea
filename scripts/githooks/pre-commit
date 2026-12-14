@@ -1,0 +1,75 @@
+#!/bin/sh
+# Agent-coordination guard: refuse to commit unless THIS session holds
+# the repo-write lock (see AGENTS.md and scripts/agent_coord.py).
+#
+# Audited escape hatch: AGENT_COORD_BYPASS=1 asks agent_coord.py for a
+# bypass. The CLI allows it only if THIS session owns the lease; a
+# non-owner is refused and the hook propagates that refusal (fail closed).
+# The repo-owner override AGENT_COORD_BYPASS_EMERGENCY=1 additionally
+# requires a non-empty reason. Every attempt is logged in
+# <git common dir>/agent-coord/events.jsonl.
+set -eu
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+SCRIPT="$REPO_ROOT/scripts/agent_coord.py"
+
+# Validate candidates: on Windows a bare `python3` may resolve to the
+# Microsoft Store stub, which exists but cannot run anything.
+pick_python() {
+    if [ -n "${AGENT_COORD_PYTHON:-}" ]; then
+        echo "$AGENT_COORD_PYTHON"
+        return 0
+    fi
+    for cand in python python3; do
+        if command -v "$cand" >/dev/null 2>&1 && "$cand" --version >/dev/null 2>&1; then
+            echo "$cand"
+            return 0
+        fi
+    done
+    if command -v py >/dev/null 2>&1 && py -3 --version >/dev/null 2>&1; then
+        echo "py -3"
+        return 0
+    fi
+    return 1
+}
+
+# Word-splitting of $PYTHON_CMD is intentional (supports "py -3").
+if ! PYTHON_CMD=$(pick_python); then
+    echo "agent-coord: BLOCKED: no Python 3 interpreter found to run" >&2
+    echo "agent-coord: $SCRIPT check." >&2
+    echo "agent-coord: Install Python 3.11+ or set AGENT_COORD_PYTHON." >&2
+    exit 1
+fi
+
+bypass_value=$(printf '%s' "${AGENT_COORD_BYPASS:-}" | tr '[:upper:]' '[:lower:]')
+case "$bypass_value" in
+    ""|0|false|no|off)
+        ;;
+    *)
+        echo "agent-coord: WARNING: AGENT_COORD_BYPASS set; requesting an audited bypass for this commit." >&2
+        echo "agent-coord: allowed only if this session holds the lock, or via the documented AGENT_COORD_BYPASS_EMERGENCY=1 override with a reason." >&2
+        emergency=""
+        emergency_value=$(printf '%s' "${AGENT_COORD_BYPASS_EMERGENCY:-}" | tr '[:upper:]' '[:lower:]')
+        case "$emergency_value" in
+            1|true|yes|on) emergency="--emergency" ;;
+        esac
+        # Intentional word-splitting of $PYTHON_CMD (see above).
+        # Never swallow the CLI decision: fail closed for non-owners.
+        if ! $PYTHON_CMD "$SCRIPT" bypass \
+                --session "${AGENT_SESSION:-}" \
+                --reason "${AGENT_COORD_BYPASS_REASON:-git hook bypass (pre-commit)}" \
+                ${emergency:+$emergency}; then
+            echo "agent-coord: BLOCKED: bypass refused by agent_coord.py; commit denied." >&2
+            exit 1
+        fi
+        exit 0
+        ;;
+esac
+
+# Normal path: fail closed if this session does not hold the lease. The
+# CLI prints a clear "lock is FREE / held by another session" message.
+if ! $PYTHON_CMD "$SCRIPT" check; then
+    echo "agent-coord: commit blocked: the lock is FREE or held by another session; claim it before committing." >&2
+    exit 1
+fi
+exit 0

@@ -33,6 +33,22 @@ npm ci
 training engine — is pinned by **git commit**, never a version string or a local
 path, and is never modified.
 
+One-time per clone, from the repo root (not `app\`), activate the
+agent-coordination git hooks so concurrent agent sessions never write
+at the same time:
+
+```powershell
+python scripts\install_hooks.py
+```
+
+The hooks path set above is absolute and per-clone — re-run the installer
+after moving or renaming the checkout. Check or repair the setup any time
+with `python scripts\install_hooks.py --doctor`; `python scripts\agent_coord.py doctor`
+reports lock/board health without writing state, and
+`python scripts\agent_coord.py prune` (dry-run by default) bounds old
+coordination state. See `AGENTS.md` for the session protocol
+(board → claim → write → release).
+
 ## Run the desktop app
 
 ```powershell
@@ -73,6 +89,13 @@ Python + Node HTTP tests. Main-only endpoints (shutdown, HF-token push)
 follow the existing direct-fetch pattern and stay out of the allowlist.
 Never expose the launch/HF tokens to the renderer; heavy work belongs in
 subprocesses via `runner_env` with `trust_remote_code=False`.
+
+Agent-coordination tests are hermetic (throwaway repos under temp paths)
+and run on Windows **and** Linux in CI:
+`python -m unittest discover -s scripts/tests` and
+`node --test scripts/tests/agent_coord_plugin.test.mjs`. They require only
+one CLI script, one plugin, two hooks and the docs/CI files — no server,
+database or network.
 
 ## Build the Windows installer
 
@@ -124,6 +147,8 @@ unrelated files in a custom folder are kept.
 - `docs/DESIGN.md` — design, slice plan, screen status, as-built architecture
   and decisions (source of truth)
 - `docs/TECHNICAL_DEBT.md` — the one prioritized debt register
+- `scripts/agent_coord.py`, `scripts/githooks/`, `.opencode/plugins/agent-coord/`,
+  `scripts/tests/` — agent write-lock lease CLI, hooks, plugin and their tests
 
 Legacy pre-cleanup generations are kept outside this repo at
 `D:\07_development\TuningSea-archive\` (and remain recoverable from git history).

@@ -97,6 +97,7 @@ window.TS = window.TS || {};
       : '<div class="meta">Using the default location.</div>';
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
     const keepAll = Boolean(s.keep_all_checkpoints);
+    const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
     return `<div class="page">
       ${h.pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
       <div class="grid">
@@ -120,7 +121,7 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets and exports live here. Downloaded models, the app database, caches, and the training runtime live in the app data folder shown below — use “Move data folder” to move everything (including those) to another drive.</div>
+          <div class="meta">Datasets, exports and new training outputs live here. Downloaded models, the app database, caches, and the training runtime live in the app data folder below. ${sameStorageRoot ? '“Move data folder” below moves that app data folder to another drive, including the datasets, exports and training outputs inside it.' : '“Move data folder” below moves only the app data folder. Because the folder above is different, datasets, exports and training outputs stay where they are.'}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
@@ -135,7 +136,7 @@ window.TS = window.TS || {};
             <label for="storage-new-location">New folder for the app data above</label>
             <input id="storage-new-location" type="text" value="${h.esc(s.managed_root || s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Moving copies everything to the new folder, verifies every file, then removes the old copy. Nothing is deleted until the copy checks out, and training/exports/downloads must not be running.</div>
+          <div class="meta">Moving copies the app data folder (models, app database, caches and training runtime) to the new folder, verifies every file, then removes the old copy. Datasets, exports and new training outputs move only when they are inside that app data folder; a separate folder above stays where it is. Nothing is deleted until the copy checks out, and training/exports/downloads must not be running.</div>
           <div class="meta" id="storage-disk-result" role="status"></div>
           <div style="margin-top:10px">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
           <div style="margin-top:16px">${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</div>
@@ -305,8 +306,8 @@ window.TS = window.TS || {};
     const target = input.value.trim();
     state.pendingMove = target;
     h.openModal(`<div class="label">Move data folder</div>
-      <h2>Move everything to ${h.esc(target)}?</h2>
-      <p class="muted">TuningSea will copy your models, training runtime, runs, exports and caches to the new folder, verify every file, and only then remove the old copy. This can take a while for large models. Training, exports and downloads must not be running.</p>
+      <h2>Move the app data folder to ${h.esc(target)}?</h2>
+      <p class="muted">TuningSea will copy the app data folder — your models, training runtime, app database and caches — to the new folder, verify every file, and only then remove the old copy. Datasets, exports and new training outputs move only when they are inside that app data folder; a separate datasets folder stays where it is. This can take a while for large models. Training, exports and downloads must not be running.</p>
       <div class="row" style="margin-top:12px"><span></span><span>${h.button('Cancel', 'storage-move-cancel', 'ghost small')} ${h.button('Move data here', 'storage-move-confirm', 'small')}</span></div>`);
   }
 

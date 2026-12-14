@@ -27,10 +27,6 @@ window.TS = window.TS || {};
   function simple() {
     return (window.STRINGS && window.STRINGS.simple) || {};
   }
-  function sample() {
-    return window.TS_SAMPLE || {};
-  }
-
   // --- theme + clock (original behaviour; theme only in localStorage) ---
   function applyTheme(theme) {
     const t = theme === 'light' ? 'light' : 'dark';
@@ -151,7 +147,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.h = {
-    $, $$, esc, gb, simple, sample,
+    $, $$, esc, gb, simple,
     applyTheme, tickClock, toast, openModal, closeModal,
     pageHead, button, meter, info, statusText, statusClass,
     emptyState, chart, messageScreen,

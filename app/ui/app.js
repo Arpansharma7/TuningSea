@@ -78,11 +78,30 @@ window.TS = window.TS || {};
     return null;
   }
 
+  // First-run location wizard: only mark checked after settings actually
+  // loaded, so a slow/restarting backend at launch gets a later re-check
+  // (backend-exit and manual backend-retry both call checkFirstRunWizard).
+  let firstRunChecked = false;
+  function markFirstRunChecked(settingsData) {
+    firstRunChecked = true;
+    if (settingsData && !settingsData.storage_location_chosen && window.TS.settings) {
+      setTimeout(() => window.TS.settings.maybeShowFirstRun(settingsData), 400);
+    }
+  }
+  async function checkFirstRunWizard() {
+    if (firstRunChecked) return null;
+    const data = await initMode();
+    if (!data) return null;
+    markFirstRunChecked(data);
+    return data;
+  }
+
   window.TS.shell = {
     render,
     navigate,
     currentRoute: () => currentRoute,
     initMode,
+    checkFirstRunWizard,
   };
 
   document.addEventListener('click', (e) => {
@@ -98,7 +117,6 @@ window.TS = window.TS || {};
       navigate('guided');
       return;
     }
-    if (action === 'guided-goto-runs') { navigate('runs'); return; }
     if (action === 'simple-start') { window.TS.guided.goTo('data'); return; }
     if (action === 'simple-data-continue') { window.TS.guided.goTo('goal'); return; }
     if (action === 'simple-back-data') { window.TS.guided.goTo('data'); return; }
@@ -156,7 +174,7 @@ window.TS = window.TS || {};
     if (action.startsWith('history-detail:')) { window.TS.history.openDetail(action.slice('history-detail:'.length)); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
     if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
-    if (action.startsWith('history-start-again:')) { navigate('training'); return; }
+    if (action.startsWith('history-start-again:')) { window.TS.history.startAgain(action.slice('history-start-again:'.length)); return; }
     if (action.startsWith('history-open-library:')) {
       window.TS.history.openInLibrary(action.slice('history-open-library:'.length));
       return;
@@ -226,7 +244,9 @@ window.TS = window.TS || {};
       return;
     }
     if (action.startsWith('library-select:')) {
-      window.TS.library.state.selectedRunId = Number(action.slice('library-select:'.length));
+      const nextId = Number(action.slice('library-select:'.length));
+      if (nextId === window.TS.library.state.selectedRunId) return;
+      window.TS.library.state.selectedRunId = nextId;
       window.TS.library.state.chatResult = null;
       window.TS.library.state.error = '';
       render(currentRoute);
@@ -248,6 +268,7 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'train-start') { window.TS.training.startFlow(); return; }
+    if (action === 'train-start-lighter') { window.TS.training.startLighter(); return; }
     if (action === 'train-start-advanced') {
       if (window.TS.training.state.starting) return;
       window.TS.training.state.starting = true;
@@ -346,7 +367,7 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'runtime-stop') { window.TS.runtime.cancel(); return; }
-    if (action === 'backend-retry') { window.TS.machine.retryBackend(); return; }
+    if (action === 'backend-retry') { window.TS.machine.retryBackend(); void checkFirstRunWizard(); return; }
 
     const route = e.target.closest('[data-route]')?.dataset.route;
     if (route) navigate(route);
@@ -357,9 +378,17 @@ window.TS = window.TS || {};
       window.TS.models.state.quantization = e.target.value;
       return;
     }
+    if (['train-repo', 'train-stem', 'train-tier', 'train-quant'].includes(e.target.id)) {
+      window.TS.training.refreshEstimateFromDom();
+      return;
+    }
     if (e.target.id !== 'data-file') return;
     const file = e.target.files && e.target.files[0];
     window.TS.data.handleDroppedFile(file);
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'train-stem') window.TS.training.refreshEstimateFromDom();
   });
 
   document.addEventListener('dragover', (e) => { e.preventDefault(); });
@@ -423,15 +452,17 @@ window.TS = window.TS || {};
           ? 'Local backend stopped — restarting…'
           : 'Local backend stopped. Use “Restart local backend” if the screen does not recover.');
         render(currentRoute);
+        void checkFirstRunWizard();
       }
     });
     initMode().then((settingsData) => {
       render('projects');
       // First launch on this install: ask once where files should live
       // (default C: folder, or another drive) before anything downloads.
-      if (settingsData && !settingsData.storage_location_chosen && window.TS.settings) {
-        setTimeout(() => window.TS.settings.maybeShowFirstRun(settingsData), 400);
-      }
+      // If settings did not load yet (slow backend), re-check instead of
+      // silently skipping the wizard for this launch.
+      if (settingsData) markFirstRunChecked(settingsData);
+      else void checkFirstRunWizard();
     });
   });
 })();

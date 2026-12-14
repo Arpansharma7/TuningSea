@@ -2,7 +2,8 @@
 /* helpers.js — shared layout helpers kept from the original 56aaa9e app.js
  * (pageHead/button/meter/info/statusText/chart/toast/modal, theme + clock),
  * with escaping and clamping added. Everything renders real backend data
- * passed in as arguments; sample content lives only in sample-data.js.
+ * passed in as arguments; the one Sample-badged table (Data datasets) is
+ * hard-coded in data.js until the TD-11 datasets-list backend lands.
  */
 window.TS = window.TS || {};
 

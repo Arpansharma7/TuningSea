@@ -59,7 +59,7 @@ function auth(token) { return { authorization: `Bearer ${token}` }; }
 
 test('UI source of truth: restored original frontend, vendored fonts, split modules, sample badges', () => {
   const ui = path.join(desktopRoot, 'ui');
-  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
+  const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
   for (const f of ['archivo-800-latin.woff2', 'archivo-400-latin.woff2', 'archivo-400-latin-ext.woff2', 'archivo-600-latin.woff2', 'archivo-600-latin-ext.woff2', 'archivo-700-latin.woff2', 'archivo-700-latin-ext.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
@@ -77,12 +77,11 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   }
   assert.equal((html.match(/nav-item[^>]*hidden/g) || []).length, 0, 'no nav item hidden in restored sidebar');
   assert.ok(html.includes('strings.js') && html.indexOf('strings.js') < html.indexOf('src="app.js"'), 'strings.js loads before app.js');
-  for (const f of ['sample-data.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js']) {
+  for (const f of ['api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js']) {
     assert.ok(html.includes(`src="${f}"`), `${f} loaded by index.html`);
   }
 
-  // combined JS source across the split modules (sample-data excluded from
-  // mock-data guards: it is the one sanctioned sample file, see below)
+  // combined JS source across the split modules (mock-data guards below)
   const jsFiles = ['app.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   const app = jsFiles.map((f) => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n');
   const apiSrc = fs.readFileSync(path.join(ui, 'api.js'), 'utf8');
@@ -169,11 +168,10 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   );
   assert.ok(!app.includes('Good:</strong>'), 'no baked evaluation conclusions');
 
-  // unbuilt features: visible, Sample-badged, disabled Coming soon; the only
-  // sample content lives in sample-data.js
-  const sampleSrc = fs.readFileSync(path.join(ui, 'sample-data.js'), 'utf8');
-  assert.ok(sampleSrc.includes('projects') && sampleSrc.includes('evaluation') && sampleSrc.includes('library'), 'sample content isolated in sample-data.js');
-  assert.ok(!sampleSrc.includes('Math.random'), 'no random numbers in sample data');
+  // unbuilt features: visible, Sample-badged, disabled Coming soon; sample
+  // plumbing (sample-data.js/TS_SAMPLE) removed in cleanup Part B — the one
+  // remaining Sample UI is the Data datasets table, badged via sampleBadge()
+  assert.ok(!fs.existsSync(path.join(ui, 'sample-data.js')), 'dead sample-data.js plumbing removed (TD-05)');
   const helpersSrc = fs.readFileSync(path.join(ui, 'helpers.js'), 'utf8');
   assert.ok(helpersSrc.includes('function sampleBadge()') && helpersSrc.includes('sampleBadge,'), 'sample badge helper remains defined/exported');
   assert.ok(screensSrc.includes('projects-history') && !screensSrc.includes('Sample projects'), 'Projects screen renders real history, not sample projects');

@@ -6,11 +6,13 @@ running fine-tuning jobs, comparing results, and managing saved models in one pl
 This repository is an early working prototype: the Electron shell, the local API,
 the Guided path (computer check → add data → pick goal → train → try it → save),
 and the Advanced screens (Projects, Data, Models, Runs, Evaluation, Library,
-Settings) are wired end to end with real backend data. Projects shows real run
-history grouped by dataset (derived from runs — there is no separate projects
-entity), Library offers tuned-only chat and adapter/merged exports, and
-Projects also saves privacy-safe diagnostics bundles. See `docs/DESIGN.md`
-for the design, slice plan, screen-status table and as-built summary.
+Settings) are wired end to end with real backend data. Projects are real
+entities (schema v5) that bind Guided work to a named goal/dataset and group
+its runs and exports; Library offers tuned-only chat and adapter/merged
+exports, and Settings saves privacy-safe diagnostics bundles. Start with
+`AGENTS.md` (rules and commands), `docs/ARCHITECTURE.md` (as built, screen
+status, contract IDs), and `docs/ROADMAP.md` (task list + current state);
+`docs/DESIGN.md` keeps decisions and history only.
 
 ## Requirements
 
@@ -60,11 +62,13 @@ npm run check       # node --check on the Electron/UI sources
 The frontend is the spec: every original screen/option stays visible until
 its backend exists and is connected end to end — mocks stay marked **Sample**,
 unbuilt actions stay disabled **Coming soon**, and nothing fakes success.
-See the screen-status table and as-built summary at the top of
-`docs/DESIGN.md`, and the one debt list in `docs/TECHNICAL_DEBT.md`.
+See the screen-status table and as-built summary in
+`docs/ARCHITECTURE.md`, the one task list in `docs/ROADMAP.md`, and the one
+debt list in `docs/TECHNICAL_DEBT.md`.
 
 Before committing, run all four gates and paste the real output into your PR
-notes (there is no CI gate yet): `npm run check`, `npm run lint:python`,
+notes (CI runs the same gates on Windows, see `.github/workflows/ci.yml`):
+`npm run check`, `npm run lint:python`,
 `npm run test:node`, `npm run test:python`. Small logical commits; separate
 refactors from behavior changes. To add a backend route: handler in
 `ts_backend/app.py` → service in its feature package → `IPC_ROUTES` entry +
@@ -85,7 +89,7 @@ npm run make
 Installers are written to `app\out\make` (`out\` is generated and git-ignored).
 
 The installer bundles an embeddable CPython 3.13.15, the light backend
-dependencies, and LlamaFactory itself (~146 MiB setup, measured 2026-12-09).
+dependencies, and LlamaFactory itself (146.4 MB setup measured 2026-12-14).
 The heavy training runtime (torch/torchvision/torchaudio, bitsandbytes,
 transformers/peft/trl/datasets/accelerate and their closure) downloads on
 first use into the app data folder — about 2.9 GB for the CUDA build,
@@ -121,9 +125,13 @@ unrelated files in a custom folder are kept.
 
 - `app/` — Electron main, preload, UI source (`app/ui/`), Python backend
   (`app/ts_backend/`), tests (`app/tests/`)
-- `docs/DESIGN.md` — design, slice plan, screen status, as-built architecture
-  and decisions (source of truth)
-- `docs/TECHNICAL_DEBT.md` — the one prioritized debt register
+- `AGENTS.md` — entry point: architecture map, product/engineering rules,
+  verified commands, working agreement
+- `docs/ARCHITECTURE.md` — as-built reference (screen status, CTL contracts)
+- `docs/DESIGN.md` — decisions and history only
+- `docs/ROADMAP.md` — the single task list (R-xxx) + current-state block
+- `docs/TECHNICAL_DEBT.md` — the one prioritized debt register (TD-xx)
+- `docs/UI_SPEC.md` / `docs/UI_AUDIT.md` — frontend spec / Phase-0 audit
 
 Legacy pre-cleanup generations are kept outside this repo at
 `D:\07_development\TuningSea-archive\` (and remain recoverable from git history).

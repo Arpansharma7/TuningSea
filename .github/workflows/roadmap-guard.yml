@@ -1,0 +1,21 @@
+name: Roadmap guard
+
+on:
+  pull_request:
+
+jobs:
+  roadmap:
+    name: app/ changes must touch ROADMAP (or declare no roadmap change)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check roadmap touch
+        shell: bash
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python app/scripts/check_pr_roadmap.py --base "origin/${{ github.base_ref }}"

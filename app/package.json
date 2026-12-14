@@ -6,7 +6,6 @@
   "description": "Local AI fine-tuning studio for Windows",
   "main": "main.cjs",
   "author": "TuningSea",
-  "license": "UNLICENSED",
   "private": true,
   "scripts": {
     "start": "electron-forge start",

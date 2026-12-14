@@ -64,7 +64,7 @@ in `docs/ARCHITECTURE.md`.
 | ID | Title | Status | Owner / branch or PR | Acceptance check | Links |
 |---|---|---|---|---|---|
 | R-010 | Audit Phase 0b dynamic pass (run the app, verify control chains live) | todo | `audit/phase0-control-chain` is Phase 0a static only | Dynamic findings recorded with AUDIT-xx IDs; defects fixed or filed as TD/R items | AUDIT (Phase 0 static in `docs/UI_AUDIT.md`), R-011 |
-| R-012 | Backup management follow-ups (list/inspect/restore pre-v5 `.bak`, retention policy) | todo | unassigned | Owner-approved policy implemented; never auto-delete by default; restore path tested on a copy | TD-19, CTL-PROJ-02 |
+| R-012 | Backup management follow-ups (inspect/restore pre-v5 `.bak`; manual retention done in PR #16) | todo | unassigned | Manual retention landed 2026-12-14 (PR #16): Settings lists backups (count/size/dates) and user-confirmed Delete old removes all but the newest, refused during migration, never automatic; inspect/restore still todo — restore path tested on a copy | TD-19, CTL-PROJ-02 |
 | R-013 | Real training under a project, end to end | todo | unassigned | A real GPU run started inside a project stamps `project_id`, Try/Save scope to it, and the run is listed on the project detail | CTL-PROJ-04, R-001 |
 | R-014 | Clean-machine install test (second PC, no Python/Node/Git) | blocked | owner (needs a second PC) | Owner checklist in `docs/DESIGN.md` Slice 8 completed step-by-step; any Python/terminal/admin need filed as a bug | Slice 8 |
 | R-015 | Code signing decision + implementation | blocked | owner (decision + certificate) | Cert route chosen (OV/EV/Azure Trusted Signing); setup/app/Squirrel packages signed with RFC3161 timestamps; SmartScreen outcome recorded | Slice 8 |

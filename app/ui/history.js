@@ -82,20 +82,10 @@ window.TS = window.TS || {};
     const d = new Date(v);
     return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('en-GB', { hour12: false });
   }
-  function fmtPct(rate) {
-    const n = finiteNumber(rate);
-    if (n == null) return null;
-    return `${Math.round(n <= 1 ? n * 100 : n)}%`;
-  }
   function fmtSize(bytes) {
     const n = finiteNumber(bytes);
     if (n == null) return '—';
     return n >= h.GB ? `${h.gb(n)} GB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  function shaShort(sha) {
-    if (!sha) return '—';
-    const s = String(sha);
-    return s.length > 12 ? `${s.slice(0, 12)}…` : s;
   }
   function statusPillHtml(status) {
     const s = String(status || '—');
@@ -135,40 +125,6 @@ window.TS = window.TS || {};
       run.scores = run.scores.scores;
     }
     return run;
-  }
-
-  function progressOf(run) {
-    const p = run && run.progress && typeof run.progress === 'object' ? run.progress : {};
-    const pick = (...vals) => {
-      for (const v of vals) {
-        const n = finiteNumber(v);
-        if (n != null) return n;
-      }
-      return null;
-    };
-    return {
-      current: pick(p.current_step, run && run.current_step),
-      total: pick(p.total_steps, run && run.total_steps),
-      eta: pick(p.eta_minutes, run && run.eta_minutes),
-      lastLoss: pick(p.last_loss, run && run.last_loss),
-    };
-  }
-
-  function lossesOf(run) {
-    if (!run) return [];
-    const src = run.losses || run.loss_history
-      || (run.progress && (run.progress.losses || run.progress.loss_history));
-    if (!Array.isArray(src)) return [];
-    return src.map((e) => {
-      if (e && typeof e === 'object') return finiteNumber(e.loss != null ? e.loss : e.value);
-      return finiteNumber(e);
-    }).filter((v) => v != null);
-  }
-
-  function scoresOf(run) {
-    const s = run && run.scores && typeof run.scores === 'object' ? run.scores : {};
-    const inner = s.validation === undefined && s.scores && typeof s.scores === 'object' ? s.scores : s;
-    return inner || {};
   }
 
   function isResumable(run) {
@@ -432,119 +388,6 @@ window.TS = window.TS || {};
     return `<div class="label" style="margin-top:14px">Preset</div>${rows}`;
   }
 
-  function progressHtml(run) {
-    const prog = progressOf(run);
-    const losses = lossesOf(run);
-    const lastLoss = prog.lastLoss != null ? prog.lastLoss : (losses.length ? losses[losses.length - 1] : null);
-    let html = '<div class="label" style="margin-top:14px">Progress</div>';
-    if (prog.current != null && prog.total) {
-      const pct = Math.round(prog.current * 100 / prog.total);
-      html += `<p class="muted">Step ${esc(prog.current)} of ${esc(prog.total)} · ${esc(pct)}%</p>
-        ${h.meter(pct, true, `Run progress: ${pct}%`)}`;
-      if (prog.eta != null && run.status !== 'completed') {
-        html += `<p class="meta">About ${esc(Math.ceil(prog.eta))} minutes left</p>`;
-      }
-    } else {
-      html += '<p class="meta">No progress was saved for this run.</p>';
-    }
-    html += metricRow('Latest loss', lastLoss != null ? Number(lastLoss).toFixed(4) : '—');
-    if (losses.length > 1) {
-      html += `<div class="label" style="margin-top:10px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss' })}`;
-      if (run.losses_truncated) html += '<p class="meta">Showing the latest saved loss points for this run.</p>';
-    } else if (lastLoss != null) {
-      html += '<p class="meta">Only the latest loss is available for this run.</p>';
-    } else {
-      html += '<p class="meta">No loss history was saved for this run.</p>';
-    }
-    return html;
-  }
-
-  function scoreBlockHtml(scores, split, label) {
-    const s = scores[split];
-    const passRate = s ? fmtPct(s.pass_rate) : null;
-    if (!s || passRate == null) {
-      return `<div class="found-box"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p></div>`;
-    }
-    const f1 = fmtPct(s.avg_f1);
-    return `<div class="found-box"><div class="label">${esc(label)}</div>
-      <div class="big">${esc(passRate)} passed</div>
-      <p class="meta">${s.n != null ? `${esc(s.n)} checked` : '— checked'}</p>
-      ${f1 ? `<p class="meta">Average similarity ${esc(f1)}</p>${h.meter(finiteNumber(s.avg_f1) <= 1 ? Math.round(finiteNumber(s.avg_f1) * 100) : Math.round(finiteNumber(s.avg_f1)), true, 'Average similarity')}` : '<p class="meta">Average similarity —</p>'}
-    </div>`;
-  }
-
-  function scoresHtml(run) {
-    const scores = scoresOf(run);
-    return `<div class="label" style="margin-top:14px">Checks</div>
-      <div class="compare" style="margin-top:8px">
-        ${scoreBlockHtml(scores, 'validation', 'Checking examples')}
-        ${scoreBlockHtml(scores, 'held_out', 'Held-out examples')}
-      </div>`;
-  }
-
-  function entryTitle(e, fallback) {
-    if (e && typeof e === 'object') return e.kind || e.name || e.path || fallback;
-    return String(e || fallback);
-  }
-  function entryPath(e) {
-    if (!e || typeof e !== 'object') return '';
-    return e.path || e.dest_path || e.file || e.dir || '';
-  }
-  function entrySha(e) {
-    if (!e || typeof e !== 'object') return null;
-    return e.sha256 || e.sha || e.digest || null;
-  }
-
-  function artifactsHtml(run) {
-    const list = Array.isArray(run.artifacts) ? run.artifacts : [];
-    if (!list.length) return '<p class="meta">No artifacts were saved for this run.</p>';
-    return list.map((a) => {
-      const sha = entrySha(a);
-      const size = a && typeof a === 'object' ? fmtSize(a.size_bytes) : '—';
-      return `<div class="project-row history-artifact-row">
-        <div><div class="item-title">${esc(entryTitle(a, 'Artifact'))}</div><div class="meta">${esc(entryPath(a) || '—')}</div></div>
-        <div><span class="meta">Size ${esc(size)}</span></div>
-        <div><span class="meta" title="${escAttr(sha)}">sha ${esc(shaShort(sha))}</span></div>
-        <span></span></div>`;
-    }).join('');
-  }
-
-  function escAttr(v) { return esc(v == null ? '' : v); }
-
-  function exportsHtml(run) {
-    const list = Array.isArray(run.exports) ? run.exports : [];
-    if (!list.length) return '<p class="meta">No exports for this run yet.</p>';
-    return list.map((e) => {
-      if (!e || typeof e !== 'object') return `<div class="meta">${esc(e)}</div>`;
-      const title = `${e.kind || 'Export'}${e.id != null ? ` #${e.id}` : ''}`;
-      const sha = entrySha(e);
-      return `<div class="project-row history-export-row">
-        <div><div class="item-title">${esc(title)}</div><div class="meta">${esc(e.dest_path || e.path || '—')}</div>
-          ${e.error_plain ? `<div class="meta">${esc(e.error_plain)}</div>` : ''}</div>
-        <div>${statusPillHtml(e.status)}</div>
-        <div><span class="meta">Size ${esc(fmtSize(e.size_bytes))}</span><div class="meta" title="${escAttr(sha)}">sha ${esc(shaShort(sha))}</div></div>
-        <span></span></div>`;
-    }).join('');
-  }
-
-  function checkpointsHtml(run) {
-    const list = Array.isArray(run.checkpoints) ? run.checkpoints
-      : (Array.isArray(run.recovery_points) ? run.recovery_points : []);
-    if (!list.length) return '<p class="meta">No checkpoints (recovery points) were saved for this run.</p>';
-    return list.map((c) => {
-      if (!c || typeof c !== 'object') return `<div class="meta">${esc(c)}</div>`;
-      const step = c.step != null ? c.step : (c.current_step != null ? c.current_step : (c.name || '—'));
-      return `<div class="row history-checkpoint-row"><span>Step ${esc(step)}</span><span class="meta">${esc(entryPath(c) || '—')}</span></div>`;
-    }).join('');
-  }
-
-  function logHtml(run) {
-    const tail = Array.isArray(run.log_tail) ? run.log_tail.join('\n')
-      : (typeof run.log_tail === 'string' ? run.log_tail : '');
-    const body = tail ? `<pre class="log">${esc(tail)}</pre>` : '<p class="muted">No logs were saved for this run.</p>';
-    return `<details class="details"><summary>Logs</summary>${body}</details>`;
-  }
-
   function renderRunDetailHtml(run) {
     if (!run || typeof run !== 'object') {
       return '<p class="muted">No run selected.</p>';
@@ -571,13 +414,7 @@ window.TS = window.TS || {};
       ${run.error_plain ? `<div class="error-card" role="alert"><p><strong>${esc(run.error_code || 'failed')}:</strong> ${esc(run.error_plain)}</p>${run.error_detail ? `<details class="details"><summary>Show details</summary><pre class="log">${esc(run.error_detail)}</pre></details>` : ''}</div>` : ''}
       <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
       ${presetHtml(run)}
-      ${'hardware_snapshot' in run ? metricRow('Hardware snapshot', run.hardware_snapshot ? 'Saved for this run' : 'Not saved for this run') : ''}
-      ${progressHtml(run)}
-      ${scoresHtml(run)}
-      <div class="label" style="margin-top:14px">Artifacts</div>${artifactsHtml(run)}
-      <div class="label" style="margin-top:14px">Exports</div>${exportsHtml(run)}
-      <div class="label" style="margin-top:14px">Checkpoints (recovery points)</div>${checkpointsHtml(run)}
-      ${logHtml(run)}`;
+      ${'hardware_snapshot' in run ? metricRow('Hardware snapshot', run.hardware_snapshot ? 'Saved for this run' : 'Not saved for this run') : ''}`;
   }
 
   // --- one-line helpers for app.js action wiring ---
@@ -668,6 +505,6 @@ window.TS = window.TS || {};
     refresh,
     closeDetail, prepResume, resumeRun, startAgain,
     openInLibrary, openInEvaluation,
-    isResumable, lossesOf, progressOf, scoresOf,
+    isResumable,
   };
 })();

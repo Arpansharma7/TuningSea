@@ -118,7 +118,6 @@ window.STRINGS = {
   // Guided-visible lines above stay in `simple` and pass its jargon scan.
   projects: {
     listLabel: 'Projects on this computer',
-    storedLocally: 'Stored locally',
     segmentActive: 'Active',
     segmentArchived: 'Archived',
     newProject: 'New project',

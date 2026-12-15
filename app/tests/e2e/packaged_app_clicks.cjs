@@ -433,7 +433,7 @@ async function main() {
   await evalJs(`document.querySelector('[data-action="project-run-open:${runId}"]')?.click()`);
   check(
     'runs page shows the clicked run with its detail',
-    await waitFor(bodyIncludes('Training complete') && bodyIncludes('Latest loss') && bodyIncludes('Step 3 of 3'), 'run on runs page', 45),
+    await waitFor(bodyIncludes('Training complete') && bodyIncludes('Preset') && bodyIncludes('Quantization bit'), 'run on runs page', 45),
   );
   const bodyText = await evalJs('document.body.innerText');
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));

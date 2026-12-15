@@ -193,7 +193,7 @@ window.TS = window.TS || {};
 
   function listSectionHtml() {
     const head = `<div class="card-head"><div><div class="label">${esc(P().listLabel || 'Projects on this computer')}</div><h2>Your projects</h2></div>
-      <span>${segmentHtml()} <span class="pill">${esc(P().storedLocally || 'Stored locally')}</span> ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
+      <span>${segmentHtml()} ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
     const notice = state.notice
       ? `<div class="ts-banner" role="status"><span>${esc(state.notice)}</span>${h.button('×', 'project-notice-close', 'ghost small')}</div>`
       : '';

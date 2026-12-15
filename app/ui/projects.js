@@ -96,23 +96,31 @@ window.TS = window.TS || {};
     const startedAt = Date.now();
     if (state.loaded) refreshHost();
     try {
-      const res = await api.projects(state.segment);
-      if (res && res.status === 200 && res.data) {
-        state.projects = Array.isArray(res.data.projects) ? res.data.projects : [];
-        state.activeId = res.data.active_project_id == null ? null : Number(res.data.active_project_id);
-        state.active = state.projects.find((p) => Number(p.id) === state.activeId) || state.active || null;
-        if (state.segment === '0' && state.projects.length === 0) {
-          const archivedRes = await api.projects('1');
-          state.hasArchived = Boolean(
-            archivedRes && archivedRes.status === 200 && archivedRes.data
-            && Array.isArray(archivedRes.data.projects) && archivedRes.data.projects.length > 0,
-          );
-        } else if (state.segment === '1') {
-          state.hasArchived = state.projects.length > 0;
+      // A segment switch mid-flight discards the stale result and
+      // refetches the current segment instead of painting it.
+      for (;;) {
+        const seg = state.segment;
+        const res = await api.projects(seg);
+        if (state.segment !== seg) continue;
+        if (res && res.status === 200 && res.data) {
+          state.projects = Array.isArray(res.data.projects) ? res.data.projects : [];
+          state.activeId = res.data.active_project_id == null ? null : Number(res.data.active_project_id);
+          state.active = state.projects.find((p) => Number(p.id) === state.activeId) || state.active || null;
+          if (seg === '0' && state.projects.length === 0) {
+            const archivedRes = await api.projects('1');
+            if (state.segment !== seg) continue;
+            state.hasArchived = Boolean(
+              archivedRes && archivedRes.status === 200 && archivedRes.data
+              && Array.isArray(archivedRes.data.projects) && archivedRes.data.projects.length > 0,
+            );
+          } else if (seg === '1') {
+            state.hasArchived = state.projects.length > 0;
+          }
+          state.loaded = true;
+        } else {
+          state.error = errorMessage(res, P().loadError || 'Could not load your projects.');
         }
-        state.loaded = true;
-      } else {
-        state.error = errorMessage(res, P().loadError || 'Could not load your projects.');
+        break;
       }
     } catch {
       state.error = P().loadError || 'Could not load your projects.';

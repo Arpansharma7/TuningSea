@@ -350,12 +350,23 @@ window.TS = window.TS || {};
     const stepText = job.current_step != null && job.total_steps ? ` (step ${job.current_step} of ${job.total_steps})` : '';
     const body = running
       ? `Run #${job.id} is training now${stepText}. Pause it first — pausing saves a checkpoint you can resume later — then the new-run form opens.`
-      : `Run #${job.id} is ${job.status} and saved. You can resume it any time — it will not be lost. The new-run form will open below.`;
+      : job.status === 'completed'
+        ? `Run #${job.id} is complete and saved in its project. Starting a new run will not change it. The new-run form will open below.`
+        : job.status === 'failed'
+          ? `Run #${job.id} failed and is saved in its project. Starting a new run will not change it. The new-run form will open below.`
+          : `Run #${job.id} is ${job.status} and saved. You can resume it any time — it will not be lost. The new-run form will open below.`;
     h.openModal(`<div class="label">Runs</div><h2>Start a new run?</h2><p class="muted">${h.esc(body)}</p><div class="modal-actions">${h.button(running ? 'Pause run & open form' : 'Keep this run & open form', 'train-new-run-confirm')}${h.button('Cancel', 'train-new-run-cancel', 'ghost')}</div>`);
   }
 
   function cancelNewRun() {
     h.closeModal();
+  }
+
+  async function backToRun() {
+    state.showNewRunForm = false;
+    await renderScreen();
+    const panel = h.$('#runs-job-panel');
+    if (panel) panel.scrollIntoView({ block: 'start' });
   }
 
   async function confirmNewRun() {
@@ -530,16 +541,16 @@ window.TS = window.TS || {};
       && typeof window.TS.history.renderRunDetailHtml === 'function'
       ? `<section class="card span-12"><div id="history-detail" class="history-detail">${window.TS.history.renderRunDetailHtml(window.TS.history.state.detail)}</div></section>` : '';
     const goingOn = Boolean(state.job && (RUNNING.includes(state.job.status) || ['paused', 'interrupted', 'stopped', 'stopping'].includes(state.job.status)));
-    const showForm = !goingOn || state.showNewRunForm;
-    const firstRow = goingOn ? jobSection + detailsSection : formSection + computerSection;
-    const secondRow = goingOn ? (showForm ? formSection + computerSection : '') : jobSection + detailsSection;
+    const clickedRun = Boolean(state.job && window.TS.history && window.TS.history.state && window.TS.history.state.detail
+      && Number(window.TS.history.state.detail.id) === Number(state.job.id));
+    const showRun = Boolean(state.job && (goingOn || clickedRun) && !state.showNewRunForm);
+    const firstRow = showRun ? jobSection + detailsSection : formSection + computerSection;
+    const topAction = showRun ? h.button('New run', 'train-new-run') : (state.job && state.showNewRunForm ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.', goingOn ? h.button('New run', 'train-new-run') : '')}
+      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.', topAction)}
       <div class="grid">
         ${firstRow}
-        ${secondRow}
-        ${richDetail}
-        ${logSection}
+        ${showRun ? richDetail + logSection : ''}
       </div>
     </div>`;
     if (applyStartAgainForm()) await refreshEstimateFromDom();
@@ -573,6 +584,6 @@ window.TS = window.TS || {};
 
   window.TS.training = {
     state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml,
-    poll, startFlow, startLighter, pause, stop, resume, openNewRunDialog, confirmNewRun, cancelNewRun, runsJobHtml, renderScreen, guidedTrainHtml,
+    poll, startFlow, startLighter, pause, stop, resume, openNewRunDialog, confirmNewRun, cancelNewRun, backToRun, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

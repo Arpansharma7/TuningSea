@@ -581,9 +581,9 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
   assert.ok(css.includes('grid-template-columns: var(--sidebar-w) minmax(0, 1fr)'), 'sidebar/main fr grid present');
   assert.ok(!html.includes('class="titlebar"'), 'separate header row removed from index.html');
   assert.ok(html.indexOf('class="brand"') > html.indexOf('class="sidebar"'), 'brand lives at the top of the sidebar');
-  assert.ok(helpersSrc.includes('page-head-tools'), 'pageHead renders the tools slot for theme toggle + clock');
-  assert.ok(helpersSrc.includes('id="theme-toggle"'), 'pageHead renders the theme toggle');
-  assert.ok(!html.includes('theme-toggle'), 'theme toggle has a single source (pageHead, not index.html)');
+  assert.ok(helpersSrc.includes('page-head-tools'), 'pageHead renders the tools slot for the clock');
+  assert.ok(!helpersSrc.includes('id="theme-toggle"'), 'theme toggle removed from page heads; it lives in Settings (R-061)');
+  assert.ok(!html.includes('theme-toggle'), 'no theme toggle in index.html');
   assert.ok(helpersSrc.includes('syncPageTools'), 'fresh tools are theme-synced on render');
 });
 

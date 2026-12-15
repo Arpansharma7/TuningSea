@@ -80,7 +80,7 @@ window.TS = window.TS || {};
 
   // --- shared layout helpers (original 56aaa9e, kept) ---
   function pageHead(section, title, copy, action = '') {
-    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"><button class="theme-toggle" id="theme-toggle" aria-label="Switch to light theme" aria-pressed="false"><svg class="theme-icon sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg><svg class="theme-icon moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"></path></svg><span id="theme-label">Light theme</span></button><span class="clock-wrap" id="clock-wrap"><span>Local time</span><strong class="clock" id="clock">00:00:00</strong></span></span></div></header>`;
+    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"><span class="clock-wrap" id="clock-wrap"><span>Local time</span><strong class="clock" id="clock">00:00:00</strong></span></span></div></header>`;
   }
 
   function button(text, action, type = '', disabled = false) {

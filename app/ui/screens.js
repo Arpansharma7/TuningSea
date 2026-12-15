@@ -27,28 +27,32 @@ window.TS = window.TS || {};
     }
     const stepText = (j) => (j && j.current_step != null && j.total_steps ? ` at step ${j.current_step} of ${j.total_steps}` : '');
     const items = [];
-    const pushItem = (name, projectId, job, status, text, prio) =>
-      items.push({ name, projectId, jobId: job ? job.id : null, status, text, prio });
+    const pushItem = (name, projectId, job, status, text, prio, rid) =>
+      items.push({ name, projectId, jobId: job ? job.id : null, rid: rid != null ? rid : (job ? job.id : null), status, text, prio });
     for (const p of projects) {
       const job = latestByKey.get(Number(p.id)) || null;
       const st = (job && job.status) || p.latest_status || '';
       const rid = job ? job.id : p.latest_run_id;
-      if (st === 'running') pushItem(p.name, p.id, job, st, `Run #${rid} training${stepText(job)}`, 0);
-      else if (st === 'starting' || st === 'stopping') pushItem(p.name, p.id, job, st, `Run #${rid} ${st}`, 1);
-      else if (['paused', 'interrupted', 'stopped'].includes(st)) pushItem(p.name, p.id, job, st, `Run #${rid} paused${stepText(job)}`, 2);
-      else if (st === 'failed') pushItem(p.name, p.id, job, st, `Run #${rid} failed`, 3);
-      else if (st === 'completed') pushItem(p.name, p.id, job, st, `Run #${rid} complete`, 5);
-      else if (p.dataset_stem) pushItem(p.name, p.id, null, '', 'Data ready — start training', 4);
-      else pushItem(p.name, p.id, null, '', 'Add data to get started', 4);
+      if (st === 'running') pushItem(p.name, p.id, job, st, `Run #${rid} training${stepText(job)}`, 0, rid);
+      else if (st === 'starting' || st === 'stopping') pushItem(p.name, p.id, job, st, `Run #${rid} ${st}`, 1, rid);
+      else if (['paused', 'interrupted', 'stopped'].includes(st)) pushItem(p.name, p.id, job, st, `Run #${rid} paused${stepText(job)}`, 2, rid);
+      else if (st === 'failed') pushItem(p.name, p.id, job, st, `Run #${rid} failed`, 3, rid);
+      else if (st === 'completed') pushItem(p.name, p.id, job, st, `Run #${rid} complete`, 5, rid);
+      else if (p.dataset_stem) pushItem(p.name, p.id, null, '', 'Data ready — start training', 4, rid);
+      else pushItem(p.name, p.id, null, '', 'Add data to get started', 4, rid);
     }
     const orphan = latestByKey.get('none');
     if (orphan && ['running', 'starting', 'stopping', 'paused', 'interrupted', 'stopped', 'failed'].includes(orphan.status)) {
       const st = orphan.status;
       const prio = st === 'running' ? 0 : ['paused', 'interrupted', 'stopped'].includes(st) ? 2 : st === 'failed' ? 3 : 1;
-      pushItem('No project', null, orphan, st, `Run #${orphan.id} ${st === 'running' ? 'training' : st}${stepText(orphan)}`, prio);
+      pushItem('No project', null, orphan, st, `Run #${orphan.id} ${st === 'running' ? 'training' : st}${stepText(orphan)}`, prio, orphan.id);
     }
     items.sort((a, b) => a.prio - b.prio);
     if (items.length) {
+      // One item only (owner): the project with the most recent run.
+      const latestRunItem = items.reduce((best, it) => (it.rid != null && (best == null || it.rid > best.rid) ? it : best), null) || items[0];
+      items.length = 0;
+      items.push(latestRunItem);
       const top = items[0].status;
       let title, status, ready;
       if (top === 'running') { title = 'Training in progress'; status = 'Training now'; ready = true; }
@@ -76,7 +80,7 @@ window.TS = window.TS || {};
           ],
         };
       }
-      return { items: items.slice(0, 3), overflow: Math.max(0, items.length - 3), title, status, ready, timeline };
+      return { items, overflow: 0, title, status, ready, timeline };
     }
     const hasData = Boolean(window.TS.data.state.result);
     const hasModel = Boolean(window.TS.models.selectedModelId());
@@ -195,7 +199,7 @@ window.TS = window.TS || {};
           ${heroWaveArt}
           <div class="chrome-word wordmark">Tuning Sea</div>
         </section>
-        <section class="card span-8">
+        <section class="card span-8" id="next-step-card">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
           ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
         </section>

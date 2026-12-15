@@ -11,7 +11,9 @@ window.TS = window.TS || {};
   const api = window.TS.api;
 
   const routes = ['projects', 'guided', 'data', 'models', 'runs', 'evaluation', 'library', 'settings'];
-  let currentRoute = 'projects';
+  let currentRoute = (() => {
+    try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; }
+  })();
   let tooNewMessage = null;
 
   function markNav() {
@@ -104,10 +106,6 @@ window.TS = window.TS || {};
   };
 
   document.addEventListener('click', (e) => {
-    if (e.target.closest('#theme-toggle')) {
-      h.applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
-      return;
-    }
     const actionEl = e.target.closest('[data-action]');
     const action = actionEl ? actionEl.dataset.action : '';
 
@@ -318,6 +316,11 @@ window.TS = window.TS || {};
     if (action === 'data-import-focus') { window.TS.data.pickFile(); return; }
     if (e.target.closest('#dropzone')) { window.TS.data.pickFile(); return; }
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
+    if (action === 'theme-set-dark') { window.TS.settings.setTheme('dark'); return; }
+    if (action === 'theme-set-light') { window.TS.settings.setTheme('light'); return; }
+    if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }
+    if (action === 'start-route-guided') { window.TS.settings.setStartRoute('guided'); return; }
+    if (action === 'reduce-motion-toggle') { window.TS.settings.setReduceMotion(!window.TS.settings.state.reduceMotion); return; }
     if (action === 'settings-save') { window.TS.settings.saveSettings(); return; }
     if (action === 'settings-keep-last') { window.TS.settings.setKeepCheckpoints(false); return; }
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
@@ -416,6 +419,7 @@ window.TS = window.TS || {};
     let saved = 'dark';
     try { saved = localStorage.getItem('tuningsea-theme') || 'dark'; } catch { /* ignore */ }
     h.applyTheme(saved);
+    try { if (localStorage.getItem('tuningsea-reduce-motion') === '1') document.documentElement.classList.add('reduce-motion'); } catch { /* ignore */ }
     h.tickClock();
     setInterval(h.tickClock, 1000);
     api.onEvent((payload) => {

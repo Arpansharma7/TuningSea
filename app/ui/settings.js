@@ -10,7 +10,10 @@ window.TS = window.TS || {};
   const h = window.TS.h;
   const api = window.TS.api;
 
-  const state = { cache: null, storage: null, pendingDelete: null, pendingMove: null };
+  const state = {
+    cache: null, storage: null, pendingDelete: null, pendingMove: null,
+    reduceMotion: (() => { try { return localStorage.getItem('tuningsea-reduce-motion') === '1'; } catch { return false; } })(),
+  };
   let tokenBusy = false;
   let storageLoading = false;
   let storageInFlight = null;
@@ -117,6 +120,8 @@ window.TS = window.TS || {};
       ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
       : '<div class="meta">Using the default location.</div>';
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
+    const themeNow = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    const startRoute = (() => { try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; } })();
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
     return `<div class="page settings-page">
@@ -128,6 +133,17 @@ window.TS = window.TS || {};
             <span class="muted">Guided is the step-by-step path. Simple shows only storage; Advanced shows every option.${mode === 'advanced' ? ' Guided still works with your choices.' : ''}</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
+          <div class="label" style="margin-top:14px">Appearance</div>
+          <div class="row" style="margin:10px 0">
+            <span class="muted">Dark or light theme.</span>
+            <span>${h.button('Dark', 'theme-set-dark', themeNow === 'dark' ? 'small' : 'ghost small')} ${h.button('Light', 'theme-set-light', themeNow === 'light' ? 'small' : 'ghost small')}</span>
+          </div>
+          ${mode === 'simple' ? `<div class="label" style="margin-top:14px">When TuningSea opens</div>
+          <div class="row" style="margin:10px 0">
+            <span class="muted">Show this screen first.</span>
+            <span>${h.button('Projects', 'start-route-projects', startRoute === 'projects' ? 'small' : 'ghost small')} ${h.button('Guided', 'start-route-guided', startRoute === 'guided' ? 'small' : 'ghost small')}</span>
+          </div>
+          <div class="setting-row"><div><div class="item-title">Reduce motion</div><div class="muted">Turn off the animated waves and shimmer.</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
           ${mode === 'advanced' ? `<div class="label" style="margin-top:14px">Privacy and reliability</div>
           ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
           ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
@@ -536,6 +552,23 @@ window.TS = window.TS || {};
     showFirstRunWizard(settingsData);
   }
 
+  function setTheme(theme) {
+    h.applyTheme(theme === 'light' ? 'light' : 'dark');
+    renderSettings();
+  }
+
+  function setStartRoute(route) {
+    try { localStorage.setItem('tuningsea-start-route', route === 'guided' ? 'guided' : 'projects'); } catch { /* ignore */ }
+    renderSettings();
+  }
+
+  function setReduceMotion(on) {
+    state.reduceMotion = Boolean(on);
+    try { localStorage.setItem('tuningsea-reduce-motion', on ? '1' : '0'); } catch { /* ignore */ }
+    document.documentElement.classList.toggle('reduce-motion', Boolean(on));
+    renderSettings();
+  }
+
   async function saveToken() {
     if (tokenBusy) return;
     const input = h.$('#hf-token');
@@ -563,7 +596,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.settings = {
-    state, invalidate, renderSettings, saveSettings, saveToken, showError,
+    state, invalidate, renderSettings, saveSettings, saveToken, showError, setTheme, setStartRoute, setReduceMotion,
     fmtSize, storagePanelHtml, loadStorage, setKeepCheckpoints,
     openStorageFolder, chooseFolder, diskCheck, confirmMove, doMove,
     confirmDelete, doDelete, confirmDeleteOldBackups, doDeleteOldBackups,

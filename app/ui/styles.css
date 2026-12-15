@@ -982,3 +982,12 @@ main#view { max-height: none; padding-right: 0; }
    one 24px grid at a single stroke weight; filled play/bars/knobs where
    stroke turns to mud at 22px (see index.html). */
 .nav-item svg { stroke-width: 1.8; }
+
+/* 31. Round 15 (owner-directed): the Next-step card no longer stretches
+   to the machine card's expanded height in the Projects hero row, and
+   the machine details scroll in a capped pane instead of growing the
+   row; the reduce-motion preference (Settings, Simple) stills all
+   animation in-session. */
+#next-step-card { align-self: start; }
+#machine-card details { max-height: 420px; overflow: auto; }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

@@ -165,33 +165,23 @@ window.TS = window.TS || {};
     </g>
   </svg>`;
 
+  function nextStepCardHtml(ns) {
+    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', 'goto-runs', 'ghost small') : ''}</span></div>`).join('');
+    const timelineHtml = ns.timeline ? `<p class="meta" style="margin-top:16px">${h.esc(ns.timeline.name)} timeline</p><div class="steps project-steps" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
+    return `<section class="card span-8" id="next-step-card">
+          <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
+          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
+        </section>`;
+  }
+
   async function renderProjects() {
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
-    let hwError = '';
-    let allJobs = [];
-    if (api.available()) {
-      try { await window.TS.machine.ensureHardware(); } catch (err) { hwError = err && err.message ? err.message : 'unknown error'; }
-      if (h.isStale(generation)) return;
-      try { await window.TS.models.ensureDownloadStatus(); } catch { /* step state stays honest */ }
-      if (h.isStale(generation)) return;
-      try { await window.TS.training.ensureJob(); } catch { /* step state stays honest */ }
-      if (h.isStale(generation)) return;
-      try {
-        const res = await api.trainingJobs();
-        if (api.ok(res)) allJobs = (res.data && res.data.jobs) || [];
-      } catch { /* per-project statuses still come from the projects list */ }
-      if (h.isStale(generation)) return;
-      try { if (window.TS.projects && window.TS.projects.loadProjects) await window.TS.projects.loadProjects(); } catch { /* card falls back to session guidance */ }
-      if (h.isStale(generation)) return;
-    } else {
-      hwError = 'Desktop bridge unavailable';
-    }
+    // Paint first from cached state; hardware/projects/jobs fill in
+    // behind the paint below (localized swaps, no full re-render).
     const hw = window.TS.machine.state.hardware;
-    const ns = nextStepState(allJobs);
-    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', 'goto-runs', 'ghost small') : ''}</span></div>`).join('');
-    const timelineHtml = ns.timeline ? `<p class="meta" style="margin-top:16px">${h.esc(ns.timeline.name)} timeline</p><div class="steps project-steps" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
+    const ns = nextStepState(window.TS.training.state.jobs || []);
     view.innerHTML = `<div class="page">
       ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
       <div class="grid">
@@ -199,14 +189,10 @@ window.TS = window.TS || {};
           ${heroWaveArt}
           <div class="chrome-word wordmark">Tuning Sea</div>
         </section>
-        <section class="card span-8" id="next-step-card">
-          <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
-          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
-        </section>
+        ${nextStepCardHtml(ns)}
         ${hw ? window.TS.machine.machineSense(hw, window.TS.machine.state.preflight)
-          : `<section class="card"><div class="label">Your computer</div>
-             <p class="muted">${hwError ? `Couldn't check this computer yet (${h.esc(hwError)}).` : `${h.dotMatrix('think', 'Checking this computer')}Checking this computer…`}</p>
-             ${hwError ? h.button('Restart local backend', 'backend-retry') : ''}</section>`}
+          : `<section class="card" id="machine-card"><div class="label">Your computer</div>
+             <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`}
         <section class="card span-8" id="projects-history">
           <div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div></div>
           <p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>
@@ -214,6 +200,31 @@ window.TS = window.TS || {};
       </div>
     </div>`;
     h.finishRender(view);
+    // Background fills (localized swaps): hardware into the machine
+    // card, then download status + jobs + projects into Next step.
+    (async () => {
+      if (!api.available()) return;
+      let hwError = '';
+      try { await window.TS.machine.ensureHardware(); } catch (err) { hwError = err && err.message ? err.message : 'unknown error'; }
+      if (h.isStale(generation)) return;
+      const mc = h.$('#machine-card');
+      if (mc && window.TS.machine.state.hardware && !mc.querySelector('[data-action="preflight-check"]')) {
+        mc.outerHTML = window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight);
+      } else if (mc && hwError && !window.TS.machine.state.hardware) {
+        mc.outerHTML = `<section class="card" id="machine-card"><div class="label">Your computer</div><p class="muted">Couldn't check this computer yet (${h.esc(hwError)}).</p>${h.button('Restart local backend', 'backend-retry')}</section>`;
+      }
+      try { await window.TS.models.ensureDownloadStatus(); } catch { /* step state stays honest */ }
+      try { await window.TS.training.ensureJob(); } catch { /* step state stays honest */ }
+      let allJobs = window.TS.training.state.jobs || [];
+      try {
+        const res = await api.trainingJobs();
+        if (api.ok(res)) allJobs = (res.data && res.data.jobs) || [];
+      } catch { /* per-project statuses still come from the projects list */ }
+      try { if (window.TS.projects && window.TS.projects.loadProjects) await window.TS.projects.loadProjects(); } catch { /* card falls back to session guidance */ }
+      if (h.isStale(generation)) return;
+      const card = h.$('#next-step-card');
+      if (card) card.outerHTML = nextStepCardHtml(nextStepState(allJobs));
+    })();
     // Real history (slice 7): the hero / Next step / machine cards above are
     // already painted; fill the history section once the backend answers.
     const historyHost = h.$('#projects-history', view);

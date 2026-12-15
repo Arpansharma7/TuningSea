@@ -180,7 +180,9 @@ window.TS = window.TS || {};
     set('train-stem', preset.dataset_stem || '');
     set('train-tier', preset.tier || '');
     set('train-quant', preset.quantization || '');
-    state.startAgain = null;
+    const repoOk = !preset.repo_id || (h.$('#train-repo') && h.$('#train-repo').value === String(preset.repo_id));
+    const projOk = preset.project_id == null || (h.$('#train-project') && h.$('#train-project').value === String(preset.project_id));
+    if (repoOk && projOk) state.startAgain = null;
     return true;
   }
 
@@ -459,6 +461,33 @@ window.TS = window.TS || {};
       ${losses.length > 1 ? `<div class="label" style="margin-top:14px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
   }
 
+  function modelOptionsHtml() {
+    const catalog = window.TS.models.state.catalog || [];
+    const installedMap = (window.TS.models.state.download && window.TS.models.state.download.installed) || {};
+    const selectedRepoId = window.TS.models.selectedModelId();
+    return catalog.map((m) => {
+      const dl = installedMap[m.id] && installedMap[m.id].downloaded;
+      const selected = selectedRepoId && m.id === selectedRepoId;
+      return `<option value="${h.esc(m.id)}" ${dl ? '' : 'disabled'} ${selected ? 'selected' : ''}>${h.esc(m.display_name)} (${(m.size_bytes / h.GB).toFixed(1)} GB)${dl ? '' : ' — not downloaded'}</option>`;
+    }).join('');
+  }
+
+  function projectOptionsHtml() {
+    const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+    const list = (window.TS.projects && window.TS.projects.state.projects) || [];
+    return `<option value=""${activeId == null ? ' selected' : ''}>No project</option>`
+      + list.map((p) => `<option value="${h.esc(p.id)}" ${activeId != null && Number(activeId) === Number(p.id) ? 'selected' : ''}>${h.esc(p.name)}</option>`).join('');
+  }
+
+  function computerSectionHtml(gpu) {
+    return `<section class="card" id="runs-computer-card"><div class="label">Your computer</div>
+          ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
+          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
+          <div class="metric"><div class="row"><span>GPU usage ${h.info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span class="meta">Coming soon</span></div></div>
+          <div class="metric"><div class="row"><span>GPU temperature ${h.info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span class="meta">Coming soon</span></div></div>` : '<p class="muted">Hardware check unavailable.</p>'}
+        </section>`;
+  }
+
   async function renderScreen() {
     const view = h.$('#view');
     if (!view) return;
@@ -468,43 +497,27 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
-    const catalog = await window.TS.models.ensureCatalog();
-    if (h.isStale(generation)) return;
-    await window.TS.models.ensureDownloadStatus();
-    if (h.isStale(generation)) return;
-    await window.TS.models.ensureRecommendation();
-    if (h.isStale(generation)) return;
-    await window.TS.machine.ensureHardware();
-    if (h.isStale(generation)) return;
-    if (window.TS.projects) {
-      try { await window.TS.projects.loadProjects(); } catch { /* select stays empty */ }
-      if (h.isStale(generation)) return;
-    }
-    await ensureJob();
-    if (h.isStale(generation)) return;
+    // Paint-critical state only: the current job (fast, cached after
+    // first load). Catalog/download/projects/estimate fill in behind
+    // the paint below (cold catalog alone measured ~9s).
     try {
-      const res = await api.trainingJobs();
-      if (api.ok(res)) state.jobs = res.data.jobs || [];
+      await Promise.all([
+        ensureJob().catch(() => {}),
+        api.trainingJobs().then((res) => { if (api.ok(res)) state.jobs = (res.data && res.data.jobs) || []; }).catch(() => {}),
+      ]);
     } catch { /* panels below explain */ }
+    if (h.isStale(generation)) return;
     const hw = window.TS.machine.state.hardware;
     const tier = hw && hw.machine_sense ? hw.machine_sense.tier : 'low';
-    const installedMap = (window.TS.models.state.download && window.TS.models.state.download.installed) || {};
     const selectedRepoId = window.TS.models.selectedModelId();
-    await loadEstimate(selectedRepoId, window.TS.data.datasetStem(), tier);
-    if (h.isStale(generation)) return;
-    const options = catalog.map((m) => {
-      const dl = installedMap[m.id] && installedMap[m.id].downloaded;
-      const selected = selectedRepoId && m.id === selectedRepoId;
-      return `<option value="${h.esc(m.id)}" ${dl ? '' : 'disabled'} ${selected ? 'selected' : ''}>${h.esc(m.display_name)} (${(m.size_bytes / h.GB).toFixed(1)} GB)${dl ? '' : ' — not downloaded'}</option>`;
-    }).join('');
+    const options = modelOptionsHtml();
+    const estimateCached = state.estimate && state.estimateKey
+      && state.estimateKey.startsWith([selectedRepoId, window.TS.data.datasetStem(), tier].join('|')) ? estimateHtml() : '';
     const gpu = hw ? hw.gpu : null;
     const losses = lossesOf(state.job);
     const formSection = `<section class="card span-8" id="new-run-form">
           <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
-          <div class="field"><label for="train-project">Project</label><select id="train-project">
-            <option value=""${window.TS.projects && window.TS.projects.activeId() == null ? ' selected' : ''}>No project</option>
-            ${((window.TS.projects && window.TS.projects.state.projects) || []).map((p) => `<option value="${h.esc(p.id)}" ${window.TS.projects && Number(window.TS.projects.activeId()) === Number(p.id) ? 'selected' : ''}>${h.esc(p.name)}</option>`).join('')}
-          </select></div>
+          <div class="field"><label for="train-project">Project</label><select id="train-project">${projectOptionsHtml()}</select></div>
           <div class="field"><label for="train-repo">Model (downloaded models only)</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
           ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
           <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name (from Add data)</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
@@ -516,17 +529,11 @@ window.TS = window.TS || {};
           </select></div>
           ${window.TS.models.goalPresetText && window.TS.models.goalPresetText() ? `<div class="meta">Guided goal preset: ${h.esc(window.TS.models.goalPresetText())}. Changing memory-saving mode above overrides that part for this run.</div>` : ''}
           <div class="meta">Settings come from presets for your computer level. Changing memory-saving mode, rounds, speed, or text length uses validated preset values only — anything else is rejected with a plain explanation.</div>
-          <div id="train-estimate" class="meta" role="status">${estimateHtml()}</div>
+          <div id="train-estimate" class="meta" role="status">${estimateCached}</div>
           <div id="train-error" class="meta" role="alert"></div>
           <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>
         </section>`;
-    const computerSection = `<section class="card"><div class="label">Your computer</div>
-          ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
-          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
-          <div class="metric"><div class="row"><span>GPU usage ${h.info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span class="meta">Coming soon</span></div></div>
-          <div class="metric"><div class="row"><span>GPU temperature ${h.info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span class="meta">Coming soon</span></div></div>` : '<p class="muted">Hardware check unavailable.</p>'}
-        </section>
-`;
+    const computerSection = computerSectionHtml(gpu);
     const jobSection = `<section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>`;
     const detailsSection = `<section class="card"><div class="label">Training details</div>
           ${state.job ? `<div class="big">${losses.length ? losses[losses.length - 1].toFixed(3) : '—'}</div><div class="muted">Current loss ${h.info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
@@ -553,16 +560,51 @@ window.TS = window.TS || {};
         ${showRun ? richDetail + logSection : ''}
       </div>
     </div>`;
-    if (applyStartAgainForm()) await refreshEstimateFromDom();
+    applyStartAgainForm();
     if (state.job && ACTIVE.includes(state.job.status)) poll();
     h.finishRender(view);
+    // Background fills (localized swaps, no full re-render): catalog +
+    // download status + hardware in parallel, then recommendation,
+    // projects, options/estimate refresh in place.
+    (async () => {
+      await Promise.all([
+        window.TS.models.ensureCatalog().catch(() => {}),
+        window.TS.models.ensureDownloadStatus().catch(() => {}),
+        window.TS.machine.ensureHardware().catch(() => {}),
+      ]);
+      try { await window.TS.models.ensureRecommendation(); } catch { /* recommendation stays empty */ }
+      if (window.TS.projects) { try { await window.TS.projects.loadProjects(); } catch { /* select stays as painted */ } }
+      if (h.isStale(generation)) return;
+      const hwNow = window.TS.machine.state.hardware;
+      const cc = h.$('#runs-computer-card');
+      if (cc && hwNow && cc.innerText.includes('Hardware check unavailable')) cc.outerHTML = computerSectionHtml(hwNow.gpu);
+      const tierSel = h.$('#train-tier');
+      if (tierSel && hwNow && hwNow.machine_sense && hwNow.machine_sense.tier) tierSel.value = hwNow.machine_sense.tier;
+      const repoSel = h.$('#train-repo');
+      if (repoSel) {
+        const cur = repoSel.value;
+        repoSel.innerHTML = modelOptionsHtml();
+        const want = cur || window.TS.models.selectedModelId();
+        if (want) repoSel.value = want;
+      }
+      const projSel = h.$('#train-project');
+      if (projSel) {
+        const cur = projSel.value;
+        projSel.innerHTML = projectOptionsHtml();
+        if (cur) projSel.value = cur;
+      }
+      applyStartAgainForm();
+      await refreshEstimateFromDom();
+    })();
   }
 
   // Guided "Train" step body.
   async function guidedTrainHtml() {
     const S = h.simple();
-    await window.TS.models.ensureDownloadStatus();
-    await ensureJob();
+    await Promise.all([
+      window.TS.models.ensureDownloadStatus().catch(() => {}),
+      ensureJob().catch(() => {}),
+    ]);
     const downloadedRepo = window.TS.models.selectedModelId();
     const hwForTier = window.TS.machine && window.TS.machine.state.hardware;
     const tierForEstimate = hwForTier && hwForTier.machine_sense ? hwForTier.machine_sense.tier : 'low';

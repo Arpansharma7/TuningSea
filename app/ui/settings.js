@@ -210,6 +210,7 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    let storagePromise = null;
     try {
       if (!state.cache) {
         const res = await api.getSettings();
@@ -234,6 +235,7 @@ window.TS = window.TS || {};
       if (h.isStale(generation)) return;
       await window.TS.machine.ensureHardware().catch(() => null);
       if (h.isStale(generation)) return;
+      storagePromise = loadStorage();
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
     } catch (err) {
       if (h.isStale(generation)) return;
@@ -247,8 +249,8 @@ window.TS = window.TS || {};
     // Storage sizes walk the data folder (seconds on a large library);
     // paint first and fill them in when ready instead of blocking the
     // whole screen on them.
-    if (h.$('#settings-storage')) {
-      loadStorage().then(() => {
+    if (storagePromise && h.$('#settings-storage')) {
+      storagePromise.then(() => {
         if (h.isStale(generation)) return;
         const el = h.$('#settings-storage');
         if (el) el.innerHTML = storagePanelHtml();

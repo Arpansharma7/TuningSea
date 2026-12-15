@@ -150,7 +150,19 @@ window.TS = window.TS || {};
   async function ensureJob() {
     // Follow the active project when one is selected (Guided binding);
     // a remembered job from another project is never shown as current.
-    const activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+    // On a cold session the projects list may not be loaded yet: seed the
+    // active id from settings so the first job picked is that project's,
+    // never an anonymous newest-overall run.
+    let activeId = window.TS.projects ? window.TS.projects.activeId() : null;
+    if (activeId == null && window.TS.projects && !window.TS.projects.state.loaded) {
+      try {
+        const settingsRes = await api.getSettings();
+        if (settingsRes && settingsRes.status === 200 && settingsRes.data && settingsRes.data.active_project_id != null) {
+          activeId = Number(settingsRes.data.active_project_id);
+          window.TS.projects.state.activeId = activeId;
+        }
+      } catch { /* fall back to newest overall below */ }
+    }
     if (state.job && activeId != null && Number(state.job.project_id) !== Number(activeId)) {
       state.job = null;
     }
@@ -450,7 +462,10 @@ window.TS = window.TS || {};
     if (resumable(job)) controls.push(h.button('Resume training', 'train-resume', ''));
     else if (!offer && RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
-    return `<div class="card-head"><div><div class="label">${h.esc(job.repo_id)}</div><h2>${headline}</h2></div><div class="big">${Math.floor(pct)}%</div></div>
+    const proj = job.project_id != null && window.TS.projects && window.TS.projects.state
+      ? (window.TS.projects.state.projects || []).find((p) => Number(p.id) === Number(job.project_id)) : null;
+    const projLabel = proj ? `${proj.name} · Run #${job.id}` : `Run #${job.id}`;
+    return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}</div></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
       <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>
@@ -575,6 +590,8 @@ window.TS = window.TS || {};
       try { await window.TS.models.ensureRecommendation(); } catch { /* recommendation stays empty */ }
       if (window.TS.projects) { try { await window.TS.projects.loadProjects(); } catch { /* select stays as painted */ } }
       if (h.isStale(generation)) return;
+      const jobPanelEl = h.$('#runs-job-panel');
+      if (jobPanelEl && state.job) jobPanelEl.innerHTML = runsJobHtml(state.job);
       const hwNow = window.TS.machine.state.hardware;
       const cc = h.$('#runs-computer-card');
       if (cc && hwNow && cc.innerText.includes('Hardware check unavailable')) cc.outerHTML = computerSectionHtml(hwNow.gpu);

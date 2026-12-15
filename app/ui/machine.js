@@ -61,21 +61,19 @@ window.TS = window.TS || {};
   function machineSense(hw, preflight, expanded) {
     const ms = hw.machine_sense;
     const gpu = hw.gpu;
-    const ram = hw.ram;
     const disk = hw.disk.data_directory;
     const vramTotal = gpu.vram_total_bytes;
     const vramFree = gpu.vram_free_bytes;
     const vramUsed = vramTotal != null && vramFree != null ? vramTotal - vramFree : null;
     const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
     const vramPct = vramUsed != null && vramTotal ? pct(vramUsed, vramTotal) : 0;
-    const ramPct = pct(ram.used_bytes, ram.total_bytes);
+
     const storagePct = pct(disk.used_bytes, disk.total_bytes);
     const tierLabels = { high: 'High tier', medium: 'Medium tier', low: 'Low tier', unsupported: 'Unsupported' };
     const gpuName = gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected';
     const checkedAt = new Date(hw.checked_at);
-    const tierReasons = (ms.reasons || []).map((r) => `<div class="meta">${h.esc(r)}</div>`).join('');
     const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support (not installed)' : f.fits ? 'Fits' : 'Too big');
-    const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
+    const fitRows = (ms.fit || []).filter((f) => f.fits && !f.needs_4bit_support).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
     const warnings = (ms.warnings || []).map((w) => `<div class="meta">${h.esc(w)}</div>`).join('');
     const usableGpu = Boolean(gpu.present && gpu.cuda_available);
     const qloraRow = !usableGpu
@@ -88,8 +86,10 @@ window.TS = window.TS || {};
       ? '<div class="meta">Fit estimates need an NVIDIA graphics card.</div>'
       : ms.tier === 'unsupported'
         ? '<div class="meta">Every listed model needs more graphics memory than this card has.</div>'
-        : `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
-      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>`;
+        : fitRows
+          ? `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
+      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>`
+          : '<div class="meta">No listed model fits this computer.</div>';
     const preflightHtml = !preflight ? '' : `
       <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
       ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
@@ -104,13 +104,10 @@ window.TS = window.TS || {};
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
       <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
-      <div class="metric"><div class="row"><span>Memory (RAM) ${h.info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${h.gb(ram.used_bytes)} / ${h.gb(ram.total_bytes)} GB</span></div>${h.meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
       <div class="metric"><div class="row"><span>Free storage</span><span>${h.gb(disk.free_bytes)} GB</span></div>${h.meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
       ${fitHtml}
       ${qloraRow}
-      ${tierReasons}
       ${warnings}
-      <div class="meta">${h.esc(ms.limits)}</div>
       ${preflightHtml}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
       ${expanded ? '' : '</details>'}

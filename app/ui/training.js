@@ -440,10 +440,7 @@ window.TS = window.TS || {};
     }).join('');
     const gpu = hw ? hw.gpu : null;
     const losses = lossesOf(state.job);
-    view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
-      <div class="grid">
-        <section class="card span-8">
+    const formSection = `<section class="card span-8">
           <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
           <div class="field"><label for="train-project">Project</label><select id="train-project">
             <option value=""${window.TS.projects && window.TS.projects.activeId() == null ? ' selected' : ''}>No project</option>
@@ -463,21 +460,31 @@ window.TS = window.TS || {};
           <div id="train-estimate" class="meta" role="status">${estimateHtml()}</div>
           <div id="train-error" class="meta" role="alert"></div>
           <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>
-        </section>
-        <section class="card"><div class="label">Your computer</div>
+        </section>`;
+    const computerSection = `<section class="card"><div class="label">Your computer</div>
           ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
           <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
           <div class="metric"><div class="row"><span>GPU usage ${h.info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span class="meta">Coming soon</span></div></div>
           <div class="metric"><div class="row"><span>GPU temperature ${h.info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span class="meta">Coming soon</span></div></div>` : '<p class="muted">Hardware check unavailable.</p>'}
         </section>
-        <section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>
-        <section class="card"><div class="label">Training details</div>
+`;
+    const jobSection = `<section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>`;
+    const detailsSection = `<section class="card"><div class="label">Training details</div>
           ${state.job ? `<div class="big">${losses.length ? losses[losses.length - 1].toFixed(3) : '—'}</div><div class="muted">Current loss ${h.info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
           <div class="metric"><div class="row"><span>Learning rate</span><span>${h.esc(state.job.preset.learning_rate)}</span></div></div>
           <div class="metric"><div class="row"><span>Pass through data</span><span>${h.esc(state.job.preset.epochs)} epochs (preset)</span></div></div>
           <div class="metric"><div class="row"><span>Latest step ${h.info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${h.esc(state.job.current_step || 0)}</span></div></div>` : '<p class="muted">No runs yet — details appear here after a run starts.</p>'}
         </section>
-        <section class="card span-12"><details class="details"><summary>Detailed activity</summary><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></details></section>
+`;
+    const logSection = `<section class="card span-12"><details class="details"><summary>Detailed activity</summary><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></details></section>`;
+    const firstRow = state.job ? jobSection + detailsSection : formSection + computerSection;
+    const secondRow = state.job ? formSection + computerSection : jobSection + detailsSection;
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
+      <div class="grid">
+        ${firstRow}
+        ${secondRow}
+        ${logSection}
       </div>
     </div>`;
     if (applyStartAgainForm()) await refreshEstimateFromDom();

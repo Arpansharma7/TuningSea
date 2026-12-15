@@ -909,3 +909,28 @@ main#view { min-width: 0; padding: var(--page-pad); }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .sidebar { padding: calc(var(--page-pad) / 2) var(--page-pad); }
 }
+
+/* 24. UI geometry audit (measured in the running app at the default
+   1440x900 window; layout/sizing only, no colour/type/copy changes):
+   - the section 8 main max-height cap predates the titlebar removal in
+     section 23, leaving a 90px dead strip under main (810px of 900px);
+     main now fills the workspace height like the sidebar does.
+     Main also drops its right padding (owner: content covers the whole
+     width to the right edge/scrollbar instead of stopping a gutter
+     short); left and top gutters are unchanged.
+   - the Settings Mode segmented buttons wrapped onto two rows because
+     their flex span shrank below content width (157px for 211px of
+     buttons); the button group no longer shrinks.
+   - a card after a span-8 card no longer stretches to the long sibling's
+     height (the Settings "Your computer" card was 2201px tall for ~230px
+     of content); span-4 rows keep equal heights via stretch.
+   - charts keep their 600x190 viewBox aspect at any width instead of a
+     fixed 180px height letterboxing inside wide cards.
+   - info targets reach 32x32px and toggle tracks 32px tall (knobs stay
+     16px circles, centred; travel unchanged). */
+main#view { max-height: none; padding-right: 0; }
+.card .row > span.muted + span { flex: none; }
+.grid > .card.span-8 + .card { align-self: start; }
+.chart { height: auto; aspect-ratio: 600 / 190; }
+.info { width: 32px; height: 32px; }
+.toggle { height: 32px; display: flex; align-items: center; }

@@ -243,7 +243,12 @@ class CoordRepoTest(unittest.TestCase):
                               capture_output=True, text=True, env=env,
                               timeout=60)
         self.assertEqual(free.returncode, 1, free.stdout + free.stderr)
-        self.assertIn("BLOCKED", free.stderr)
+        # The fallback interpreter really ran the CLI: with no session it
+        # refuses with its own "no session id" error and the hook adds its
+        # lowercase blocked/FREE line (there is no uppercase BLOCKED on
+        # this path -- pinned from the ubuntu CI failure, G6).
+        self.assertIn("no session id", free.stderr)
+        self.assertIn("FREE", free.stderr)
         self.assertNotIn("no Python 3 interpreter found", free.stderr)
         self.claim("alice")
         env["AGENT_SESSION"] = "alice"

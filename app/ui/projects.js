@@ -33,6 +33,11 @@ window.TS = window.TS || {};
     pendingImport: null,
   };
 
+  // Project loading animations stay up at least this long (owner pack):
+  // fast local answers should not flash the loader for a split second.
+  const LOADING_MIN_MS = 2500;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
   function P() {
     return (window.STRINGS && window.STRINGS.projects) || {};
   }
@@ -88,6 +93,8 @@ window.TS = window.TS || {};
     if (state.loading) return state.projects;
     state.loading = true;
     state.error = '';
+    const startedAt = Date.now();
+    if (state.loaded) refreshHost();
     try {
       const res = await api.projects(state.segment);
       if (res && res.status === 200 && res.data) {
@@ -112,6 +119,8 @@ window.TS = window.TS || {};
     } finally {
       state.loading = false;
     }
+    const waitMs = LOADING_MIN_MS - (Date.now() - startedAt);
+    if (waitMs > 0) await sleep(waitMs);
     refreshHost();
     return state.projects;
   }
@@ -293,6 +302,18 @@ window.TS = window.TS || {};
     refreshHost();
   }
 
+  // Silent refetch of the open detail (no loading placeholder): used on
+  // Projects mount and after a run is deleted elsewhere, so a deleted
+  // run never lingers as a stale copy under the project.
+  async function refreshDetail() {
+    if (state.detailId == null) return;
+    try {
+      const res = await api.projectItem(Number(state.detailId));
+      if (res && res.status === 200 && res.data) state.detail = res.data;
+    } catch { /* keep current detail copy */ }
+    refreshHost();
+  }
+
   // A run clicked in the project detail opens on the Runs page as the
   // current job (with its rich detail), so resume/continue lives there.
   async function openRun(id) {
@@ -304,6 +325,7 @@ window.TS = window.TS || {};
     } catch { /* toast below */ }
     if (!job) {
       h.toast('Could not load that run. Try again.');
+      if (state.detailId != null) refreshDetail();
       return;
     }
     if (window.TS.history && typeof window.TS.history.loadDetail === 'function') {
@@ -694,6 +716,7 @@ window.TS = window.TS || {};
     openDetail,
     closeDetail,
     openRun,
+    refreshDetail,
     listSectionHtml,
     detailHtml,
     bannerHtml,

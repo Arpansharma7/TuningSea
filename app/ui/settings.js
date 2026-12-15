@@ -95,7 +95,7 @@ window.TS = window.TS || {};
       <div class="meta">App data folder: ${h.esc(ov.managed_root || '')}<br>
       ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: ${h.esc(ov.data_directory)}<br>` : ''}
       Total counted: <strong>${h.esc(fmtSize(ov.total_bytes))}</strong>${disk.free_bytes != null ? ` · ${h.esc(fmtSize(disk.free_bytes))} free on that drive` : ''}</div>
-      <details class="details"><summary>Storage details</summary>
+
       ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? ` · includes ${fmtSize(cats.runtime.temp_bytes)} of temp download files` : '')}
       ${catRow('models')}
       ${catRow('runs', cats.runs ? ` · checkpoints ${fmtSize(cats.runs.checkpoints_bytes)}, adapters ${fmtSize(cats.runs.adapters_bytes)}` : '')}
@@ -109,8 +109,7 @@ window.TS = window.TS || {};
       <div style="margin-top:8px">${h.button('Open data folder', 'storage-open:root', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
       ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.')}
       ${listBlock('Training runs', runRows, 'No training runs yet.')}
-      ${listBlock('Exports', exportRows, 'No exports yet.')}
-      </details>`;
+      ${listBlock('Exports', exportRows, 'No exports yet.')}`;
   }
 
   function screenHtml(s, hasGatedModel) {
@@ -126,15 +125,15 @@ window.TS = window.TS || {};
         <section class="card span-8">
           <div class="label">Mode</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Guided is the step-by-step path. Advanced screens stay available either way.${mode === 'advanced' ? ' Advanced changes are safe: Guided keeps working.' : ''}</span>
+            <span class="muted">Guided is the step-by-step path. Simple shows only storage; Advanced shows every option.${mode === 'advanced' ? ' Guided still works with your choices.' : ''}</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
-          <div class="label" style="margin-top:14px">Privacy and reliability</div>
+          ${mode === 'advanced' ? `<div class="label" style="margin-top:14px">Privacy and reliability</div>
           ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
           ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
           ${privacyRow('Save recovery points automatically', 'Save training progress so interrupted runs can resume.')}
-          ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}
-          ${hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
+          ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}` : ''}
+          ${mode === 'advanced' && hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
           <div class="meta">Some models need permission from Hugging Face. Create a token at huggingface.co/settings/tokens and paste it here. It is stored encrypted and never shown again.</div>
           <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
           <div class="meta" id="token-status"></div>` : ''}
@@ -143,17 +142,17 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets, exports and new training outputs live here; models, the database and caches live in the app data folder. ${sameStorageRoot ? '“Move data folder” below moves everything together.' : '“Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.'}</div>
+          <div class="meta">Datasets, exports and new training outputs live here; models, the database and caches live in the app data folder.${mode === 'advanced' ? (sameStorageRoot ? ' “Move data folder” below moves everything together.' : ' “Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.') : ''}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
-          <div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
+          ${mode === 'advanced' ? `<div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
           <div class="row" style="margin:8px 0">
             <span class="muted">Older checkpoints take gigabytes. Keeping only the last frees space after each run; the trained adapter is always kept.</span>
             <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
           </div>
-          <div id="settings-storage">${storagePanelHtml()}</div>
-          <div class="label" style="margin-top:16px">Move data folder (another drive)</div>
+          <div id="settings-storage">${storagePanelHtml()}</div>` : ''}
+          ${mode === 'advanced' ? `<div class="label" style="margin-top:16px">Move data folder (another drive)</div>
           <div class="field" style="margin-top:8px">
             <label for="storage-new-location">New folder for the app data above</label>
             <input id="storage-new-location" type="text" value="${h.esc(s.managed_root || s.data_directory)}" autocomplete="off" spellcheck="false" />
@@ -161,9 +160,9 @@ window.TS = window.TS || {};
           <div class="meta">Copies the app data folder to the new folder, verifies every file, then removes the old copy. Nothing is deleted until the copy checks out — stop training, exports and downloads first.</div>
           <div class="meta" id="storage-disk-result" role="status"></div>
           <div style="margin-top:10px">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
-          <details class="details" style="margin-top:16px"><summary>Diagnostics</summary>${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</details>
+          <div class="label" style="margin-top:16px">Diagnostics</div>${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}` : ''}
         </section>
-        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
+        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, true) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>
     </div>`;
   }
@@ -235,7 +234,7 @@ window.TS = window.TS || {};
       if (h.isStale(generation)) return;
       await window.TS.machine.ensureHardware().catch(() => null);
       if (h.isStale(generation)) return;
-      storagePromise = loadStorage();
+      storagePromise = ((window.TS.guided && window.TS.guided.state.mode) || 'simple') === 'advanced' ? loadStorage() : null;
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
     } catch (err) {
       if (h.isStale(generation)) return;
@@ -422,6 +421,14 @@ window.TS = window.TS || {};
       }
       if (api.ok(res) && res.data) {
         h.toast(`Deleted. Freed ${fmtSize(res.data.freed_bytes)}.`);
+        if (pending.kind === 'run') {
+          if (window.TS.history && window.TS.history.state && window.TS.history.state.detail
+            && Number(window.TS.history.state.detail.id) === Number(pending.id)) window.TS.history.state.detail = null;
+          if (window.TS.projects) {
+            window.TS.projects.loadProjects();
+            if (window.TS.projects.state.detailId != null && typeof window.TS.projects.refreshDetail === 'function') window.TS.projects.refreshDetail();
+          }
+        }
       } else {
         h.toast((res.data && res.data.error && res.data.error.message) || 'Delete could not be completed.');
       }

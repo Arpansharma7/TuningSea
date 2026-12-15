@@ -228,7 +228,14 @@ window.TS = window.TS || {};
       try {
         loading = typeof hist.loadAll === 'function' ? hist.loadAll() : Promise.all([hist.loadProjects(), hist.loadRuns()]);
       } catch { loading = null; }
-      Promise.resolve(loading).then(reloadHistory, reloadHistory);
+      const finishHistory = async () => {
+        if (window.TS.projects && window.TS.projects.state && window.TS.projects.state.detailId != null
+          && typeof window.TS.projects.refreshDetail === 'function') {
+          try { await window.TS.projects.refreshDetail(); } catch { /* keep current detail copy */ }
+        }
+        reloadHistory();
+      };
+      Promise.resolve(loading).then(finishHistory, finishHistory);
     } else if (historyHost) {
       historyHost.innerHTML = '<p class="muted">Project history is unavailable in this build.</p>';
     }

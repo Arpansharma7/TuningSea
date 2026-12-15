@@ -58,7 +58,7 @@ window.TS = window.TS || {};
     return { color, sentence, offer, specs };
   }
 
-  function machineSense(hw, preflight) {
+  function machineSense(hw, preflight, expanded) {
     const ms = hw.machine_sense;
     const gpu = hw.gpu;
     const ram = hw.ram;
@@ -100,7 +100,7 @@ window.TS = window.TS || {};
       <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
       ${ms.unverified ? '<div class="meta">Estimates unverified</div>' : ''}
       <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check')}</div>
-      <details class="details"><summary>Show details</summary>
+      ${expanded ? '<div class="label" style="margin-top:10px">Details</div>' : '<details class="details"><summary>Show details</summary>'}
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
       <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
@@ -113,7 +113,7 @@ window.TS = window.TS || {};
       <div class="meta">${h.esc(ms.limits)}</div>
       ${preflightHtml}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
-      </details>
+      ${expanded ? '' : '</details>'}
     </section>`;
   }
 
@@ -128,6 +128,7 @@ window.TS = window.TS || {};
     // Localized loading: swap only the machine card (dot-matrix checking
     // card in, fresh card out) instead of re-rendering the whole page.
     const card = h.$('#machine-card');
+    const expanded = card ? !card.querySelector('details.details') : false;
     const original = card ? card.outerHTML : '';
     const restore = () => {
       const cur = h.$('#machine-card');
@@ -145,7 +146,7 @@ window.TS = window.TS || {};
       state.hardware = null;
       await ensureHardware();
       const fresh = h.$('#machine-card');
-      if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight);
+      if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight, expanded);
       else if (window.TS.shell) window.TS.shell.render();
       h.toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
     } catch (err) {

@@ -128,6 +128,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('saveCopyButton') || app.includes('Save a copy of my model'), 'guided save copy action wired');
   assert.ok(app.includes('GOAL_IDS') && app.includes('goalOverrides') && app.includes('selectedGoalId'), 'guided goals map to validated presets (no dead goal state)');
   assert.ok(app.includes('eval-metric:') && app.includes('Structured answers (JSON)'), 'evaluation metric toggle wired');
+  assert.ok(!app.includes('Run test') && !app.includes('eval-run-test') && app.includes('Ask both models the same question') && app.includes('Check validation examples') && app.includes('Run held-out check (once)'), 'evaluation copy clear: no duplicate Run test button, ask/check buttons say what they do');
   assert.ok(app.includes('dotMatrix') && app.includes('dh-matrix'), 'dot-matrix loader helper wired');
   const stylesSrc = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(stylesSrc.includes('.dh-matrix') && stylesSrc.includes('dh-matrix-on'), 'dot-matrix loader styles present');

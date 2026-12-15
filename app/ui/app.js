@@ -152,10 +152,6 @@ window.TS = window.TS || {};
       render(currentRoute);
       return;
     }
-    if (action.startsWith('eval-run-test:')) {
-      window.TS.evaluation.score(Number(action.slice('eval-run-test:'.length)), 'validation');
-      return;
-    }
     if (action === 'eval-score-validation' || action === 'eval-score-held_out') {
       const split = action === 'eval-score-held_out' ? 'held_out' : 'validation';
       window.TS.evaluation.score(window.TS.evaluation.state.selectedRunId, split);

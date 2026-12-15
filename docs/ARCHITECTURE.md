@@ -80,7 +80,7 @@ complete `app/runtime/` (CTL-PKG-01). `app/NOTICE.txt` and
 | Data | Dropzone/path import, template, real summary/preview | Saved-datasets list backend not built yet (R-049 removed the Sample table; R-027) | `data.js`; `test_import_data.py` |
 | Models | Catalog, fit estimate, quantization select, download panel | — | `models.js`; `test_models.py` |
 | Runs | Start form, current job, loss chart, log, pause/stop/resume, one-click lighter preset after OOM | **GPU usage, GPU temperature** (TD-18) | `training.js` (OOM offer); `test_training.py` |
-| Evaluation | Ask both models, Run test (validation scoring), score cards | — | `evaluation.js`; `test_evaluation.py` |
+| Evaluation | Ask both models the same question (side-by-side answers), automatic validation + held-out score cards | — | `evaluation.js`; `test_evaluation.py` |
 | Library | Saved versions, tuned-only chat, adapter + merged export, cancel | **GGUF, Ollama, Local API** | `library.js`; `test_exports.py` |
 | Settings | Mode switch, HF token save, storage location/sizes/open/delete/move, keep-last-checkpoint, machine card | **Privacy toggles x4** (TD-17) | `settings.js`; `test_storage_ops.py`, Node storage HTTP test, storage e2e screenshots |
 

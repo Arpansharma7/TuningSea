@@ -82,10 +82,12 @@ export function extractCommand(input) {
   return "";
 }
 
-// merge(?![-\w]) so the read-only plumbing `git merge-base` (a word
-// boundary after "merge" before "-") is not mistaken for `git merge`.
+// merge(?!-base\b) exempts ONLY the read-only plumbing `git merge-base`
+// (whose "-" makes "merge" look word-terminated); `git merge`,
+// `git merge-file` (rewrites its first file in place) and `git merge-tree`
+// stay gated.
 const GIT_MUTATING =
-  /\bgit\s+(?:-\S+\s+)*?(?:commit|push|merge(?![-\w])|rebase|reset|checkout|switch|pull|clean|add|mv|rm|revert|cherry-pick|restore|update-ref)\b|\bgit\s+stash\s+(?:push|pop|apply|drop|clear|store)\b|\bgit\s+branch\s+-[dD]\b|\bgit\s+tag\s+(?:-d|-f\b|--delete|--force)\b|\bgit\s+worktree\s+(?:add|remove|prune|repair)\b|\bgit\s+config\s+(?!--get\b|--list\b|-l\b|--unset)/;
+  /\bgit\s+(?:-\S+\s+)*?(?:commit|push|merge(?!-base\b)|rebase|reset|checkout|switch|pull|clean|add|mv|rm|revert|cherry-pick|restore|update-ref)\b|\bgit\s+stash\s+(?:push|pop|apply|drop|clear|store)\b|\bgit\s+branch\s+-[dD]\b|\bgit\s+tag\s+(?:-d|-f\b|--delete|--force)\b|\bgit\s+worktree\s+(?:add|remove|prune|repair)\b|\bgit\s+config\s+(?!--get\b|--list\b|-l\b|--unset)/;
 
 function splitSegments(command) {
   return String(command ?? "")
@@ -314,10 +316,12 @@ export default {
       const result = await run(["heartbeat", "--session", sessionID], sessionID)
         .catch(() => ({ code: -1 }));
       const ok = Boolean(result && result.code === 0);
-      // A failed attempt must not consume the throttle slot: clearing the
-      // stamp lets the next write retry the heartbeat instead of silently
-      // skipping it for 60s (assertMayWrite still blocks this write).
-      if (!ok) knownSessions.delete(sessionID);
+      // A failed attempt must not consume the throttle slot: reset the
+      // stamp to 0 so the next write retries instead of silently skipping
+      // it for 60s (assertMayWrite still blocks this write). Resetting --
+      // rather than deleting the entry -- preserves knownSessions
+      // membership, which the event-path heartbeat checks.
+      if (!ok) knownSessions.set(sessionID, 0);
       return ok;
     }
 

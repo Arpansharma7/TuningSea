@@ -1035,7 +1035,7 @@ def cmd_check(args) -> int:
         # Plain check never renews. A worktree mismatch always blocks
         # (state is shared across worktrees); a branch mismatch blocks by
         # default (--allow-branch-mismatch is the owner-only override;
-        # --strict is a deprecated alias). Task never gates. (G2/G4)
+        # --strict is a deprecated no-op). Task never gates. (G2/G4)
         if owner.get("worktree") and str(info.top) != owner["worktree"]:
             print(f"BLOCKED: this session holds the lock, but it was "
                   f"claimed in worktree '{owner['worktree']}' and this is "

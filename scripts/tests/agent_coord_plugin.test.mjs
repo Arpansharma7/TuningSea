@@ -216,7 +216,13 @@ test("classification: read-only git on .py paths and git merge-base are not gate
   assert.equal(bash("git merge-base HEAD origin/feat/new-project"), false);
   assert.equal(bash("git merge-base --is-ancestor HEAD origin/feat/new-project"), false);
   assert.equal(bash("git merge origin/feat/new-project"), true);
+  assert.equal(bash("git merge --abort"), true);
+  // Only merge-base is exempt: merge-file rewrites a working-tree file in
+  // place and merge-tree --write-tree writes the object database.
+  assert.equal(bash("git merge-file cur.base other"), true);
+  assert.equal(bash("git merge-tree --write-tree a b"), true);
   assert.equal(bash("python evil.py"), true);
+  assert.equal(bash("python3 evil.py"), true);
   assert.equal(bash("py -3 evil.py"), true);
 });
 

@@ -153,9 +153,10 @@ cryptographic access control — review `bypass` events in `events.jsonl`.
   `check --renew` are mutating). Strict classification is always on —
   there is no environment opt-out — so arbitrary script runners
   (`python foo.py`, `npm run ...`) and unrecognized tools require the
-  lock. Read-only git commands that merely name `.py` paths
-  (`git diff -- foo.py`) or use `git merge-base` are not classified
-  mutating (pinned by plugin tests). Residual: shell is
+  lock. Read-only git commands that merely name paths like `foo.py` /
+  `scripts/agent_coord.py` (`git diff -- foo.py`) or use `git merge-base`
+  are not classified mutating (pinned by plugin tests; `git merge-file`
+  and `git merge-tree` stay gated). Residual: shell is
   Turing-complete (`eval`, `$()`, native binaries, network side
   effects), so this is defence-in-depth, not proof — the git hooks
   remain the backstop for commit/push.

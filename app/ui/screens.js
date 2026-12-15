@@ -14,7 +14,7 @@ window.TS = window.TS || {};
 
   function nextStepState() {
     const hasData = Boolean(window.TS.data.state.result);
-    const hasModel = Boolean(window.TS.models.installedRepo());
+    const hasModel = Boolean(window.TS.models.selectedModelId());
     const job = window.TS.training.state.job;
     const completed = Boolean(job && job.status === 'completed');
     const steps = [

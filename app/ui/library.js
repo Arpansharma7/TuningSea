@@ -246,7 +246,7 @@ window.TS = window.TS || {};
         <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
         <div>${esc(sizeGb)}</div>
         <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta">${esc(i.output_dir)}</div>` : ''}</div>
-        ${usable ? h.button(i.run_id === state.selectedRunId ? 'Selected' : 'Open', `library-select:${i.run_id}`, 'small') : '<span></span>'}
+        ${usable ? h.button(i.run_id === state.selectedRunId ? 'Selected' : 'Open', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
       </div>`;
     }).join('');
     view.innerHTML = `<div class="page">

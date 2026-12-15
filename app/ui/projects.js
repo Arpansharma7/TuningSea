@@ -204,7 +204,7 @@ window.TS = window.TS || {};
     } else if (state.error) {
       body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Try again', 'project-retry', 'ghost small')}</div>`;
     } else if (state.projects.length) {
-      body = state.projects.map(projectRowHtml).join('');
+      body = state.projects.filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId)).map(projectRowHtml).join('');
     } else if (state.segment === '1') {
       body = h.emptyState(P().noArchivedTitle || 'Nothing archived', P().noArchivedBody || '');
     } else if (state.hasArchived) {
@@ -246,7 +246,7 @@ window.TS = window.TS || {};
         <div><span class="status ${e.status === 'completed' ? 'complete' : ''}">${esc(e.status || '—')}</span></div>
         <span></span><span class="meta">${esc(fmtSize(e.size_bytes))}</span></div>`).join('');
     return `<div class="history-detail" id="project-detail">
-      <div class="card-head"><div><div class="label">${esc(P().listLabel || 'Projects on this computer')}</div><h2>${esc(d.name)}</h2>
+      <div class="card-head"><div><h2>${esc(d.name)}</h2>
         <div class="meta">${esc(goalLabel(d.goal))}${d.dataset_stem ? ` · ${esc(d.dataset_stem)}` : ''}${d.archived ? ` · ${esc(P().segmentArchived || 'Archived')}` : ''}</div></div>
         <span>${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${d.id}`, 'ghost small')}
         ${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}
@@ -254,7 +254,7 @@ window.TS = window.TS || {};
         ${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}
         ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
       <div class="label">${esc(P().detailSteps || 'Steps')}</div>
-      <div class="steps" aria-label="Project steps">${stepsHtml}</div>
+      <div class="steps" style="grid-template-columns:repeat(3,1fr)" aria-label="Project steps">${stepsHtml}</div>
       <div class="label" style="margin-top:14px">${esc(P().detailRuns || 'Runs')}</div>
       ${runs || `<p class="meta">${esc(P().noRunsForProject || '')}</p>`}
       <div class="label" style="margin-top:14px">${esc(P().detailExports || 'Exports')}</div>

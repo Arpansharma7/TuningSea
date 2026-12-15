@@ -489,7 +489,10 @@ window.TS = window.TS || {};
       : state.projects.length;
     const projectsReady = projMod ? projMod.state.loaded : state.projectsLoaded;
     const nothingAtAll = projectsReady && state.runsLoaded && activeProjectCount === 0 && state.total === 0 && !state.filters.dataset_stem && !state.error && !(projMod && projMod.state.notice);
-    const runs = nothingAtAll ? '' : state.runsLoaded || state.filters.dataset_stem || state.detail ? runsSectionHtml() : '';
+    const projectOpen = Boolean(projMod && projMod.state.detailId != null);
+    const runs = nothingAtAll ? '' : projectOpen
+      ? `${state.detailBusy ? `<p class="meta">${h.dotMatrix('scan', 'Loading run details')}Loading run details…</p>` : ''}${state.detail ? `<div id="history-detail" class="history-detail">${renderRunDetailHtml(state.detail)}</div>` : ''}`
+      : state.runsLoaded || state.filters.dataset_stem || state.detail ? runsSectionHtml() : '';
     return `${head}${error}${body}${runs}`;
   }
 

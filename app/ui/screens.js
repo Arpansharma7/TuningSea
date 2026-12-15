@@ -59,7 +59,24 @@ window.TS = window.TS || {};
         const anyReady = items.some((i) => i.text.startsWith('Data ready'));
         title = 'Your projects'; status = anyReady ? 'Ready' : 'Needs setup'; ready = anyReady;
       }
-      return { items: items.slice(0, 3), overflow: Math.max(0, items.length - 3), title, status, ready };
+      let timeline = null;
+      const topProject = items[0].projectId != null ? projects.find((p) => Number(p.id) === Number(items[0].projectId)) : null;
+      if (topProject) {
+        const anyRun = (topProject.run_count || 0) > 0;
+        const hasCompleted = ((topProject.statuses || {}).completed || 0) > 0;
+        const topStatus = items[0].status;
+        timeline = {
+          name: topProject.name,
+          steps: [
+            { label: 'Add data', state: topProject.dataset_stem ? 'done' : 'active' },
+            { label: 'Pick model', state: anyRun ? 'done' : topProject.dataset_stem ? 'active' : '' },
+            { label: 'Train', state: hasCompleted ? 'done' : ['running', 'starting', 'stopping', 'paused', 'interrupted', 'stopped', 'failed'].includes(topStatus) || anyRun ? 'active' : '' },
+            { label: 'Evaluate', state: topProject.best_validation_pass_rate != null ? 'done' : hasCompleted ? 'active' : '' },
+            { label: 'Export', state: (topProject.export_count || 0) > 0 ? 'done' : '' },
+          ],
+        };
+      }
+      return { items: items.slice(0, 3), overflow: Math.max(0, items.length - 3), title, status, ready, timeline };
     }
     const hasData = Boolean(window.TS.data.state.result);
     const hasModel = Boolean(window.TS.models.selectedModelId());
@@ -91,7 +108,7 @@ window.TS = window.TS || {};
       copy = 'Your dataset and model are ready. Review the recommended settings, then start training.';
       status = 'Ready'; ready = true;
     }
-    return { items: [], overflow: 0, title, copy, status, ready };
+    return { items: [], overflow: 0, title, copy, status, ready, timeline: null };
   }
 
   // Dither-wave hero art (owner-supplied snippet, ported from the React
@@ -100,7 +117,7 @@ window.TS = window.TS || {};
   const WAVE = 'M-200 -60H1480V250C1380 215 1150 200 1040 250C960 290 940 330 860 350C700 395 560 400 420 360C280 320 120 300 -200 340Z';
   const FOAM = 'M-200 -60H1480V282C1380 247 1150 232 1040 282C960 322 940 362 860 382C700 427 560 432 420 392C280 352 120 332 -200 372Z';
   const SOLID = 'M-200 -60H1480V140C1380 105 1150 90 1040 140C960 180 940 220 860 240C700 285 560 290 420 250C280 210 120 190 -200 230Z';
-  const heroWaveArt = `<svg class="dh-wave-art" viewBox="0 0 1280 620" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+  const heroWaveArt = `<svg class="dh-wave-art" viewBox="0 120 1280 620" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
     <defs>
       <linearGradient id="dhw-sea" x1="0" y1="0" x2="0" y2="600" gradientUnits="userSpaceOnUse">
         <stop class="dh-wave-deep" offset="0" />
@@ -170,6 +187,7 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const ns = nextStepState(allJobs);
     const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', 'goto-runs', 'ghost small') : ''}</span></div>`).join('');
+    const timelineHtml = ns.timeline ? `<p class="meta" style="margin-top:16px">${h.esc(ns.timeline.name)} timeline</p><div class="steps project-steps" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
     view.innerHTML = `<div class="page">
       ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
       <div class="grid">
@@ -179,7 +197,7 @@ window.TS = window.TS || {};
         </section>
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
-          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
+          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
         </section>
         ${hw ? window.TS.machine.machineSense(hw, window.TS.machine.state.preflight)
           : `<section class="card"><div class="label">Your computer</div>

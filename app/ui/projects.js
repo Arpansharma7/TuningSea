@@ -248,11 +248,7 @@ window.TS = window.TS || {};
     return `<div class="history-detail" id="project-detail">
       <div class="card-head"><div><h2>${esc(d.name)}</h2>
         <div class="meta">${esc(goalLabel(d.goal))}${d.dataset_stem ? ` · ${esc(d.dataset_stem)}` : ''}${d.archived ? ` · ${esc(P().segmentArchived || 'Archived')}` : ''}</div></div>
-        <span>${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${d.id}`, 'ghost small')}
-        ${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}
-        ${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}
-        ${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}
-        ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
+        <span>${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${d.id}`)}<details class="details proj-actions"><summary>More</summary><div class="proj-actions-menu">${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}</div></details> ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
       <div class="label">${esc(P().detailSteps || 'Steps')}</div>
       <div class="steps" style="grid-template-columns:repeat(3,1fr)" aria-label="Project steps">${stepsHtml}</div>
       <div class="label" style="margin-top:14px">${esc(P().detailRuns || 'Runs')}</div>

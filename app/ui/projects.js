@@ -183,16 +183,10 @@ window.TS = window.TS || {};
     return res.data;
   }
 
-  async function openInGuided(id) {
-    try {
-      await setActiveProject(Number(id));
-    } catch (err) {
-      h.toast(err && err.message ? err.message : 'Could not open that project.');
-      return;
-    }
-    await loadProjects();
-    if (window.TS.guided) window.TS.guided.state.step = window.TS.guided.entryStep();
-    if (window.TS.shell) window.TS.shell.navigate('guided');
+  async function startTuning(id) {
+    try { await setActiveProject(Number(id)); } catch { /* form still opens for this project below */ }
+    if (window.TS.training && window.TS.training.state) window.TS.training.state.showNewRunForm = true;
+    if (window.TS.shell) window.TS.shell.navigate('runs');
   }
 
   // --- list / detail HTML ---------------------------------------------- //
@@ -226,7 +220,7 @@ window.TS = window.TS || {};
       <div>${projectStatus(project)}</div>
       <div>
         ${h.button(P().open || 'Open', `project-open:${project.id}`, 'ghost small')}
-        ${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${project.id}`, 'ghost small')}
+        ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'ghost small')}
       </div>
     </div>`;
   }
@@ -305,7 +299,7 @@ window.TS = window.TS || {};
     return `<div class="history-detail" id="project-detail">
       <div class="card-head"><div><h2>${esc(d.name)}</h2>
         <div class="meta">${esc(goalLabel(d.goal))}${d.dataset_stem ? ` · ${esc(d.dataset_stem)}` : ''}${d.archived ? ` · ${esc(P().segmentArchived || 'Archived')}` : ''}</div></div>
-        <span>${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${d.id}`)}<details class="details proj-actions"><summary>More</summary><div class="proj-actions-menu">${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}</div></details> ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
+        <span>${h.button('Start tuning', `project-start-tuning:${d.id}`)}<details class="details proj-actions"><summary>More</summary><div class="proj-actions-menu">${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}</div></details> ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
       <div class="label">${esc(P().detailSteps || 'Steps')}</div>
       <div class="steps" style="grid-template-columns:repeat(3,1fr)" aria-label="Project steps">${stepsHtml}</div>
       <div class="label" style="margin-top:14px">${esc(P().detailRuns || 'Runs')}</div>
@@ -757,7 +751,7 @@ window.TS = window.TS || {};
     loadProjects,
     showSegment,
     setActiveProject,
-    openInGuided,
+    startTuning,
     openDetail,
     closeDetail,
     openRun,

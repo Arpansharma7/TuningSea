@@ -199,8 +199,8 @@ window.TS = window.TS || {};
       if (window.TS.projects) window.TS.projects.loadProjects();
       return;
     }
-    if (action.startsWith('project-open-guided:')) {
-      if (window.TS.projects) window.TS.projects.openInGuided(Number(action.slice('project-open-guided:'.length)));
+    if (action.startsWith('project-start-tuning:')) {
+      if (window.TS.projects) window.TS.projects.startTuning(Number(action.slice('project-start-tuning:'.length)));
       return;
     }
     if (action.startsWith('project-open:')) {
@@ -299,12 +299,6 @@ window.TS = window.TS || {};
     if (action === 'train-resume') { window.TS.training.resume(); return; }
     if (action === 'train-use-sample') { window.TS.training.useSample(); return; }
     if (action === 'train-use-full') { window.TS.training.clearSample(); return; }
-    if (action === 'data-import') {
-      const path = (h.$('#data-path') || {}).value || '';
-      window.TS.data.runImport(path.trim());
-      return;
-    }
-    if (action === 'data-template') { window.TS.data.downloadTemplate(); return; }
     if (action === 'data-retry') {
       window.TS.data.state.error = null;
       render(currentRoute);

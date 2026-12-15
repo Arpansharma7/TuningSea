@@ -101,15 +101,6 @@ def dataset_fingerprints(stem: str, data_directory: str | Path | None = None) ->
     return fingerprints
 
 
-def template_csv() -> str:
-    """The starter template users download before adding their own examples."""
-    return (
-        "question,answer\n"
-        "What is the capital of France?,The capital of France is Paris.\n"
-        "How do I reset my password?,Go to Settings, then choose Reset password.\n"
-    )
-
-
 def _detect_columns(fieldnames: list[str]) -> tuple[str, str]:
     lowered = {name.strip().lower(): name for name in fieldnames if name}
     question = next((lowered[k] for k in QUESTION_KEYS if k in lowered), None)
@@ -119,7 +110,7 @@ def _detect_columns(fieldnames: list[str]) -> tuple[str, str]:
         raise DatasetImportError(
             "bad_columns",
             f"We couldn't find question and answer columns. Found: {found}. "
-            "Use the starter template and try again.",
+            "Check the file has question and answer columns, then try again.",
         )
     return question, answer
 

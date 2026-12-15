@@ -169,7 +169,7 @@ window.TS = window.TS || {};
   </svg>`;
 
   function nextStepCardHtml(ns) {
-    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
+    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Start tuning', `project-start-tuning:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
     const timelineHtml = ns.timeline ? `<p class="meta" style="margin-top:16px">${h.esc(ns.timeline.name)} timeline</p><div class="steps project-steps" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
     return `<section class="card span-8" id="next-step-card">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>

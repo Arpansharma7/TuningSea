@@ -45,9 +45,8 @@ window.TS = window.TS || {};
         ${h.esc(S.dataDrop || '')}<br><span class="meta">${h.esc(S.orBrowse || '')}</span>
       </div>
       <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
-      <div class="field"><label for="data-path">${h.esc(S.filePathLabel || 'File path')}</label><input id="data-path" type="text" placeholder="C:\\Users\\you\\questions.csv" autocomplete="off" spellcheck="false"></div>
-      <div class="row" style="margin-top:12px"><span></span><span><span class="meta" id="data-import-status" role="status"></span>${h.button(S.checkFile || 'Check my file', 'data-import')}</span></div>
-      <div style="margin-top:10px"><div class="meta">${h.esc(S.goodExamples || '')}</div><div style="margin-top:8px">${h.button(S.templateButton || 'Download a starter template', 'data-template', 'ghost small')}</div></div>`;
+      <div class="meta" id="data-import-status" role="status" style="margin-top:10px"></div>
+      <div class="meta" style="margin-top:6px">${h.esc(S.goodExamples || '')}</div>`;
   }
 
   let importing = false;
@@ -67,8 +66,6 @@ window.TS = window.TS || {};
   async function runImport(path) {
     if (!api.available() || !path || importing) return;
     importing = true;
-    const btn = h.$('[data-action="data-import"]');
-    if (btn) btn.disabled = true;
     const statusEl = h.$('#data-import-status');
     if (statusEl) statusEl.innerHTML = `${h.dotMatrix('wave', 'Checking file')}Checking your file… `;
     state.error = null;
@@ -81,21 +78,6 @@ window.TS = window.TS || {};
     if (window.TS.shell) window.TS.shell.render();
   }
 
-  async function downloadTemplate() {
-    if (!api.available()) return;
-    try {
-      const res = await api.datasetTemplate();
-      if (res.status !== 200 || typeof res.data !== 'string') { h.toast('Could not prepare the template. Try again.'); return; }
-      const blob = new Blob([res.data], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'tuningsea-template.csv';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { h.toast('Could not prepare the template. Try again.'); }
-  }
-
   function pickFile() {
     const input = h.$('#data-file');
     if (input) input.click();
@@ -105,8 +87,6 @@ window.TS = window.TS || {};
     if (!file || !api.available()) return;
     const path = api.pathForFile(file);
     if (!path) return;
-    const input = h.$('#data-path');
-    if (input) input.value = path;
     runImport(path);
   }
 
@@ -166,7 +146,7 @@ window.TS = window.TS || {};
 
   window.TS.data = {
     state, datasetStem, errorHtml, summaryHtml, importControlsHtml,
-    runImport, downloadTemplate, pickFile, handleDroppedFile,
+    runImport, pickFile, handleDroppedFile,
     renderScreen, guidedStepHtml,
   };
 })();

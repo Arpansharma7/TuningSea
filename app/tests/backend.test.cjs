@@ -350,7 +350,6 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: rtPath, method: 'GET' },
       { path: `${rtPath}/install`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/datasets/import`, method: 'POST', body: '{"path":"x"}' },
-      { path: `${base}/v1/system/datasets/template`, method: 'GET' },
       { path: `${base}/v1/system/models`, method: 'GET' },
       { path: `${base}/v1/system/models/recommend`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/models/download`, method: 'POST', body: '{"repo_id":"x"}' },
@@ -588,11 +587,10 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal(chooseHereBody.moved, false, 'choosing the current folder marks it chosen without a copy');
     assert.equal(chooseHereBody.settings.storage_location_chosen, true);
 
-    // datasets (slice 2): template, plain error codes; the example-data
-    // route is removed end to end (R-049)
-    const tpl = await fetch(`${base}/v1/system/datasets/template`, { headers: auth(token) });
-    assert.equal(tpl.status, 200);
-    assert.ok((await tpl.text()).startsWith('question,answer'), 'template starts with question,answer');
+    // datasets (slice 2): plain error codes; the example-data and
+    // starter-template routes are removed end to end (R-049, R-067)
+    const tplRes = await fetch(`${base}/v1/system/datasets/template`, { headers: auth(token) });
+    assert.equal(tplRes.status, 404, 'starter-template route removed (R-067)');
     const exRes = await fetch(`${base}/v1/system/datasets/example`, { method: 'POST', headers: auth(token) });
     assert.equal(exRes.status, 404, 'example-data route removed (R-049)');
     const badImport = await fetch(`${base}/v1/system/datasets/import`, {

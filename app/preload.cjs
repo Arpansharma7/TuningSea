@@ -60,7 +60,6 @@ contextBridge.exposeInMainWorld('tuningSea', {
   cancelRuntime: () => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/runtime/cancel' }),
   // slice 2: dataset import (same API for Simple and Advanced data screens)
   importDataset: (path) => ipcRenderer.invoke('ts:request', { method: 'POST', path: '/v1/system/datasets/import', body: { path } }),
-  datasetTemplate: () => ipcRenderer.invoke('ts:request', { method: 'GET', path: '/v1/system/datasets/template' }),
   // Absolute filesystem path for a dropped/chosen File (never sent by the renderer itself).
   pathForFile: (file) => webUtils.getPathForFile(file),
   // slice 3: model catalog, recommendation, downloads, HF token (secure store in main)

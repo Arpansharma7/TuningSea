@@ -403,8 +403,10 @@ async function main() {
       'Is my data private?,Your data stays on this computer.',
       '',
     ].join('\n'));
-    await evalJs(`(() => { const i = document.querySelector('#data-path'); if (i) i.value = ${JSON.stringify(fixturePath)}; })()`);
-    await click('[data-action="data-import"]');
+    await send('DOM.enable');
+    const docNode = (await send('DOM.getDocument', {})).result.root.nodeId;
+    const fileNode = (await send('DOM.querySelector', { nodeId: docNode, selector: '#data-file' })).result.nodeId;
+    await send('DOM.setFileInputFiles', { nodeId: fileNode, files: [fixturePath] });
     check('guided fixture data imports', await waitFor("window.TS.data.state.result && window.TS.data.state.result.usable > 0", 'fixture import'));
     await click('[data-action="simple-data-continue"]');
     check('guided goal step', await waitFor(bodyIncludes('What should your model do?'), 'goal step'));

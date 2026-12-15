@@ -100,7 +100,7 @@ window.TS = window.TS || {};
       <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
       ${ms.unverified ? '<div class="meta">Estimates unverified</div>' : ''}
       <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check')}</div>
-      ${expanded ? '<div class="label" style="margin-top:10px">Details</div>' : '<details class="details"><summary>Show details</summary>'}
+      ${expanded ? '<div class="label" style="margin-top:10px">Details</div><div class="machine-details-body">' : '<div class="machine-details-body" hidden>'}
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
       <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
@@ -110,7 +110,7 @@ window.TS = window.TS || {};
       ${warnings}
       ${preflightHtml}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
-      ${expanded ? '' : '</details>'}
+      ${expanded ? '</div>' : '</div><button type="button" class="machine-details-toggle" data-action="machine-details-toggle" aria-expanded="false">▸ Show details</button>'}
     </section>`;
   }
 
@@ -125,7 +125,7 @@ window.TS = window.TS || {};
     // Localized loading: swap only the machine card (dot-matrix checking
     // card in, fresh card out) instead of re-rendering the whole page.
     const card = h.$('#machine-card');
-    const expanded = card ? !card.querySelector('details.details') : false;
+    const expanded = card ? !card.querySelector('.machine-details-toggle') : false;
     const original = card ? card.outerHTML : '';
     const restore = () => {
       const cur = h.$('#machine-card');
@@ -157,6 +157,16 @@ window.TS = window.TS || {};
     }
   }
 
+  function toggleDetails(btn) {
+    const card = btn && btn.closest ? btn.closest('#machine-card') : null;
+    const body = card ? card.querySelector('.machine-details-body') : null;
+    if (!body || !btn) return;
+    const opening = body.hidden;
+    body.hidden = !opening;
+    btn.setAttribute('aria-expanded', String(opening));
+    btn.textContent = opening ? '▾ Hide details' : '▸ Show details';
+  }
+
   async function retryBackend() {
     if (!api.available()) return;
     const btn = h.$('[data-action="backend-retry"]');
@@ -175,6 +185,6 @@ window.TS = window.TS || {};
   window.TS.machine = {
     state, invalidateHardware, invalidateAll,
     ensureHealth, ensureHardware, verdictSentence,
-    machineSense, checkingCard, runPreflight, retryBackend,
+    machineSense, checkingCard, runPreflight, retryBackend, toggleDetails,
   };
 })();

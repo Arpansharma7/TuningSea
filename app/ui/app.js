@@ -315,6 +315,7 @@ window.TS = window.TS || {};
     if (action === 'data-import-focus') { window.TS.data.pickFile(); return; }
     if (e.target.closest('#dropzone')) { window.TS.data.pickFile(); return; }
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
+    if (action === 'machine-details-toggle') { window.TS.machine.toggleDetails(actionEl); return; }
     if (action === 'theme-set-dark') { window.TS.settings.setTheme('dark'); return; }
     if (action === 'theme-set-light') { window.TS.settings.setTheme('light'); return; }
     if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }

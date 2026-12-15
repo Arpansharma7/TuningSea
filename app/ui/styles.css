@@ -1001,3 +1001,15 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
   .grid:has(> #next-step-card) > #machine-card { grid-row: span 2; align-self: stretch; display: flex; flex-direction: column; }
   .grid:has(> #next-step-card) > #machine-card details { margin-top: auto; }
 }
+
+/* 33. Machine-card proportion (R-065, owner-directed): smaller verdict
+   disc and tighter header/button/metric spacing so the card reads
+   proportionate; the details toggle lives under its body and reads
+   Show/Hide details (the capped scroll pane applies only to the
+   collapsible Projects variant, not the always-expanded Settings one). */
+#machine-card .verdict { padding: 6px 0; margin: 4px 0 8px; }
+#machine-card .verdict-mark { width: 22px; height: 22px; }
+#machine-card [data-action="preflight-check"] { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+#machine-card .metric { margin: 8px 0; }
+#machine-card .machine-details-body:has(+ .machine-details-toggle) { max-height: 420px; overflow: auto; }
+.machine-details-toggle { margin-top: 10px; padding: 4px 0; border: 0; background: transparent; color: var(--mut); font: inherit; cursor: pointer; }

@@ -21,6 +21,7 @@ window.TS = window.TS || {};
     error: '',
     notice: '',
     segment: '0',
+    segmentCache: {},
     hasArchived: false,
     detailId: null,
     detail: null,
@@ -85,7 +86,8 @@ window.TS = window.TS || {};
 
   // --- loading --------------------------------------------------------- //
 
-  async function loadProjects() {
+  async function loadProjects(opts) {
+    const minMs = opts && opts.minDuration === false ? 0 : LOADING_MIN_MS;
     if (!api.available() || typeof api.projects !== 'function') {
       state.error = P().loadError || 'Could not load your projects.';
       return state.projects;
@@ -117,6 +119,7 @@ window.TS = window.TS || {};
             state.hasArchived = state.projects.length > 0;
           }
           state.loaded = true;
+          state.segmentCache[seg] = { projects: state.projects, activeId: state.activeId, hasArchived: state.hasArchived };
         } else {
           state.error = errorMessage(res, P().loadError || 'Could not load your projects.');
         }
@@ -127,10 +130,30 @@ window.TS = window.TS || {};
     } finally {
       state.loading = false;
     }
-    const waitMs = LOADING_MIN_MS - (Date.now() - startedAt);
+    const waitMs = minMs - (Date.now() - startedAt);
     if (waitMs > 0) await sleep(waitMs);
     refreshHost();
     return state.projects;
+  }
+
+  // Segment switches are instant when that segment was loaded before:
+  // paint the cached list, then silently revalidate in the background
+  // (no loader floor — the minimum hold is for initial/refresh loads).
+  function showSegment(seg) {
+    state.segment = seg === '1' ? '1' : '0';
+    const cached = state.segmentCache[state.segment];
+    if (cached) {
+      state.projects = cached.projects;
+      state.activeId = cached.activeId;
+      state.active = state.projects.find((p) => Number(p.id) === Number(state.activeId)) || state.active || null;
+      state.hasArchived = cached.hasArchived;
+      state.loaded = true;
+      state.error = '';
+      refreshHost();
+    } else {
+      state.loaded = false;
+    }
+    loadProjects({ minDuration: false });
   }
 
   async function ensureActive() {
@@ -214,8 +237,17 @@ window.TS = window.TS || {};
     const notice = state.notice
       ? `<div class="ts-banner" role="status"><span>${esc(state.notice)}</span>${h.button('×', 'project-notice-close', 'ghost small')}</div>`
       : '';
+    // An opened project replaces the whole list until Close: no other
+    // project rows render underneath its detail in this segment.
+    const detailHere = state.detailId != null && (() => {
+      if (state.detail) return Boolean(state.detail.archived) === (state.segment === '1');
+      const listed = state.projects.find((p) => Number(p.id) === Number(state.detailId));
+      return !listed || Boolean(listed.archived) === (state.segment === '1');
+    })();
     let body = '';
-    if (!state.loaded && !state.error) {
+    if (detailHere) {
+      body = '';
+    } else if (!state.loaded && !state.error) {
       body = `<p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects…</p>`;
       if (!state.loading) loadProjects();
     } else if (state.error) {
@@ -302,12 +334,16 @@ window.TS = window.TS || {};
       state.detailLoading = false;
     }
     await loadProjects();
+    const opened = h.$('#project-detail');
+    if (opened) opened.scrollIntoView({ block: 'start' });
   }
 
   function closeDetail() {
     state.detailId = null;
     state.detail = null;
     refreshHost();
+    const host = h.$('#projects-history');
+    if (host) host.scrollIntoView({ block: 'start' });
   }
 
   // Silent refetch of the open detail (no loading placeholder): used on
@@ -719,6 +755,7 @@ window.TS = window.TS || {};
     activeProject,
     ensureActive,
     loadProjects,
+    showSegment,
     setActiveProject,
     openInGuided,
     openDetail,

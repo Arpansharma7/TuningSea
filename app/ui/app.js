@@ -190,10 +190,8 @@ window.TS = window.TS || {};
       return;
     }
     if (action.startsWith('project-segment:')) {
-      if (window.TS.projects) {
-        window.TS.projects.state.segment = action.slice('project-segment:'.length);
-        window.TS.projects.state.loaded = false;
-        window.TS.projects.loadProjects();
+      if (window.TS.projects && typeof window.TS.projects.showSegment === 'function') {
+        window.TS.projects.showSegment(action.slice('project-segment:'.length));
       }
       return;
     }

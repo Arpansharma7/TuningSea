@@ -954,3 +954,11 @@ main#view { max-height: none; padding-right: 0; }
    closed details until the user asks for it; when opened it scrolls
    in a capped pane instead of growing the page. */
 #run-log { max-height: 320px; overflow: auto; margin-top: 8px; }
+
+/* 28. Settings simplification (R-050, owner-directed): small text on
+   the Settings screen only is bumped one step (12px labels/meta and
+   details summaries -> 13px, row titles 14px -> 15px); the long
+   explanations were trimmed in settings.js and the storage and
+   diagnostics detail lists collapse behind summaries there. */
+.settings-page .label, .settings-page .meta, .settings-page .details summary { font-size: 13px; }
+.settings-page .item-title { font-size: 15px; }

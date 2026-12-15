@@ -86,13 +86,14 @@ window.TS = window.TS || {};
       : backupFiles.reduce((sum, f) => sum + Number(f.bytes || 0), 0);
     const backupsRow = `<div class="storage-row"><div><div class="item-title">Database backups</div>
         <div class="meta">${backupCount} backup${backupCount === 1 ? '' : 's'} · ${h.esc(fmtSize(backupBytes))} total${backupFiles.length ? ` · newest ${h.esc(fmtDateTime(backupFiles[0].modified_at))} · oldest ${h.esc(fmtDateTime(backupFiles[backupFiles.length - 1].modified_at))}` : ''}<br>
-        A backup can contain saved test answers from evaluations. Backups are never deleted automatically — “Delete old backups” removes all but the newest, and only when you confirm.</div></div>
+        May contain saved test answers. Never deleted automatically — “Delete old backups” keeps only the newest, and only when you confirm.</div></div>
         <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
         <div>${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div></div>`;
     return `<div class="label" style="margin-top:16px">Storage on this computer</div>
       <div class="meta">App data folder: ${h.esc(ov.managed_root || '')}<br>
       ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: ${h.esc(ov.data_directory)}<br>` : ''}
       Total counted: <strong>${h.esc(fmtSize(ov.total_bytes))}</strong>${disk.free_bytes != null ? ` · ${h.esc(fmtSize(disk.free_bytes))} free on that drive` : ''}</div>
+      <details class="details"><summary>Storage details</summary>
       ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? ` · includes ${fmtSize(cats.runtime.temp_bytes)} of temp download files` : '')}
       ${catRow('models')}
       ${catRow('runs', cats.runs ? ` · checkpoints ${fmtSize(cats.runs.checkpoints_bytes)}, adapters ${fmtSize(cats.runs.adapters_bytes)}` : '')}
@@ -106,7 +107,8 @@ window.TS = window.TS || {};
       <div style="margin-top:8px">${h.button('Open data folder', 'storage-open:root', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
       ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.')}
       ${listBlock('Training runs', runRows, 'No training runs yet.')}
-      ${listBlock('Exports', exportRows, 'No exports yet.')}`;
+      ${listBlock('Exports', exportRows, 'No exports yet.')}
+      </details>`;
   }
 
   function screenHtml(s, hasGatedModel) {
@@ -116,13 +118,13 @@ window.TS = window.TS || {};
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
-    return `<div class="page">
+    return `<div class="page settings-page">
       ${h.pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
       <div class="grid">
         <section class="card span-8">
           <div class="label">Mode</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Guided is the step-by-step path. Advanced screens stay available either way — the Guided sidebar item always opens the guided steps.${mode === 'advanced' ? ' Changing advanced settings is safe: Guided keeps working with your choices.' : ''}</span>
+            <span class="muted">Guided is the step-by-step path. Advanced screens stay available either way.${mode === 'advanced' ? ' Advanced changes are safe: Guided keeps working.' : ''}</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
           <div class="label" style="margin-top:14px">Privacy and reliability</div>
@@ -131,7 +133,7 @@ window.TS = window.TS || {};
           ${privacyRow('Save recovery points automatically', 'Save training progress so interrupted runs can resume.')}
           ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}
           ${hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
-          <div class="meta">Some models need permission from Hugging Face. Create a free token at huggingface.co/settings/tokens and paste it here. It is stored encrypted in this computer's secure store, never shown again, and never written to logs.</div>
+          <div class="meta">Some models need permission from Hugging Face. Create a token at huggingface.co/settings/tokens and paste it here. It is stored encrypted and never shown again.</div>
           <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
           <div class="meta" id="token-status"></div>` : ''}
           <div class="label" style="margin-top:14px">Storage location</div>
@@ -139,13 +141,13 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets, exports and new training outputs live here. Downloaded models, the app database, caches, and the training runtime live in the app data folder below. ${sameStorageRoot ? '“Move data folder” below moves that app data folder to another drive, including the datasets, exports and training outputs inside it.' : '“Move data folder” below moves only the app data folder. Because the folder above is different, datasets, exports and training outputs stay where they are.'}</div>
+          <div class="meta">Datasets, exports and new training outputs live here; models, the database and caches live in the app data folder. ${sameStorageRoot ? '“Move data folder” below moves everything together.' : '“Move data folder” below moves only the app data folder — datasets and exports stay here.'}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
           <div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
           <div class="row" style="margin:8px 0">
-            <span class="muted">Older checkpoints take gigabytes. Keeping only the last one frees space after each finished run; the trained adapter is always kept.</span>
+            <span class="muted">Older checkpoints take gigabytes. Keeping only the last frees space after each run; the trained adapter is always kept.</span>
             <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
           </div>
           ${storagePanelHtml()}
@@ -154,10 +156,10 @@ window.TS = window.TS || {};
             <label for="storage-new-location">New folder for the app data above</label>
             <input id="storage-new-location" type="text" value="${h.esc(s.managed_root || s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Moving copies the app data folder (models, app database, caches and training runtime) to the new folder, verifies every file, then removes the old copy. Datasets, exports and new training outputs move only when they are inside that app data folder; a separate folder above stays where it is. Nothing is deleted until the copy checks out, and training/exports/downloads must not be running.</div>
+          <div class="meta">Copies the app data folder to the new folder, verifies every file, then removes the old copy. Nothing is deleted until the copy checks out — stop training, exports and downloads first.</div>
           <div class="meta" id="storage-disk-result" role="status"></div>
           <div style="margin-top:10px">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
-          <div style="margin-top:16px">${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</div>
+          <details class="details" style="margin-top:16px"><summary>Diagnostics</summary>${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</details>
         </section>
         ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>

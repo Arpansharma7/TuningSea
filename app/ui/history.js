@@ -364,7 +364,6 @@ window.TS = window.TS || {};
   function diagnosticsPanelHtml() {
     const d = state.diagnostics;
     return `<div class="history-diagnostics">
-      <div class="label">Diagnostics</div>
       <p class="meta">Save a diagnostics bundle from this computer (no secrets, no datasets) if support asks for it.</p>
       <div class="row"><span>${h.button('Save diagnostics', 'diagnostics-save', 'small', d.busy)}</span>
       <span class="meta" id="diagnostics-status" role="status">${esc(d.message)}</span></div>

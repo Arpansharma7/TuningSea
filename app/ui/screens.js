@@ -12,18 +12,59 @@ window.TS = window.TS || {};
   const h = window.TS.h;
   const api = window.TS.api;
 
-  function nextStepState() {
+  // Next step is per-project, never one global guess: several projects
+  // can have a paused or running run at once, so every active project
+  // (plus any project-less run) contributes at most one named item for
+  // its latest run, ordered running > paused > failed > ready > done.
+  // Session globals only drive the no-projects fallback at the end.
+  function nextStepState(allJobs) {
+    const projects = (window.TS.projects && window.TS.projects.state.projects) || [];
+    const jobs = allJobs || window.TS.training.state.jobs || [];
+    const latestByKey = new Map();
+    for (const j of jobs) {
+      const k = j.project_id == null ? 'none' : Number(j.project_id);
+      if (!latestByKey.has(k)) latestByKey.set(k, j);
+    }
+    const stepText = (j) => (j && j.current_step != null && j.total_steps ? ` at step ${j.current_step} of ${j.total_steps}` : '');
+    const items = [];
+    const pushItem = (name, projectId, job, status, text, prio) =>
+      items.push({ name, projectId, jobId: job ? job.id : null, status, text, prio });
+    for (const p of projects) {
+      const job = latestByKey.get(Number(p.id)) || null;
+      const st = (job && job.status) || p.latest_status || '';
+      const rid = job ? job.id : p.latest_run_id;
+      if (st === 'running') pushItem(p.name, p.id, job, st, `Run #${rid} training${stepText(job)}`, 0);
+      else if (st === 'starting' || st === 'stopping') pushItem(p.name, p.id, job, st, `Run #${rid} ${st}`, 1);
+      else if (['paused', 'interrupted', 'stopped'].includes(st)) pushItem(p.name, p.id, job, st, `Run #${rid} paused${stepText(job)}`, 2);
+      else if (st === 'failed') pushItem(p.name, p.id, job, st, `Run #${rid} failed`, 3);
+      else if (st === 'completed') pushItem(p.name, p.id, job, st, `Run #${rid} complete`, 5);
+      else if (p.dataset_stem) pushItem(p.name, p.id, null, '', 'Data ready — start training', 4);
+      else pushItem(p.name, p.id, null, '', 'Add data to get started', 4);
+    }
+    const orphan = latestByKey.get('none');
+    if (orphan && ['running', 'starting', 'stopping', 'paused', 'interrupted', 'stopped', 'failed'].includes(orphan.status)) {
+      const st = orphan.status;
+      const prio = st === 'running' ? 0 : ['paused', 'interrupted', 'stopped'].includes(st) ? 2 : st === 'failed' ? 3 : 1;
+      pushItem('No project', null, orphan, st, `Run #${orphan.id} ${st === 'running' ? 'training' : st}${stepText(orphan)}`, prio);
+    }
+    items.sort((a, b) => a.prio - b.prio);
+    if (items.length) {
+      const top = items[0].status;
+      let title, status, ready;
+      if (top === 'running') { title = 'Training in progress'; status = 'Training now'; ready = true; }
+      else if (['paused', 'interrupted', 'stopped'].includes(top)) { title = 'Paused training'; status = 'Paused'; ready = true; }
+      else if (top === 'failed') { title = 'Training needs attention'; status = 'Needs review'; ready = false; }
+      else if (top === 'completed') { title = 'Try your trained model'; status = 'Done'; ready = true; }
+      else {
+        const anyReady = items.some((i) => i.text.startsWith('Data ready'));
+        title = 'Your projects'; status = anyReady ? 'Ready' : 'Needs setup'; ready = anyReady;
+      }
+      return { items: items.slice(0, 3), overflow: Math.max(0, items.length - 3), title, status, ready };
+    }
     const hasData = Boolean(window.TS.data.state.result);
     const hasModel = Boolean(window.TS.models.selectedModelId());
     const job = window.TS.training.state.job;
     const completed = Boolean(job && job.status === 'completed');
-    const steps = [
-      { label: 'Add data', state: hasData ? 'done' : 'active' },
-      { label: 'Pick model', state: hasModel ? 'done' : hasData ? 'active' : '' },
-      { label: 'Train', state: completed ? 'done' : job ? 'active' : hasData && hasModel ? 'active' : '' },
-      { label: 'Evaluate', state: '' },
-      { label: 'Export', state: '' },
-    ];
     let title, copy, status, ready;
     if (job && job.status === 'failed') {
       title = 'Training needs attention';
@@ -35,7 +76,7 @@ window.TS = window.TS || {};
       status = 'Done'; ready = true;
     } else if (job) {
       title = 'Continue training';
-      copy = `A run is ${job.status}. Open the guided path to follow it, or pause and resume from Runs.`;
+      copy = `Run #${job.id} is ${job.status}. Open the guided path to follow it, or pause and resume from Runs.`;
       status = 'Ready'; ready = true;
     } else if (!hasData) {
       title = 'Add your examples';
@@ -50,7 +91,7 @@ window.TS = window.TS || {};
       copy = 'Your dataset and model are ready. Review the recommended settings, then start training.';
       status = 'Ready'; ready = true;
     }
-    return { steps, title, copy, status, ready, hasData, hasModel, job };
+    return { items: [], overflow: 0, title, copy, status, ready };
   }
 
   // Dither-wave hero art (owner-supplied snippet, ported from the React
@@ -108,6 +149,7 @@ window.TS = window.TS || {};
     if (!view) return;
     const generation = h.bumpGeneration();
     let hwError = '';
+    let allJobs = [];
     if (api.available()) {
       try { await window.TS.machine.ensureHardware(); } catch (err) { hwError = err && err.message ? err.message : 'unknown error'; }
       if (h.isStale(generation)) return;
@@ -115,12 +157,19 @@ window.TS = window.TS || {};
       if (h.isStale(generation)) return;
       try { await window.TS.training.ensureJob(); } catch { /* step state stays honest */ }
       if (h.isStale(generation)) return;
+      try {
+        const res = await api.trainingJobs();
+        if (api.ok(res)) allJobs = (res.data && res.data.jobs) || [];
+      } catch { /* per-project statuses still come from the projects list */ }
+      if (h.isStale(generation)) return;
+      try { if (window.TS.projects && window.TS.projects.loadProjects) await window.TS.projects.loadProjects(); } catch { /* card falls back to session guidance */ }
+      if (h.isStale(generation)) return;
     } else {
       hwError = 'Desktop bridge unavailable';
     }
     const hw = window.TS.machine.state.hardware;
-    const ns = nextStepState();
-    const stepsHtml = ns.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('');
+    const ns = nextStepState(allJobs);
+    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', 'goto-runs', 'ghost small') : ''}</span></div>`).join('');
     view.innerHTML = `<div class="page">
       ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
       <div class="grid">
@@ -130,9 +179,7 @@ window.TS = window.TS || {};
         </section>
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
-          <p class="muted">${h.esc(ns.copy)}</p>
-          <div class="steps project-steps" aria-label="Project setup steps">${stepsHtml}</div>
-          ${h.button('Start guided setup', 'guided-start')}
+          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
         </section>
         ${hw ? window.TS.machine.machineSense(hw, window.TS.machine.state.preflight)
           : `<section class="card"><div class="label">Your computer</div>

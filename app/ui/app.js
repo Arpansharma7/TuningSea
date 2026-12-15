@@ -184,6 +184,7 @@ window.TS = window.TS || {};
     }
     if (action === 'diagnostics-save') { window.TS.history.saveDiagnostics(); return; }
     if (action === 'guided-goto-projects') { navigate('projects'); return; }
+    if (action === 'goto-runs') { navigate('runs'); return; }
     if (action === 'project-new') { if (window.TS.projects) window.TS.projects.openNewProject(); return; }
     if (action === 'project-change') { navigate('projects'); return; }
     if (action === 'project-create-confirm') { if (window.TS.projects) window.TS.projects.submitCreate(); return; }

@@ -26,6 +26,9 @@ window.TS = window.TS || {};
       if (!latestByKey.has(k)) latestByKey.set(k, j);
     }
     const stepText = (j) => (j && j.current_step != null && j.total_steps ? ` at step ${j.current_step} of ${j.total_steps}` : '');
+    const installedMap = (window.TS.models.state.download && window.TS.models.state.download.installed) || {};
+    const anyDownloaded = Object.values(installedMap).some((d) => d && d.downloaded)
+      || Boolean(window.TS.models.selectedModelId && window.TS.models.selectedModelId());
     const items = [];
     const pushItem = (name, projectId, job, status, text, prio, rid) =>
       items.push({ name, projectId, jobId: job ? job.id : null, rid: rid != null ? rid : (job ? job.id : null), status, text, prio });
@@ -38,7 +41,7 @@ window.TS = window.TS || {};
       else if (['paused', 'interrupted', 'stopped'].includes(st)) pushItem(p.name, p.id, job, st, `Run #${rid} paused${stepText(job)}`, 2, rid);
       else if (st === 'failed') pushItem(p.name, p.id, job, st, `Run #${rid} failed`, 3, rid);
       else if (st === 'completed') pushItem(p.name, p.id, job, st, `Run #${rid} complete`, 5, rid);
-      else if (p.dataset_stem) pushItem(p.name, p.id, null, '', 'Data ready — start training', 4, rid);
+      else if (p.dataset_stem) pushItem(p.name, p.id, null, '', `Data ready — ${anyDownloaded ? 'start training' : 'pick a model first'}`, 4, rid);
       else pushItem(p.name, p.id, null, '', 'Add data to get started', 4, rid);
     }
     const orphan = latestByKey.get('none');
@@ -166,7 +169,7 @@ window.TS = window.TS || {};
   </svg>`;
 
   function nextStepCardHtml(ns) {
-    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', 'goto-runs', 'ghost small') : ''}</span></div>`).join('');
+    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Open in Guided', `project-open-guided:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
     const timelineHtml = ns.timeline ? `<p class="meta" style="margin-top:16px">${h.esc(ns.timeline.name)} timeline</p><div class="steps project-steps" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
     return `<section class="card span-8" id="next-step-card">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>

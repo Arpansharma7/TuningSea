@@ -48,6 +48,19 @@ window.TS = window.TS || {};
   }
 
   function entryStep() {
+    // Project-aware first: session globals (last import anywhere, the
+    // followed job cleared on project switch) sent paused projects to
+    // the data step instead of back to their run.
+    const active = window.TS.projects && typeof window.TS.projects.activeProject === 'function'
+      ? window.TS.projects.activeProject() : null;
+    if (active) {
+      const st = active.latest_status || '';
+      if (st === 'completed') return 'try';
+      if (['running', 'starting', 'stopping', 'paused', 'interrupted', 'stopped', 'failed'].includes(st)) return 'train';
+      if (!active.dataset_stem) return 'data';
+      if (!window.TS.models.selectedModelId()) return 'goal';
+      return 'train';
+    }
     const job = window.TS.training.state.job;
     if (job && job.status === 'completed') return 'try';
     if (job) return 'train';

@@ -19,6 +19,7 @@ window.TS = window.TS || {};
     estimate: null,
     estimateKey: '',
     sampleRows: 0,
+    samplePercent: 100,
     startAgain: null,  // pending Runs-form preset from history "Start again"
     showNewRunForm: false,  // revealed via the top New run button while a run is going on
   };
@@ -119,32 +120,40 @@ window.TS = window.TS || {};
     return estimate;
   }
 
+  function sampleRowsForPct(pct) {
+    const total = (state.estimate && (state.estimate.total_rows || state.estimate.total_examples)) || 0;
+    if (!total || pct >= 100) return 0;
+    return Math.max(1, Math.round((total * pct) / 100));
+  }
+
   function estimateHtml() {
     const e = state.estimate;
     if (!e) return '';
-    if (state.sampleRows) {
-      return `<div class="meta"><strong>Using a ${h.esc(state.sampleRows)}-row sample:</strong> about ${h.esc(e.total_steps)} steps, about ${h.esc(e.estimated_minutes)} minutes (estimate). ${h.button('Use all examples', 'train-use-full', 'ghost small')}</div>`;
+    const total = e.total_rows || e.total_examples || 0;
+    const pct = state.samplePercent == null ? 100 : state.samplePercent;
+    const rows = sampleRowsForPct(pct);
+    const slider = total ? `<div class="field" style="margin-top:10px"><label for="train-sample-pct">Portion of dataset to train on</label><div class="row"><input type="range" id="train-sample-pct" min="1" max="100" step="1" value="${pct}" style="flex:1"><span id="train-sample-pct-label" class="meta">${pct}% · ${rows ? `about ${rows.toLocaleString()} examples` : `all ${total.toLocaleString()} examples`}</span></div></div>` : '';
+    if (rows) {
+      return `<div class="meta">Using ${pct}% of the dataset (${rows.toLocaleString()} examples): about ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>${slider}`;
     }
     if (e.large) {
-      return `<div class="meta"><strong>Large run:</strong> ${h.esc(e.message)} ${h.button(`Use a ${h.esc(e.sample_rows)}-row sample`, 'train-use-sample', 'small')}</div>`;
+      return `<div class="meta"><strong>Large dataset:</strong> about ${h.esc(e.estimated_minutes)} minutes (about ${h.esc(e.total_steps)} steps) with all ${total.toLocaleString()} examples. Choose a portion below to train on less.</div>${slider}`;
     }
-    return `<div class="meta">About ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>`;
+    return `<div class="meta">About ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>${slider}`;
   }
 
-  function useSample() {
-    const suggested = state.estimate && state.estimate.sample_rows;
-    if (!suggested) return;
-    state.sampleRows = suggested;
+  function onSamplePctInput(value, apply) {
+    const pct = Math.min(100, Math.max(1, Math.round(Number(value) || 100)));
+    state.samplePercent = pct;
+    const rows = sampleRowsForPct(pct);
+    const total = (state.estimate && (state.estimate.total_rows || state.estimate.total_examples)) || 0;
+    const label = h.$('#train-sample-pct-label');
+    if (label) label.textContent = rows ? `${pct}% · about ${rows.toLocaleString()} examples` : `${pct}% · all ${total.toLocaleString()} examples`;
+    if (!apply) return;
+    state.sampleRows = rows;
     state.estimate = null;
     state.estimateKey = '';
-    if (window.TS.shell) window.TS.shell.render();
-  }
-
-  function clearSample() {
-    state.sampleRows = 0;
-    state.estimate = null;
-    state.estimateKey = '';
-    if (window.TS.shell) window.TS.shell.render();
+    refreshEstimateFromDom();
   }
 
   async function ensureJob() {
@@ -321,6 +330,7 @@ window.TS = window.TS || {};
         state.batteryNote = bat && bat.level != null && bat.level < 0.3 && bat.onBattery ? (S.batteryWarning || '') : '';
       } catch { state.batteryNote = ''; }
       if (window.TS.shell) window.TS.shell.render();
+      setTimeout(() => { const v = h.$('#view'); if (v) v.scrollTo(0, 0); }, 400);
       poll();
     } catch (err) {
       if (errEl) errEl.innerHTML = `<p><strong>${h.esc(S.errorsTitle || '')}</strong> ${h.esc(err && err.message ? err.message : '')}</p>`;
@@ -642,7 +652,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.training = {
-    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml,
+    state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, onSamplePctInput, ensureJob, applyStartAgainForm, panelHtml,
     poll, startFlow, startLighter, pause, stop, resume, openNewRunDialog, confirmNewRun, cancelNewRun, backToRun, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

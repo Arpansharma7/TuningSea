@@ -1013,3 +1013,7 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 #machine-card .metric { margin: 8px 0; }
 #machine-card .machine-details-body:has(+ .machine-details-toggle) { max-height: 420px; overflow: auto; }
 .machine-details-toggle { margin-top: 10px; padding: 4px 0; border: 0; background: transparent; color: var(--mut); font: inherit; cursor: pointer; }
+
+/* 34. Dataset portion slider (R-068): the native range control takes
+   the active theme colour so it matches the selects around it. */
+#train-sample-pct { accent-color: var(--active); }

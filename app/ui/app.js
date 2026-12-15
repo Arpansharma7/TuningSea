@@ -297,8 +297,6 @@ window.TS = window.TS || {};
     if (action === 'train-pause') { window.TS.training.pause(); return; }
     if (action === 'train-stop') { window.TS.training.stop(); return; }
     if (action === 'train-resume') { window.TS.training.resume(); return; }
-    if (action === 'train-use-sample') { window.TS.training.useSample(); return; }
-    if (action === 'train-use-full') { window.TS.training.clearSample(); return; }
     if (action === 'data-retry') {
       window.TS.data.state.error = null;
       render(currentRoute);
@@ -405,6 +403,13 @@ window.TS = window.TS || {};
       const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
       if (submit) submit.click();
     }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, false);
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, true);
   });
 
   document.addEventListener('DOMContentLoaded', () => {

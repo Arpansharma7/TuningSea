@@ -486,14 +486,17 @@ def test_training_estimate_large_data_offers_sample(data_dir: Path, monkeypatch)
     assert estimate["total_steps"] == 750  # ceil(3000 / (1*4)) * 1 epoch (low)
     assert estimate["estimated_minutes"] > 0
     assert estimate["large"] is True and estimate["sample_rows"] == 500
-    assert "500-row sample" in estimate["message"]
+    assert "3,000 examples" in estimate["message"]
 
     sampled = jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=500)
     assert sampled["rows"] == 500 and sampled["sample_applied"] == 500
     assert sampled["total_steps"] == 125 and sampled["large"] is False
 
+    percent = jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=300)
+    assert percent["rows"] == 300 and percent["sample_applied"] == 300
+
     with pytest.raises(jobs_mod.JobError) as exc:
-        jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=50)
+        jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=0)
     assert exc.value.code == "invalid_settings"
 
 

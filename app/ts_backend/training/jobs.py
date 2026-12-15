@@ -593,14 +593,11 @@ def preflight(repo_id: str, dataset_stem: str, model: dict[str, Any], preset: di
 # cutoff 256: 75 steps, trainer elapsed 2m15s ≈ 1.8s/step → ≈2.6s at
 # cutoff 512; rounded up to 3.0 for longer real-world sequences).
 _EST_SECONDS_PER_STEP = {"high": 5.0, "medium": 4.0, "low": 3.0, "unsupported": 30.0}
-SAMPLE_ROW_CHOICES = (500, 1000)
-
-
 def _validate_sample_rows(value: Any) -> int | None:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or not 100 <= value <= 1000:
-        raise JobError("invalid_settings", "Choose a sample of 100 to 1,000 examples, or use all your examples.")
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 200_000:
+        raise JobError("invalid_settings", "Choose at least 1 example, or use all your examples.")
     return value
 
 
@@ -630,8 +627,7 @@ def _estimate_for_rows(
     if large:
         message = (
             f"This will take about {estimated_minutes} minutes (about {total_steps:,} steps) "
-            f"with {total_rows:,} examples. For a first run, use a {suggested}-row sample "
-            "instead — or continue with all examples if you mean to."
+            f"with {total_rows:,} examples."
         )
     else:
         message = f"About {total_steps:,} steps, about {estimated_minutes} minutes (estimate)."
@@ -655,9 +651,9 @@ def training_estimate(
 ) -> dict[str, Any]:
     """Preflight estimate (steps/time) shown before training starts.
 
-    Advisory only: it never blocks. When the run is large for the machine a
-    one-click sample (500–1,000 rows) is offered via ``sample_rows`` in the
-    start payload, which caps training with LlamaFactory's ``max_samples``.
+    Advisory only: it never blocks. ``sample_rows`` (any count from 1 to
+    the dataset size, chosen in the UI as a percentage) caps training
+    with LlamaFactory's ``max_samples``.
     """
     if not isinstance(repo_id, str) or get_model(repo_id) is None:
         raise JobError("unknown_model", "That model is not in the approved list.")

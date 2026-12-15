@@ -87,7 +87,7 @@ def test_upgrade_from_v3_preserves_rows(tmp_path):
 
     conn = sqlite3.connect(path)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 6
         assert conn.execute("SELECT value FROM settings WHERE key = 'mode'").fetchone()[0] == "advanced"
         repo = conn.execute("SELECT repo_id FROM runs WHERE id = ?", (run_id,)).fetchone()[0]
         assert repo == "Qwen/Qwen2.5-0.5B-Instruct"

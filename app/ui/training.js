@@ -475,7 +475,7 @@ window.TS = window.TS || {};
     const proj = job.project_id != null && window.TS.projects && window.TS.projects.state
       ? (window.TS.projects.state.projects || []).find((p) => Number(p.id) === Number(job.project_id)) : null;
     const projLabel = proj ? `${proj.name} · Run #${job.id}` : `Run #${job.id}`;
-    return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}</div></div><div class="big">${Math.floor(pct)}%</div></div>
+    return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}${job.sample_rows ? ` · sample ${h.esc(job.sample_rows)}` : ''}</div></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
       <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>

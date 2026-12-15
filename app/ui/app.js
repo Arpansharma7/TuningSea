@@ -279,8 +279,10 @@ window.TS = window.TS || {};
         .then((res) => {
           if (res.status === 200) {
             window.TS.training.state.job = res.data;
+            window.TS.training.state.showNewRunForm = false;
             api.setPowerSave(true).catch(() => {});
             render(currentRoute);
+            setTimeout(() => { const v = h.$('#view'); if (v) v.scrollTo(0, 0); }, 400);
             window.TS.training.poll();
           } else if (errEl) {
             const e2 = (res.data && res.data.error) || {};

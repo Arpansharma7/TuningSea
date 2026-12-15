@@ -225,6 +225,7 @@ def _insert_starting_run(
     resume_of: int | None = None,
     source_job_id: int | None = None,
     project_id: int | None = None,
+    sample_rows: int | None = None,
 ) -> int:
     """Insert a STARTING row atomically with its paths already filled in.
 
@@ -257,8 +258,8 @@ def _insert_starting_run(
             )
         cursor = conn.execute(
             "INSERT INTO runs(status, repo_id, dataset_stem, tier, quantization, "
-            "preset_json, output_dir, log_path, started_at, resume_of, dataset_fingerprint, project_id) "
-            "VALUES ('starting', ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?)",
+            "preset_json, output_dir, log_path, started_at, resume_of, dataset_fingerprint, project_id, sample_rows) "
+            "VALUES ('starting', ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?)",
             (
                 repo_id,
                 dataset_stem,
@@ -269,6 +270,7 @@ def _insert_starting_run(
                 resume_of,
                 dataset_fingerprint,
                 project_id,
+                sample_rows,
             ),
         )
         job_id = int(cursor.lastrowid)
@@ -874,9 +876,19 @@ def _watcher_decision(
     return RunStatus.FAILED, "incomplete_output"
 
 
+def _sample_cap(job: dict[str, Any]) -> int | None:
+    value = job.get("sample_rows")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
 def _total_steps(job: dict[str, Any]) -> int:
     preset = job.get("preset") or {}
     rows = _dataset_rows(job["dataset_stem"])
+    cap = _sample_cap(job)
+    if cap:
+        rows = min(rows, cap)
     per_step = max(
         1,
         int(preset.get("per_device_train_batch_size", 1)) * int(preset.get("gradient_accumulation_steps", 1)),
@@ -936,8 +948,10 @@ def detailed_job(job_id: int) -> dict[str, Any] | None:
     try:
         _model = get_model(str(job.get("repo_id") or ""))
         _rows = _dataset_rows(str(job.get("dataset_stem") or ""))
+        _cap = _sample_cap(job)
+        _effective = min(_rows, _cap) if _cap else _rows
         job["estimate"] = (
-            _estimate_for_rows(_rows, _rows, str(job.get("tier") or "low"), job.get("preset") or {}, _model)
+            _estimate_for_rows(_effective, _rows, str(job.get("tier") or "low"), job.get("preset") or {}, _model)
             if _model is not None and _rows
             else None
         )
@@ -1210,6 +1224,7 @@ def start_job(payload: dict[str, Any]) -> dict[str, Any]:
         preset=preset,
         dataset_fingerprint=json.dumps(dataset_fingerprints(stem, data_directory), sort_keys=True),
         project_id=project_id,
+        sample_rows=sample_rows,
     )
     if project is not None and not project.get("dataset_stem"):
         # First run under a project names its dataset (D2); later imports and
@@ -1370,6 +1385,7 @@ def resume_job(job_id: int) -> dict[str, Any]:
             if isinstance(job.get("project_id"), int) and not isinstance(job.get("project_id"), bool)
             else None
         ),
+        sample_rows=_sample_cap(job),
     )
     output_dir = Path(job["output_dir"])
     log_path = Path(job["log_path"])
@@ -1378,7 +1394,10 @@ def resume_job(job_id: int) -> dict[str, Any]:
     assert new_job is not None
     model_dir = model_download.models_dir() / job["repo_id"]
     data_directory = Path(get_settings()["data_directory"])
-    args = build_train_args(new_job, preset, model, model_dir, data_directory, str(checkpoint) if checkpoint else None)
+    args = build_train_args(
+        new_job, preset, model, model_dir, data_directory,
+        str(checkpoint) if checkpoint else None, sample_rows=_sample_cap(job),
+    )
     # Continue appending to the same log so history survives the restart.
     _spawn(new_job, args)
     detailed = detailed_job(new_id)

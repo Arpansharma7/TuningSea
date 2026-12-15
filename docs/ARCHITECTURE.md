@@ -2,7 +2,7 @@
 
 Current-state reference. Decisions and history live in `docs/DESIGN.md`;
 tasks in `docs/ROADMAP.md`; rules in `AGENTS.md`. Schema version is
-single-sourced in `app/ts_backend/storage/db.py` (`SCHEMA_VERSION = 5`);
+single-sourced in `app/ts_backend/storage/db.py` (`SCHEMA_VERSION = 6`);
 health reports the same value (CTL-STORAGE-01).
 
 ## Flow

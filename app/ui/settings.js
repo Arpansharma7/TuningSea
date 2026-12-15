@@ -86,7 +86,7 @@ window.TS = window.TS || {};
       : backupFiles.reduce((sum, f) => sum + Number(f.bytes || 0), 0);
     const backupsRow = `<div class="storage-row"><div><div class="item-title">Database backups</div>
         <div class="meta">${backupCount} backup${backupCount === 1 ? '' : 's'} · ${h.esc(fmtSize(backupBytes))} total${backupFiles.length ? ` · newest ${h.esc(fmtDateTime(backupFiles[0].modified_at))} · oldest ${h.esc(fmtDateTime(backupFiles[backupFiles.length - 1].modified_at))}` : ''}<br>
-        May contain saved test answers. Never deleted automatically — “Delete old backups” keeps only the newest, and only when you confirm.</div></div>
+        May contain saved test answers; backups are never deleted automatically — “Delete old backups” keeps only the newest, and only when you confirm.</div></div>
         <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
         <div>${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div></div>`;
     return `<div class="label" style="margin-top:16px">Storage on this computer</div>
@@ -141,7 +141,7 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets, exports and new training outputs live here; models, the database and caches live in the app data folder. ${sameStorageRoot ? '“Move data folder” below moves everything together.' : '“Move data folder” below moves only the app data folder — datasets and exports stay here.'}</div>
+          <div class="meta">Datasets, exports and new training outputs live here; models, the database and caches live in the app data folder. ${sameStorageRoot ? '“Move data folder” below moves everything together.' : '“Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.'}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>

@@ -413,8 +413,7 @@ window.TS = window.TS || {};
       <div>${statusPillHtml(run.status)}</div></div>
       ${run.error_plain ? `<div class="error-card" role="alert"><p><strong>${esc(run.error_code || 'failed')}:</strong> ${esc(run.error_plain)}</p>${run.error_detail ? `<details class="details"><summary>Show details</summary><pre class="log">${esc(run.error_detail)}</pre></details>` : ''}</div>` : ''}
       <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
-      ${presetHtml(run)}
-      ${'hardware_snapshot' in run ? metricRow('Hardware snapshot', run.hardware_snapshot ? 'Saved for this run' : 'Not saved for this run') : ''}`;
+      ${presetHtml(run)}`;
   }
 
   // --- one-line helpers for app.js action wiring ---

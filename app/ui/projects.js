@@ -225,6 +225,14 @@ window.TS = window.TS || {};
 
   function detailHtml() {
     if (state.detailId == null) return '';
+    // A detail opened from the other segment's list must not render
+    // under this segment (e.g. an active project under Archived).
+    if (state.detail) {
+      if (Boolean(state.detail.archived) !== (state.segment === '1')) return '';
+    } else {
+      const listed = state.projects.find((p) => Number(p.id) === Number(state.detailId));
+      if (listed && Boolean(listed.archived) !== (state.segment === '1')) return '';
+    }
     if (state.detailLoading || !state.detail) {
       return `<div class="history-detail" id="project-detail"><p class="muted">${h.dotMatrix('scan', 'Loading project')}Loading project…</p></div>`;
     }

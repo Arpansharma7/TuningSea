@@ -12,6 +12,8 @@ window.TS = window.TS || {};
 
   const state = { cache: null, storage: null, pendingDelete: null, pendingMove: null };
   let tokenBusy = false;
+  let storageLoading = false;
+  let storageInFlight = null;
 
   function invalidate() { state.cache = null; state.storage = null; }
 
@@ -45,7 +47,7 @@ window.TS = window.TS || {};
     const ov = state.storage;
     if (!ov) {
       return `<div class="label" style="margin-top:16px">Storage on this computer</div>
-        <p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`;
+        ${storageLoading ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes…</p>` : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`}`;
     }
     const cats = ov.categories || {};
     const disk = (ov.disk && ov.disk.managed_root) || {};
@@ -150,7 +152,7 @@ window.TS = window.TS || {};
             <span class="muted">Older checkpoints take gigabytes. Keeping only the last frees space after each run; the trained adapter is always kept.</span>
             <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
           </div>
-          ${storagePanelHtml()}
+          <div id="settings-storage">${storagePanelHtml()}</div>
           <div class="label" style="margin-top:16px">Move data folder (another drive)</div>
           <div class="field" style="margin-top:8px">
             <label for="storage-new-location">New folder for the app data above</label>
@@ -185,11 +187,17 @@ window.TS = window.TS || {};
   }
 
   async function loadStorage() {
-    try {
-      const res = await api.storage();
-      if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
-    } catch { state.storage = null; }
-    return state.storage;
+    if (storageInFlight) return storageInFlight;
+    storageLoading = true;
+    storageInFlight = (async () => {
+      try {
+        const res = await api.storage();
+        if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
+      } catch { state.storage = null; }
+      finally { storageLoading = false; storageInFlight = null; }
+      return state.storage;
+    })();
+    return storageInFlight;
   }
 
   async function renderSettings() {
@@ -226,8 +234,6 @@ window.TS = window.TS || {};
       if (h.isStale(generation)) return;
       await window.TS.machine.ensureHardware().catch(() => null);
       if (h.isStale(generation)) return;
-      await loadStorage();
-      if (h.isStale(generation)) return;
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
     } catch (err) {
       if (h.isStale(generation)) return;
@@ -238,6 +244,16 @@ window.TS = window.TS || {};
          <details><summary>Details</summary><pre>${h.esc(msg)}</pre></details>`);
     }
     h.finishRender(view);
+    // Storage sizes walk the data folder (seconds on a large library);
+    // paint first and fill them in when ready instead of blocking the
+    // whole screen on them.
+    if (h.$('#settings-storage')) {
+      loadStorage().then(() => {
+        if (h.isStale(generation)) return;
+        const el = h.$('#settings-storage');
+        if (el) el.innerHTML = storagePanelHtml();
+      });
+    }
   }
 
   async function saveSettings() {

@@ -295,6 +295,9 @@ window.TS = window.TS || {};
         .finally(() => { window.TS.training.state.starting = false; });
       return;
     }
+    if (action === 'train-new-run') { window.TS.training.openNewRunDialog(); return; }
+    if (action === 'train-new-run-confirm') { window.TS.training.confirmNewRun(); return; }
+    if (action === 'train-new-run-cancel') { window.TS.training.cancelNewRun(); return; }
     if (action === 'train-pause') { window.TS.training.pause(); return; }
     if (action === 'train-stop') { window.TS.training.stop(); return; }
     if (action === 'train-resume') { window.TS.training.resume(); return; }

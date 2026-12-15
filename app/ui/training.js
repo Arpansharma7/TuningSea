@@ -20,6 +20,7 @@ window.TS = window.TS || {};
     estimateKey: '',
     sampleRows: 0,
     startAgain: null,  // pending Runs-form preset from history "Start again"
+    showNewRunForm: false,  // revealed via the top New run button while a run is going on
   };
 
   const TERMINAL = ['completed', 'failed', 'paused', 'stopped', 'interrupted'];
@@ -298,6 +299,7 @@ window.TS = window.TS || {};
         return;
       }
       state.job = res.data;
+      state.showNewRunForm = false;
       api.setPowerSave(true).catch(() => {});
       state.batteryNote = '';
       try {
@@ -327,6 +329,7 @@ window.TS = window.TS || {};
       const res = await api.resumeTraining(state.job.id);
       if (res.status === 200) {
         state.job = res.data;
+        state.showNewRunForm = false;
         api.setPowerSave(true).catch(() => {});
         if (window.TS.shell) window.TS.shell.render();
         poll();
@@ -334,6 +337,50 @@ window.TS = window.TS || {};
         h.toast((res.data && res.data.error && res.data.error.message) || 'Could not continue training.');
       }
     } catch { /* ignore */ }
+  }
+
+  // Top "New run" button (only while a run is going on): saving the
+  // current run means pausing a running one (checkpoint saved, resumable)
+  // or keeping an already-paused one as-is — never deleting it — and
+  // only then revealing the new-run form below the job panel.
+  function openNewRunDialog() {
+    const job = state.job;
+    if (!job) return;
+    const running = RUNNING.includes(job.status);
+    const stepText = job.current_step != null && job.total_steps ? ` (step ${job.current_step} of ${job.total_steps})` : '';
+    const body = running
+      ? `Run #${job.id} is training now${stepText}. Pause it first — pausing saves a checkpoint you can resume later — then the new-run form opens.`
+      : `Run #${job.id} is ${job.status} and saved. You can resume it any time — it will not be lost. The new-run form will open below.`;
+    h.openModal(`<div class="label">Runs</div><h2>Start a new run?</h2><p class="muted">${h.esc(body)}</p><div class="modal-actions">${h.button(running ? 'Pause run & open form' : 'Keep this run & open form', 'train-new-run-confirm')}${h.button('Cancel', 'train-new-run-cancel', 'ghost')}</div>`);
+  }
+
+  function cancelNewRun() {
+    h.closeModal();
+  }
+
+  async function confirmNewRun() {
+    const job = state.job;
+    if (job && RUNNING.includes(job.status)) {
+      await pause();
+      for (let i = 0; i < 3 && state.job && RUNNING.includes(state.job.status); i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        try {
+          const res = await api.trainingJob(job.id);
+          if (res.status === 200 && res.data) state.job = res.data;
+        } catch { /* keep verifying */ }
+      }
+      if (state.job && RUNNING.includes(state.job.status)) {
+        h.toast('Could not pause the current run. Pause it from the job panel, then try again.');
+        return;
+      }
+    }
+    state.showNewRunForm = true;
+    h.closeModal();
+    await renderScreen();
+    const form = h.$('#new-run-form');
+    if (form) form.scrollIntoView({ block: 'start' });
+    const first = h.$('#train-project');
+    if (first) first.focus({ preventScroll: true });
   }
 
   // One-click OOM recovery: start the failed run's model/dataset/project at
@@ -356,6 +403,7 @@ window.TS = window.TS || {};
         return;
       }
       state.job = res.data;
+      state.showNewRunForm = false;
       api.setPowerSave(true).catch(() => {});
       state.batteryNote = '';
       if (window.TS.shell) window.TS.shell.render();
@@ -440,7 +488,7 @@ window.TS = window.TS || {};
     }).join('');
     const gpu = hw ? hw.gpu : null;
     const losses = lossesOf(state.job);
-    const formSection = `<section class="card span-8">
+    const formSection = `<section class="card span-8" id="new-run-form">
           <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
           <div class="field"><label for="train-project">Project</label><select id="train-project">
             <option value=""${window.TS.projects && window.TS.projects.activeId() == null ? ' selected' : ''}>No project</option>
@@ -481,10 +529,12 @@ window.TS = window.TS || {};
       && Number(window.TS.history.state.detail.id) === Number(state.job.id)
       && typeof window.TS.history.renderRunDetailHtml === 'function'
       ? `<section class="card span-12"><div id="history-detail" class="history-detail">${window.TS.history.renderRunDetailHtml(window.TS.history.state.detail)}</div></section>` : '';
-    const firstRow = state.job ? jobSection + detailsSection : formSection + computerSection;
-    const secondRow = state.job ? formSection + computerSection : jobSection + detailsSection;
+    const goingOn = Boolean(state.job && (RUNNING.includes(state.job.status) || ['paused', 'interrupted', 'stopped', 'stopping'].includes(state.job.status)));
+    const showForm = !goingOn || state.showNewRunForm;
+    const firstRow = goingOn ? jobSection + detailsSection : formSection + computerSection;
+    const secondRow = goingOn ? (showForm ? formSection + computerSection : '') : jobSection + detailsSection;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.')}
+      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.', goingOn ? h.button('New run', 'train-new-run') : '')}
       <div class="grid">
         ${firstRow}
         ${secondRow}
@@ -523,6 +573,6 @@ window.TS = window.TS || {};
 
   window.TS.training = {
     state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, useSample, clearSample, ensureJob, applyStartAgainForm, panelHtml,
-    poll, startFlow, startLighter, pause, stop, resume, runsJobHtml, renderScreen, guidedTrainHtml,
+    poll, startFlow, startLighter, pause, stop, resume, openNewRunDialog, confirmNewRun, cancelNewRun, runsJobHtml, renderScreen, guidedTrainHtml,
   };
 })();

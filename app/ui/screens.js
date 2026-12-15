@@ -224,6 +224,12 @@ window.TS = window.TS || {};
         if (api.ok(res)) allJobs = (res.data && res.data.jobs) || [];
       } catch { /* per-project statuses still come from the projects list */ }
       try { if (window.TS.projects && window.TS.projects.loadProjects) await window.TS.projects.loadProjects(); } catch { /* card falls back to session guidance */ }
+      if (!allJobs.length) {
+        try {
+          const retry = await api.trainingJobs();
+          if (api.ok(retry)) allJobs = (retry.data && retry.data.jobs) || [];
+        } catch { /* per-project statuses still come from the projects list */ }
+      }
       if (h.isStale(generation)) return;
       const card = h.$('#next-step-card');
       if (card) card.outerHTML = nextStepCardHtml(nextStepState(allJobs));

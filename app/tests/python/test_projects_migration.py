@@ -74,8 +74,8 @@ def test_CTL_PROJ_02_migration_backfills_one_project_per_stem_with_backup(tmp_pa
 
     db.initialize(app_version="0.1.0", data_dir=tmp_path)
 
-    assert db.SCHEMA_VERSION == 5
-    assert _read(path, "PRAGMA user_version") == [(5,)]
+    assert db.SCHEMA_VERSION == 6
+    assert _read(path, "PRAGMA user_version") == [(6,)]
     projects = _read(path, "SELECT name, dataset_stem FROM projects ORDER BY id")
     assert projects[0] == ("quiz", "quiz")
     assert projects[1] == ("Quiz (2)", "Quiz")  # case-insensitive dedupe
@@ -87,7 +87,7 @@ def test_CTL_PROJ_02_migration_backfills_one_project_per_stem_with_backup(tmp_pa
     joined = "SELECT COUNT(*) FROM runs r JOIN projects p ON p.id = r.project_id WHERE p.dataset_stem = 'quiz'"
     assert _read(path, joined) == [(2,)]
     assert _read(path, "SELECT COUNT(*) FROM exports WHERE project_id IS NOT NULL") == [(1,)]
-    assert _read(path, "SELECT version FROM schema_migrations ORDER BY version") == [(1,), (2,), (3,), (4,), (5,)]
+    assert _read(path, "SELECT version FROM schema_migrations ORDER BY version") == [(1,), (2,), (3,), (4,), (5,), (6,)]
 
     backups = sorted(tmp_path.glob("ts_backend.db.pre-v5-*.bak"))
     assert len(backups) == 1
@@ -152,11 +152,11 @@ def test_CTL_STORAGE_03_connect_enables_foreign_keys(tmp_path: Path) -> None:
         conn.close()
 
 
-def test_CTL_PROJ_02_fresh_install_lands_on_v5_without_backup(tmp_path: Path) -> None:
+def test_CTL_PROJ_02_fresh_install_lands_on_current_without_backup(tmp_path: Path) -> None:
     data_dir = tmp_path / "fresh"
     db.initialize(app_version="0.1.0", data_dir=data_dir)
     path = data_dir / "ts_backend.db"
-    assert _read(path, "PRAGMA user_version") == [(5,)]
+    assert _read(path, "PRAGMA user_version") == [(6,)]
     assert _read(path, "SELECT COUNT(*) FROM projects") == [(0,)]
     assert sorted(data_dir.glob("ts_backend.db.pre-v5-*.bak")) == []
 

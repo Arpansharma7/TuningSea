@@ -134,6 +134,7 @@ window.TS = window.TS || {};
       const cur = h.$('#machine-card');
       if (cur && original) cur.outerHTML = original;
     };
+    const startedAt = Date.now();
     if (card) card.outerHTML = checkingCard();
     try {
       const pfRes = await api.preflight();
@@ -145,6 +146,10 @@ window.TS = window.TS || {};
       state.preflight = pfRes.data;
       state.hardware = null;
       await ensureHardware();
+      // Hold the checking card briefly so the loading is evident even
+      // when the backend answers instantly (same floor as projects).
+      const waitMs = 2000 - (Date.now() - startedAt);
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
       const fresh = h.$('#machine-card');
       if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight, expanded);
       else if (window.TS.shell) window.TS.shell.render();

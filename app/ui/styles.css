@@ -977,3 +977,8 @@ main#view { max-height: none; padding-right: 0; }
 .proj-actions-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 4px; min-width: 190px; padding: 8px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--shadow-card); }
 .proj-actions-menu .button { width: 100%; justify-content: flex-start; }
 .nav-item.active:hover { background: var(--active); color: var(--on-active); }
+
+/* 30. Icon system (R-060, owner-directed): nav/brand glyphs redrawn on
+   one 24px grid at a single stroke weight; filled play/bars/knobs where
+   stroke turns to mud at 22px (see index.html). */
+.nav-item svg { stroke-width: 1.8; }

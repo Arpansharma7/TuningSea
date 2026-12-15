@@ -87,7 +87,9 @@ function seedRun() {
   const insert = [
     'import json,sqlite3,sys',
     'conn = sqlite3.connect(sys.argv[1])',
-    "cur = conn.execute(\"INSERT INTO runs(status,repo_id,dataset_stem,tier,quantization,preset_json,output_dir,log_path,started_at,finished_at,exit_code) VALUES ('completed','Qwen/Qwen2.5-0.5B-Instruct',?,'low','4bit',?,'','', '2026-01-01T00:00:00+00:00','2026-01-01T00:05:00+00:00',0)\", (sys.argv[3], sys.argv[2]))",
+    "cur = conn.execute(\"INSERT INTO projects(name,goal,dataset_stem,created_at,updated_at,archived) VALUES ('e2e-drill','',?,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00',0)\", (sys.argv[3],))",
+    'project_id = cur.lastrowid',
+    "cur = conn.execute(\"INSERT INTO runs(status,repo_id,dataset_stem,tier,quantization,preset_json,output_dir,log_path,started_at,finished_at,exit_code,project_id) VALUES ('completed','Qwen/Qwen2.5-0.5B-Instruct',?,'low','4bit',?,'','', '2026-01-01T00:00:00+00:00','2026-01-01T00:05:00+00:00',0,?)\", (sys.argv[3], sys.argv[2], project_id))",
     'run_id = cur.lastrowid',
     "metrics = {'n': 4, 'pass_rate': 0.75, 'avg_f1': 0.5, 'rows': []}",
     "conn.execute(\"INSERT INTO evaluation_scores(run_id,split,metrics_json,created_at,status) VALUES (?, 'validation', ?, '2026-01-01T01:00:00+00:00', 'succeeded')\", (run_id, json.dumps(metrics)))",
@@ -419,23 +421,25 @@ async function main() {
   }
   await shot(`e2e-guided-${target}.png`);
 
-  // --- Scenario: history (seeded run -> filter -> detail -> diagnostics) ----
+  // --- Scenario: history (seeded project -> detail -> run on Runs -> diagnostics) ----
   const runId = seedRun();
   await evalJs("window.TS.shell.navigate('projects')");
   await waitFor(bodyIncludes('Your projects'), 'projects paint', 30);
   await evalJs('window.TS.history.refresh()', true);
-  check('seeded project appears in history', await waitFor(bodyIncludes('e2e-drill'), 'seeded project'));
-  await evalJs("window.TS.history.openProject('e2e-drill')", true);
-  check('project filter lists seeded run', await waitFor(bodyIncludes('Runs for e2e-drill'), 'project filter'));
-  await evalJs(`window.TS.history.openDetail(${runId})`, true);
+  check('seeded project appears in Your projects', await waitFor(bodyIncludes('e2e-drill'), 'seeded project'));
+  check('no global Recent runs on Projects', await waitFor("!document.body.innerText.includes('Recent runs')", 'no recent runs', 15));
+  await evalJs("document.querySelector('[data-action^=\"project-open:\"]')?.click()");
+  check('project detail lists seeded run', await waitFor(bodyIncludes('Run #') && bodyIncludes('e2e-drill'), 'project detail'));
+  await evalJs(`document.querySelector('[data-action="project-run-open:${runId}"]')?.click()`);
   check(
-    'run detail shows preset + progress',
-    await waitFor(bodyIncludes('Latest loss') && bodyIncludes('Step 3 of 3'), 'detail'),
+    'runs page shows the clicked run with its detail',
+    await waitFor(bodyIncludes('Training complete') && bodyIncludes('Latest loss') && bodyIncludes('Step 3 of 3'), 'run on runs page', 45),
   );
   const bodyText = await evalJs('document.body.innerText');
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
   await evalJs("window.TS.shell.navigate('settings')");
+  await evalJs("([...document.querySelectorAll('.settings-page details summary')].find((s) => s.textContent.trim() === 'Diagnostics') || {}).click?.()");
   check('diagnostics panel lives in Settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 30));
   await evalJs('window.TS.history.saveDiagnostics()', true);
   check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 30));

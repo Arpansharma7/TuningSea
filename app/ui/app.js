@@ -164,13 +164,7 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
-    if (action.startsWith('history-open:')) { window.TS.history.openProject(action.slice('history-open:'.length)); return; }
-    if (action === 'history-clear-filter') { window.TS.history.clearFilter(); return; }
-    if (action === 'history-refresh' || action === 'history-retry') { window.TS.history.refresh(); return; }
-    if (action === 'history-apply-filters') { window.TS.history.applyFiltersFromDom(); return; }
-    if (action === 'history-page-prev') { window.TS.history.prevPage(); return; }
-    if (action === 'history-page-next') { window.TS.history.nextPage(); return; }
-    if (action.startsWith('history-detail:')) { window.TS.history.openDetail(action.slice('history-detail:'.length)); return; }
+    if (action === 'history-retry') { window.TS.history.refresh(); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
     if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
     if (action.startsWith('history-start-again:')) { window.TS.history.startAgain(action.slice('history-start-again:'.length)); return; }
@@ -216,6 +210,10 @@ window.TS = window.TS || {};
     }
     if (action.startsWith('project-open:')) {
       if (window.TS.projects) window.TS.projects.openDetail(Number(action.slice('project-open:'.length)));
+      return;
+    }
+    if (action.startsWith('project-run-open:')) {
+      if (window.TS.projects) window.TS.projects.openRun(Number(action.slice('project-run-open:'.length)));
       return;
     }
     if (action === 'project-detail-close') { if (window.TS.projects) window.TS.projects.closeDetail(); return; }

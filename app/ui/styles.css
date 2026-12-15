@@ -478,7 +478,7 @@ main { min-height: 0; }
 .hero-wordmark-card .chrome-word {
   position: relative;
   z-index: 1;
-  /* Sit above centre so the wave crest passes below the wordmark baseline. */
+  /* Sit above centre so the wave crest crosses behind the wordmark. */
   margin-block: auto 56px;
 }
 .dh-wave-deep,

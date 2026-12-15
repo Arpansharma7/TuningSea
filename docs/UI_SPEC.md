@@ -202,9 +202,9 @@ never shown to users (V-30).
 | 5 Try it | Ask field, base-vs-tuned compare | No run → ★Start in Train |
 | 6 Save | Saved path/size, ★Save a copy, formats (Coming soon badged) | No model → ★Back to Train |
 
-**Projects:** compact hero band → Next-step card (stepper-state + ★Start/
-Continue…) → machine verdict card (View details) → history (filters only
-when non-empty) → ★New project (Coming soon, secondary-quiet, top-right).
+**Projects:** compact hero band → Next-step card (per-project items) →
+machine verdict card (View details) → project list + detail (a run opens
+on the Runs page) → ★New project (Coming soon, secondary-quiet, top-right).
 
 **Advanced (1100px):** Data (import card + quality + preview) · Models (recommended card ★ once; rows quiet) · Runs
 (form | computer | job/chart/log stacked by priority) · Evaluation (ask +

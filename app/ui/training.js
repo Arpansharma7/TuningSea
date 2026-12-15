@@ -477,6 +477,10 @@ window.TS = window.TS || {};
         </section>
 `;
     const logSection = `<section class="card span-12"><details class="details"><summary>Detailed activity</summary><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></details></section>`;
+    const richDetail = state.job && window.TS.history && window.TS.history.state && window.TS.history.state.detail
+      && Number(window.TS.history.state.detail.id) === Number(state.job.id)
+      && typeof window.TS.history.renderRunDetailHtml === 'function'
+      ? `<section class="card span-12"><div id="history-detail" class="history-detail">${window.TS.history.renderRunDetailHtml(window.TS.history.state.detail)}</div></section>` : '';
     const firstRow = state.job ? jobSection + detailsSection : formSection + computerSection;
     const secondRow = state.job ? formSection + computerSection : jobSection + detailsSection;
     view.innerHTML = `<div class="page">
@@ -484,6 +488,7 @@ window.TS = window.TS || {};
       <div class="grid">
         ${firstRow}
         ${secondRow}
+        ${richDetail}
         ${logSection}
       </div>
     </div>`;

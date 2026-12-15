@@ -372,128 +372,19 @@ window.TS = window.TS || {};
 
   // --- HTML: projects + runs ---
 
-  function projectRowHtml(p) {
-    const stem = p.stem != null ? p.stem : (p.dataset_stem != null ? p.dataset_stem : (p.name || '—'));
-    const count = finiteNumber(p.run_count);
-    const best = fmtPct(p.best_validation_pass_rate != null ? p.best_validation_pass_rate : p.best_pass_rate);
-    const models = (Array.isArray(p.models) ? p.models : []).map((m) => {
-      if (m && typeof m === 'object') return m.repo_id || m.id || m.display_name || m.name || '';
-      return String(m || '');
-    }).filter(Boolean);
-    const rawCounts = p.statuses && typeof p.statuses === 'object' ? p.statuses : p.status_counts;
-    const counts = rawCounts && typeof rawCounts === 'object'
-      ? Object.entries(rawCounts)
-          .filter(([, n]) => finiteNumber(n) != null)
-          .map(([s, n]) => `${Math.trunc(finiteNumber(n))} ${s}`)
-      : [];
-    const active = state.filters.dataset_stem === String(stem);
-    return `<div class="project-row history-project-row">
-      <div><div class="item-title">${esc(stem)}</div>
-        <div class="muted">${count != null ? `${Math.trunc(count)} run${count === 1 ? '' : 's'}` : '— runs'}</div>
-        ${counts.length ? `<div class="meta">${esc(counts.join(' · '))}</div>` : ''}</div>
-      <div>${statusPillHtml(p.latest_status)}${active ? '<div class="meta">Showing runs below</div>' : ''}</div>
-      <div><div class="meta">${best ? `Best check ${esc(best)} passed` : 'Not checked yet'}</div>
-        <div class="meta">Models: ${esc(models.length ? models.join(' · ') : '—')}</div></div>
-      ${h.button(active ? 'Viewing runs' : 'Open', `history-open:${stem}`, 'ghost small', active)}
-    </div>`;
-  }
-
-  function runValidationText(run) {
-    const v = scoresOf(run).validation;
-    return v ? fmtPct(v.pass_rate) : null;
-  }
-
-  function runRowHtml(run) {
-    const prog = progressOf(run);
-    const pct = prog.current != null && prog.total ? Math.round(prog.current * 100 / prog.total) : null;
-    const best = runValidationText(run);
-    const when = fmtDate(run.started_at || run.finished_at);
-    return `<div class="run-row history-run-row">
-      <div><div class="item-title">Run #${esc(run.id)} · ${esc(run.repo_id || '—')}</div>
-        <div class="muted">${esc(run.dataset_stem || '—')} · ${esc(run.tier || '—')} · ${esc(run.quantization || '—')}</div>
-        <div class="meta">${esc(when)}${run.resume_of ? ` · resumed from run #${esc(run.resume_of)}` : ''}</div></div>
-      <div>${statusPillHtml(run.status)}<div class="meta">${best ? `${esc(best)} passed checks` : 'Not checked yet'}</div></div>
-      <div>${pct != null ? h.meter(pct, true, `Run ${run.id} progress`) : '<span class="meta">—</span>'}
-        <div class="meta">${prog.current != null && prog.total != null ? `Step ${esc(prog.current)} of ${esc(prog.total)}` : 'No progress saved'}</div></div>
-      ${h.button('Details', `history-detail:${run.id}`, 'ghost small')}
-    </div>`;
-  }
-
-  function optionsHtml(values, current, allLabel) {
-    const opts = [`<option value=""${current ? '' : ' selected'}>${esc(allLabel)}</option>`];
-    for (const v of values) {
-      opts.push(`<option value="${esc(v)}"${String(current) === v ? ' selected' : ''}>${esc(v)}</option>`);
-    }
-    return opts.join('');
-  }
-
-  function runsSectionHtml() {
-    const f = state.filters;
-    const shownFrom = state.total === 0 ? 0 : f.offset + 1;
-    const shownTo = Math.min(f.offset + state.runs.length, state.total);
-    const title = f.dataset_stem ? `Runs for ${f.dataset_stem}` : 'Recent runs';
-    const rows = state.runs.map(runRowHtml).join('');
-    const body = state.runs.length ? rows
-      : f.dataset_stem
-        ? h.emptyState('No runs for this project', 'No training runs were saved for this dataset yet.', h.button('Show all projects', 'history-clear-filter', 'ghost small'))
-        : h.emptyState('No training runs yet', 'Runs you start appear here with their real settings and results.');
-    const isEmpty = state.total === 0 && !state.runs.length;
-    return `<div class="history-runs" style="margin-top:12px">
-      <div class="card-head"><div><div class="label">Runs</div><h2>${esc(title)}</h2></div>
-        <span>${f.dataset_stem ? h.button('Show all projects', 'history-clear-filter', 'ghost small') : ''}${isEmpty ? '' : ` <span class="pill">${esc(state.total)} total</span>`}</span></div>
-      ${isEmpty ? '' : `<div class="row history-filters" style="align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">
-        <span class="field"><label for="history-status-filter">Status</label>
-          <select id="history-status-filter">${optionsHtml(STATUSES, f.status, 'All statuses')}</select></span>
-        <span class="field"><label for="history-tier-filter">Computer level</label>
-          <select id="history-tier-filter">${optionsHtml(TIERS, f.tier, 'All levels')}</select></span>
-        <span class="field" style="flex:1;min-width:160px"><label for="history-query">Search runs</label>
-          <input id="history-query" type="search" value="${esc(f.query)}" placeholder="Model, dataset, or text" autocomplete="off" spellcheck="false"></span>
-        <span>${h.button('Apply filters', 'history-apply-filters', 'ghost small', state.busy)}</span>
-      </div>`}
-      ${body}
-      ${isEmpty ? '' : `<div class="row" style="margin-top:10px"><span class="meta">Showing ${esc(shownFrom)}–${esc(shownTo)} of ${esc(state.total)}</span>
-        <span>${h.button('Previous', 'history-page-prev', 'ghost small', f.offset <= 0 || state.busy)}
-        ${h.button('Next', 'history-page-next', 'ghost small', f.offset + f.limit >= state.total || state.busy)}</span></div>`}
-      ${state.detailBusy ? `<p class="meta">${h.dotMatrix('scan', 'Loading run details')}Loading run details…</p>` : ''}
-      ${state.detail ? `<div id="history-detail" class="history-detail">${renderRunDetailHtml(state.detail)}</div>` : ''}
-    </div>`;
-  }
-
   function buildProjectsHistoryHtml() {
-    // Real projects (schema v5, projects.js) own the list when present; the
-    // derived rows below remain only as a fallback for builds without it.
+    // Real projects (schema v5, projects.js) own this section: the list
+    // and an opened project's detail (with its runs) only. There is no
+    // global Recent runs list here (R-052); a run opens on the Runs page
+    // via projects.openRun, which also loads its rich detail there.
     const projMod = window.TS.projects && typeof window.TS.projects.listSectionHtml === 'function'
       ? window.TS.projects
       : null;
-    const head = projMod ? '' : `<div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div>
-      <span><span class="pill">Stored locally</span> ${h.button('Refresh', 'history-refresh', 'ghost small', state.busy)}</span></div>`;
     const error = state.error
       ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button('Try again', 'history-retry', 'ghost small')}</div>`
       : '';
-    let body;
-    if (projMod) {
-      body = `${projMod.listSectionHtml()}${typeof projMod.detailHtml === 'function' ? projMod.detailHtml() : ''}`;
-    } else if (!state.projectsLoaded && !state.error) {
-      body = `<p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>`;
-    } else if (state.projects.length) {
-      body = `<p class="meta">Projects are grouped by dataset from your real training runs on this computer.</p>${state.projects.map(projectRowHtml).join('')}`;
-    } else if (state.projectsLoaded && !state.error) {
-      body = h.emptyState('No projects yet', 'Projects appear here after your first training run, grouped by dataset. The guided path above works with real data today.', h.button('Start guided setup', 'guided-start'));
-    } else {
-      body = '';
-    }
-    // One empty state per section: with no projects and no runs at all, the
-    // projects empty state above is the only one (no duplicate runs empty state).
-    const activeProjectCount = projMod
-      ? (projMod.state.projects || []).filter((p) => !p.archived).length
-      : state.projects.length;
-    const projectsReady = projMod ? projMod.state.loaded : state.projectsLoaded;
-    const nothingAtAll = projectsReady && state.runsLoaded && activeProjectCount === 0 && state.total === 0 && !state.filters.dataset_stem && !state.error && !(projMod && projMod.state.notice);
-    const projectOpen = Boolean(projMod && projMod.state.detailId != null);
-    const runs = nothingAtAll ? '' : projectOpen
-      ? `${state.detailBusy ? `<p class="meta">${h.dotMatrix('scan', 'Loading run details')}Loading run details…</p>` : ''}${state.detail ? `<div id="history-detail" class="history-detail">${renderRunDetailHtml(state.detail)}</div>` : ''}`
-      : state.runsLoaded || state.filters.dataset_stem || state.detail ? runsSectionHtml() : '';
-    return `${head}${error}${body}${runs}`;
+    if (!projMod) return error;
+    return `${error}${projMod.listSectionHtml()}${typeof projMod.detailHtml === 'function' ? projMod.detailHtml() : ''}`;
   }
 
   // Fills hostEl (the #projects-history section) when given an element or a
@@ -691,60 +582,18 @@ window.TS = window.TS || {};
 
   // --- one-line helpers for app.js action wiring ---
 
-  async function setFilters(patch) {
-    await loadRuns(patch || {});
-    refreshHost();
-    return state.runs;
-  }
-
-  async function openProject(stem) {
-    const nextStem = stem == null ? '' : String(stem);
-    if (nextStem === String(state.filters.dataset_stem || '')) return state.runs;
-    return setFilters({ dataset_stem: nextStem });
-  }
-
-  async function clearFilter() {
-    return setFilters({ dataset_stem: '' });
-  }
-
-  async function applyFiltersFromDom() {
-    const statusEl = h.$('#history-status-filter');
-    const tierEl = h.$('#history-tier-filter');
-    const queryEl = h.$('#history-query');
-    return setFilters({
-      status: statusEl ? statusEl.value : state.filters.status,
-      tier: tierEl ? tierEl.value : state.filters.tier,
-      query: queryEl ? queryEl.value : state.filters.query,
-    });
-  }
-
-  async function nextPage() {
-    if (state.filters.offset + state.filters.limit >= state.total) return state.runs;
-    return setFilters({ offset: state.filters.offset + state.filters.limit });
-  }
-
-  async function prevPage() {
-    if (state.filters.offset <= 0) return state.runs;
-    return setFilters({ offset: Math.max(0, state.filters.offset - state.filters.limit) });
-  }
-
   async function refresh() {
     await Promise.all([loadProjects(), loadRuns()]);
     refreshHost();
     return state;
   }
 
-  async function openDetail(id) {
-    const detail = await loadDetail(id);
-    refreshHost();
-    return detail;
-  }
-
   function closeDetail() {
     detailSeq += 1;
     state.detail = null;
     state.detailBusy = false;
-    refreshHost();
+    if (h.$('#projects-history')) refreshHost();
+    else if (window.TS.shell && typeof window.TS.shell.render === 'function') window.TS.shell.render();
   }
 
   function findRun(id) {
@@ -816,9 +665,8 @@ window.TS = window.TS || {};
     loadProjects, loadRuns, loadAll, loadDetail,
     renderProjectsHistoryHtml, renderRunDetailHtml,
     diagnosticsPanelHtml, saveDiagnostics,
-    setFilters, openProject, clearFilter, applyFiltersFromDom,
-    nextPage, prevPage, refresh,
-    openDetail, closeDetail, prepResume, resumeRun, startAgain,
+    refresh,
+    closeDetail, prepResume, resumeRun, startAgain,
     openInLibrary, openInEvaluation,
     isResumable, lossesOf, progressOf, scoresOf,
   };

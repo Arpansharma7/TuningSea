@@ -239,7 +239,7 @@ window.TS = window.TS || {};
         <div><div class="item-title">Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
         <div class="meta">${esc(r.dataset_stem || '—')} · ${esc(fmtDate(r.started_at))}</div></div>
         <div><span class="status ${r.status === 'completed' ? 'complete' : r.status === 'failed' ? 'blocked' : ''}">${esc(r.status || '—')}</span></div>
-        <span></span>${h.button('Details', `history-detail:${r.id}`, 'ghost small')}</div>`).join('');
+        <span></span>${h.button('Details', `project-run-open:${r.id}`, 'ghost small')}</div>`).join('');
     const exports = (d.exports || []).map((e) => `<div class="project-row">
         <div><div class="item-title">${esc(e.kind || 'Export')} #${esc(e.id)}</div>
         <div class="meta">${esc(e.dest_path || '—')}</div></div>
@@ -287,6 +287,29 @@ window.TS = window.TS || {};
     state.detailId = null;
     state.detail = null;
     refreshHost();
+  }
+
+  // A run clicked in the project detail opens on the Runs page as the
+  // current job (with its rich detail), so resume/continue lives there.
+  async function openRun(id) {
+    const runId = Number(id);
+    let job = null;
+    try {
+      const res = await api.trainingJob(runId);
+      if (res && res.status === 200 && res.data) job = res.data;
+    } catch { /* toast below */ }
+    if (!job) {
+      h.toast('Could not load that run. Try again.');
+      return;
+    }
+    if (window.TS.history && typeof window.TS.history.loadDetail === 'function') {
+      try { await window.TS.history.loadDetail(runId); } catch { /* job panel still shows the run */ }
+    }
+    if (job.project_id != null) {
+      try { await setActiveProject(Number(job.project_id)); } catch { /* job panel still shows the run */ }
+    }
+    if (window.TS.training && window.TS.training.state) window.TS.training.state.job = job;
+    if (window.TS.shell) window.TS.shell.navigate('runs');
   }
 
   // --- Guided banner ---------------------------------------------------- //
@@ -665,6 +688,7 @@ window.TS = window.TS || {};
     openInGuided,
     openDetail,
     closeDetail,
+    openRun,
     listSectionHtml,
     detailHtml,
     bannerHtml,

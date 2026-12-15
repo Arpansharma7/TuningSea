@@ -934,3 +934,18 @@ main#view { max-height: none; padding-right: 0; }
 .chart { height: auto; aspect-ratio: 600 / 190; }
 .info { width: 32px; height: 32px; }
 .toggle { height: 32px; display: flex; align-items: center; }
+
+/* 25. Owner preview round 2 (sizing/spacing only): bigger hero wordmark
+   in both states (collapsed was 52px with a 56px bottom margin, leaving
+   the card mostly empty), tighter projects-history spacing, and row
+   buttons in one consistent right-edge column. The 3-child project row
+   (projects.js list rows) used the shared 4-column template, stranding
+   its buttons in column 3 with an empty auto column after them; the
+   runs search input was capped at 72ch inside a flex-grown span,
+   stranding Apply filters hundreds of px from the field it acts on. */
+.hero-wordmark-card .chrome-word.wordmark { font-size: clamp(38px, 10vh, 118px); margin-bottom: 12px; }
+.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(34px, 9vh, 84px); margin-bottom: 10px; }
+#projects-history .card-head { margin-bottom: 8px; }
+#projects-history .project-row, #projects-history .run-row { padding-top: 12px; padding-bottom: 12px; }
+#projects-history .project-row:not(:has(> :nth-child(4))) { grid-template-columns: minmax(220px, 1.6fr) minmax(150px, .8fr) auto; }
+#history-query { max-width: none; }

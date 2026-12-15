@@ -439,7 +439,7 @@ window.TS = window.TS || {};
         ? h.emptyState('No runs for this project', 'No training runs were saved for this dataset yet.', h.button('Show all projects', 'history-clear-filter', 'ghost small'))
         : h.emptyState('No training runs yet', 'Runs you start appear here with their real settings and results.');
     const isEmpty = state.total === 0 && !state.runs.length;
-    return `<div class="history-runs" style="margin-top:16px">
+    return `<div class="history-runs" style="margin-top:12px">
       <div class="card-head"><div><div class="label">Runs</div><h2>${esc(title)}</h2></div>
         <span>${f.dataset_stem ? h.button('Show all projects', 'history-clear-filter', 'ghost small') : ''}${isEmpty ? '' : ` <span class="pill">${esc(state.total)} total</span>`}</span></div>
       ${isEmpty ? '' : `<div class="row history-filters" style="align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">

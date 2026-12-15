@@ -95,7 +95,7 @@ window.TS = window.TS || {};
       ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
       ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked:</strong> ${h.esc(b.message)}</div>`).join('')}
       ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning:</strong> ${h.esc(w.message)}</div>`).join('')}`;
-    return `<section class="card">
+    return `<section class="card" id="machine-card">
       <div class="label">Your computer</div>
       <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
       ${ms.unverified ? '<div class="meta">Estimates unverified</div>' : ''}
@@ -119,30 +119,38 @@ window.TS = window.TS || {};
 
   // Honest placeholder while the real measurement is in flight (no mock numbers).
   function checkingCard() {
-    return `<section class="card"><div class="label">Your computer</div>
+    return `<section class="card" id="machine-card"><div class="label">Your computer</div>
       <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`;
   }
 
   async function runPreflight() {
     if (!api.available()) return;
-    const btn = h.$('[data-action="preflight-check"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
-    const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = 'Check readiness now'; } };
+    // Localized loading: swap only the machine card (dot-matrix checking
+    // card in, fresh card out) instead of re-rendering the whole page.
+    const card = h.$('#machine-card');
+    const original = card ? card.outerHTML : '';
+    const restore = () => {
+      const cur = h.$('#machine-card');
+      if (cur && original) cur.outerHTML = original;
+    };
+    if (card) card.outerHTML = checkingCard();
     try {
       const pfRes = await api.preflight();
       if (pfRes.status !== 200 || !pfRes.data) {
         h.toast(`Readiness check failed (status ${pfRes.status}).`);
-        restoreBtn();
+        restore();
         return;
       }
       state.preflight = pfRes.data;
       state.hardware = null;
       await ensureHardware();
-      if (window.TS.shell) window.TS.shell.render();
+      const fresh = h.$('#machine-card');
+      if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight);
+      else if (window.TS.shell) window.TS.shell.render();
       h.toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
     } catch (err) {
       h.toast(`Readiness check failed: ${err && err.message ? err.message : 'unknown error'}`);
-      restoreBtn();
+      restore();
     }
   }
 

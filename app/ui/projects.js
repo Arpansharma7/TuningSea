@@ -193,7 +193,7 @@ window.TS = window.TS || {};
 
   function listSectionHtml() {
     const head = `<div class="card-head"><div><div class="label">${esc(P().listLabel || 'Projects on this computer')}</div><h2>Your projects</h2></div>
-      <span>${segmentHtml()} ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
+      <span>${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${segmentHtml()} ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
     const notice = state.notice
       ? `<div class="ts-banner" role="status"><span>${esc(state.notice)}</span>${h.button('×', 'project-notice-close', 'ghost small')}</div>`
       : '';
@@ -431,6 +431,7 @@ window.TS = window.TS || {};
         return;
       }
       if (state.active && Number(state.active.id) === Number(state.formId)) state.active = res.data;
+      if (state.detail && Number(state.detail.id) === Number(state.formId)) state.detail = { ...state.detail, name };
       closeDialog();
       h.toast(S().projectRenamed || 'Project renamed.');
       await loadProjects();

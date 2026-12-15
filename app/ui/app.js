@@ -404,6 +404,11 @@ window.TS = window.TS || {};
     if (e.target.closest && e.target.closest('#dropzone') && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       window.TS.data.pickFile();
+      return;
+    }
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#project-name')) {
+      const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
+      if (submit) submit.click();
     }
   });
 

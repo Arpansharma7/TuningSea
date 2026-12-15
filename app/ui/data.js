@@ -46,7 +46,7 @@ window.TS = window.TS || {};
       </div>
       <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
       <div class="field"><label for="data-path">${h.esc(S.filePathLabel || 'File path')}</label><input id="data-path" type="text" placeholder="C:\\Users\\you\\questions.csv" autocomplete="off" spellcheck="false"></div>
-      <div class="row" style="margin-top:12px"><span></span><span>${h.button(S.checkFile || 'Check my file', 'data-import')}</span></div>
+      <div class="row" style="margin-top:12px"><span></span><span><span class="meta" id="data-import-status" role="status"></span>${h.button(S.checkFile || 'Check my file', 'data-import')}</span></div>
       <div style="margin-top:10px"><div class="meta">${h.esc(S.goodExamples || '')}</div><div style="margin-top:8px">${h.button(S.templateButton || 'Download a starter template', 'data-template', 'ghost small')}</div></div>`;
   }
 
@@ -69,6 +69,8 @@ window.TS = window.TS || {};
     importing = true;
     const btn = h.$('[data-action="data-import"]');
     if (btn) btn.disabled = true;
+    const statusEl = h.$('#data-import-status');
+    if (statusEl) statusEl.innerHTML = `${h.dotMatrix('wave', 'Checking file')}Checking your file… `;
     state.error = null;
     try {
       const res = await api.importDataset(path);

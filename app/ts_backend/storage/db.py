@@ -21,7 +21,7 @@ from ..observability.logging import get_logger
 logger = get_logger("storage")
 
 # Highest version present in MIGRATIONS.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 class SchemaTooNewError(RuntimeError):
@@ -169,6 +169,9 @@ MIGRATIONS: dict[int, str] = {
     ALTER TABLE exports ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id);
     CREATE INDEX IF NOT EXISTS idx_exports_project ON exports(project_id);
+    """,
+    6: """
+    ALTER TABLE runs ADD COLUMN sample_rows INTEGER;
     """,
 }
 

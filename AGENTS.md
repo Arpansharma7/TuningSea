@@ -47,9 +47,8 @@ register TD-xx), `docs/UI_SPEC.md` (frontend spec), `docs/UI_AUDIT.md`
 ## Product rules (never change)
 
 - The frontend is the spec: backend adapts to the screens, never the reverse.
-- Unbuilt stays visible and honest: sample data marked **Sample** (via
-  `h.sampleBadge()` in `app/ui/helpers.js`), unbuilt actions disabled and
-  labelled **Coming soon**. No fake data, no fake success, no random numbers.
+- Unbuilt stays visible and honest: unbuilt actions disabled and labelled
+  **Coming soon**. No fake data, no sample data, no fake success, no random numbers.
 - No error codes, exception names, or internal IDs are ever shown to users.
 - The launch token and HF token never reach the renderer or preload.
 - CSP in `app/ui/index.html` and the `app/main.cjs` session header stay in

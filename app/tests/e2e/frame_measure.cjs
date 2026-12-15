@@ -2,8 +2,9 @@
 /**
  * Frame acceptance measurements (CTL-FRAME-01): launch dev Electron, emulate
  * each viewport (incl. Windows-scaling DSF spot checks), and assert in the DOM:
- * sidebar flush left, main flush right, left/right/top gutters equal (within
- * 1px, measured to the scrollport padding box), single scroll container, no
+ * sidebar flush left, main flush right, left/top gutters equal (within 1px,
+ * measured to the scrollport padding box) with the right edge full-bleed
+ * (no right padding; content covers to the scrollbar), single scroll container, no
  * horizontal overflow, no clipped headings, hero height clamp, and Projects
  * Next-step/Your-computer above the fold at 1920x1080 and 1366x768.
  *   node tests/e2e/frame_measure.cjs [--port N]
@@ -146,10 +147,10 @@ async function main() {
     check(`${tag} sidebar flush left (<=1px band)`, near(m.sidebar.left, 0), `left=${m.sidebar.left.toFixed(1)}`);
     check(`${tag} main flush right (<=1px band)`, near(m.main.right, m.innerW), `right=${m.main.right.toFixed(1)} innerW=${m.innerW}`);
     if (w >= 769) {
-      check(`${tag} left==right gutter`, near(leftGutter, rightGutter), `${leftGutter.toFixed(1)} vs ${rightGutter.toFixed(1)}`);
+      check(`${tag} right gutter full-bleed (0)`, near(rightGutter, 0), `right=${rightGutter.toFixed(1)}`);
       check(`${tag} left==top gutter`, near(leftGutter, topGutter), `${leftGutter.toFixed(1)} vs ${topGutter.toFixed(1)}`);
     }
-    check(`${tag} main padding L==R==T`, near(m.main.padL, m.main.padR) && near(m.main.padL, m.main.padT), `${m.main.padL}/${m.main.padR}/${m.main.padT}`);
+    check(`${tag} main padding L==T, R=0`, near(m.main.padL, m.main.padT) && near(m.main.padR, 0), `${m.main.padL}/${m.main.padR}/${m.main.padT}`);
     const expectHero = Math.min(240, Math.max(140, Math.round(m.innerH * 0.18)));
     check(`${tag} hero height clamp`, Math.abs(m.hero.height - expectHero) <= 2, `h=${m.hero.height.toFixed(1)} expect~${expectHero}`);
     check(`${tag} single scroll container (main#view)`, m.scrollables.length === 1 && m.scrollables[0].includes('main#view'), m.scrollables.join(','));

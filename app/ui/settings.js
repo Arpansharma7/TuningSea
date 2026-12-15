@@ -10,8 +10,13 @@ window.TS = window.TS || {};
   const h = window.TS.h;
   const api = window.TS.api;
 
-  const state = { cache: null, storage: null, pendingDelete: null, pendingMove: null };
+  const state = {
+    cache: null, storage: null, pendingDelete: null, pendingMove: null,
+    reduceMotion: (() => { try { return localStorage.getItem('tuningsea-reduce-motion') === '1'; } catch { return false; } })(),
+  };
   let tokenBusy = false;
+  let storageLoading = false;
+  let storageInFlight = null;
 
   function invalidate() { state.cache = null; state.storage = null; }
 
@@ -45,7 +50,7 @@ window.TS = window.TS || {};
     const ov = state.storage;
     if (!ov) {
       return `<div class="label" style="margin-top:16px">Storage on this computer</div>
-        <p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`;
+        ${storageLoading ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes…</p>` : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`}`;
     }
     const cats = ov.categories || {};
     const disk = (ov.disk && ov.disk.managed_root) || {};
@@ -62,21 +67,21 @@ window.TS = window.TS || {};
         <div class="storage-size">${h.esc(fmtSize(m.bytes))}</div>
         <div>${m.downloading
           ? '<span class="status">Downloading…</span>'
-          : h.button('Delete', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
+          : h.button('Delete model', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
     const runRows = (ov.runs || []).map((r) => `<div class="storage-row">
         <div><div class="item-title">Run #${h.esc(r.id)} · ${h.esc(r.repo_id)}</div>
         <div class="meta">${h.esc(r.status)} · checkpoints ${h.esc(fmtSize(r.checkpoints_bytes))} · adapter ${h.esc(fmtSize(r.adapter_bytes))} · ${h.esc(r.path || '')}${r.shared_output ? ' · shares its folder with a resumed run' : ''}</div></div>
         <div class="storage-size">${h.esc(fmtSize(r.bytes))}</div>
         <div>${r.active
           ? '<span class="status blocked" title="Stop or pause this run before deleting it">Running</span>'
-          : h.button('Delete', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
+          : h.button('Delete run', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
     const exportRows = (ov.exports || []).map((e) => `<div class="storage-row">
         <div><div class="item-title">Export #${h.esc(e.id)} · ${h.esc(e.kind)} · run #${h.esc(e.run_id)}</div>
         <div class="meta">${h.esc(e.status)} · ${h.esc(e.dest_path || '')}</div></div>
         <div class="storage-size">${h.esc(fmtSize(e.bytes))}</div>
         <div>${e.active
           ? '<span class="status">In progress</span>'
-          : h.button('Delete', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
+          : h.button('Delete export', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
     const listBlock = (title, rows, empty) => `<div class="label" style="margin-top:14px">${h.esc(title)}</div>${rows || `<p class="muted">${h.esc(empty)}</p>`}`;
     const backups = (cats.database && cats.database.backups) || ov.backups || null;
     const backupFiles = backups && Array.isArray(backups.files) ? backups.files : [];
@@ -86,13 +91,14 @@ window.TS = window.TS || {};
       : backupFiles.reduce((sum, f) => sum + Number(f.bytes || 0), 0);
     const backupsRow = `<div class="storage-row"><div><div class="item-title">Database backups</div>
         <div class="meta">${backupCount} backup${backupCount === 1 ? '' : 's'} · ${h.esc(fmtSize(backupBytes))} total${backupFiles.length ? ` · newest ${h.esc(fmtDateTime(backupFiles[0].modified_at))} · oldest ${h.esc(fmtDateTime(backupFiles[backupFiles.length - 1].modified_at))}` : ''}<br>
-        A backup can contain saved test answers from evaluations. Backups are never deleted automatically — “Delete old backups” removes all but the newest, and only when you confirm.</div></div>
+        May contain saved test answers; backups are never deleted automatically — “Delete old backups” keeps only the newest, and only when you confirm.</div></div>
         <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
         <div>${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div></div>`;
     return `<div class="label" style="margin-top:16px">Storage on this computer</div>
       <div class="meta">App data folder: ${h.esc(ov.managed_root || '')}<br>
       ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: ${h.esc(ov.data_directory)}<br>` : ''}
       Total counted: <strong>${h.esc(fmtSize(ov.total_bytes))}</strong>${disk.free_bytes != null ? ` · ${h.esc(fmtSize(disk.free_bytes))} free on that drive` : ''}</div>
+
       ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? ` · includes ${fmtSize(cats.runtime.temp_bytes)} of temp download files` : '')}
       ${catRow('models')}
       ${catRow('runs', cats.runs ? ` · checkpoints ${fmtSize(cats.runs.checkpoints_bytes)}, adapters ${fmtSize(cats.runs.adapters_bytes)}` : '')}
@@ -114,24 +120,37 @@ window.TS = window.TS || {};
       ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
       : '<div class="meta">Using the default location.</div>';
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
+    const themeNow = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    const startRoute = (() => { try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; } })();
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
-    return `<div class="page">
+    return `<div class="page settings-page">
       ${h.pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
       <div class="grid">
         <section class="card span-8">
           <div class="label">Mode</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Guided is the step-by-step path. Advanced screens stay available either way — the Guided sidebar item always opens the guided steps.${mode === 'advanced' ? ' Changing advanced settings is safe: Guided keeps working with your choices.' : ''}</span>
+            <span class="muted">Guided (Simple): the step-by-step path. Advanced: every option on one screen.</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
-          <div class="label" style="margin-top:14px">Privacy and reliability</div>
+          <div class="label" style="margin-top:14px">Appearance</div>
+          <div class="row" style="margin:10px 0">
+            <span class="muted">Dark or light theme.</span>
+            <span>${h.button('Dark', 'theme-set-dark', themeNow === 'dark' ? 'small' : 'ghost small')} ${h.button('Light', 'theme-set-light', themeNow === 'light' ? 'small' : 'ghost small')}</span>
+          </div>
+          ${mode === 'simple' ? `<div class="label" style="margin-top:14px">When TuningSea opens</div>
+          <div class="row" style="margin:10px 0">
+            <span class="muted">Show this screen first.</span>
+            <span>${h.button('Projects', 'start-route-projects', startRoute === 'projects' ? 'small' : 'ghost small')} ${h.button('Guided', 'start-route-guided', startRoute === 'guided' ? 'small' : 'ghost small')}</span>
+          </div>
+          <div class="setting-row"><div><div class="item-title">Reduce motion</div><div class="muted">Turn off the animated waves and shimmer.</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
+          ${mode === 'advanced' ? `<div class="label" style="margin-top:14px">Privacy and reliability</div>
           ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
           ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
           ${privacyRow('Save recovery points automatically', 'Save training progress so interrupted runs can resume.')}
-          ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}
-          ${hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
-          <div class="meta">Some models need permission from Hugging Face. Create a free token at huggingface.co/settings/tokens and paste it here. It is stored encrypted in this computer's secure store, never shown again, and never written to logs.</div>
+          ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}` : ''}
+          ${mode === 'advanced' && hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
+          <div class="meta">Some models need permission from Hugging Face. Create a token at huggingface.co/settings/tokens and paste it here. It is stored encrypted and never shown again.</div>
           <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
           <div class="meta" id="token-status"></div>` : ''}
           <div class="label" style="margin-top:14px">Storage location</div>
@@ -139,27 +158,27 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets, exports and new training outputs live here. Downloaded models, the app database, caches, and the training runtime live in the app data folder below. ${sameStorageRoot ? '“Move data folder” below moves that app data folder to another drive, including the datasets, exports and training outputs inside it.' : '“Move data folder” below moves only the app data folder. Because the folder above is different, datasets, exports and training outputs stay where they are.'}</div>
+          <div class="meta">Models, the database and caches stay in the app data folder.${mode === 'advanced' ? (sameStorageRoot ? ' “Move data folder” below moves everything together.' : ' “Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.') : ''}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
-          <div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
+          ${mode === 'advanced' ? `<div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
           <div class="row" style="margin:8px 0">
-            <span class="muted">Older checkpoints take gigabytes. Keeping only the last one frees space after each finished run; the trained adapter is always kept.</span>
+            <span class="muted">Older checkpoints take gigabytes. Keeping only the last frees space after each run; the trained adapter is always kept.</span>
             <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
           </div>
-          ${storagePanelHtml()}
-          <div class="label" style="margin-top:16px">Move data folder (another drive)</div>
+          <div id="settings-storage">${storagePanelHtml()}</div>` : ''}
+          ${mode === 'advanced' ? `<div class="label" style="margin-top:16px">Move data folder (another drive)</div>
           <div class="field" style="margin-top:8px">
             <label for="storage-new-location">New folder for the app data above</label>
             <input id="storage-new-location" type="text" value="${h.esc(s.managed_root || s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Moving copies the app data folder (models, app database, caches and training runtime) to the new folder, verifies every file, then removes the old copy. Datasets, exports and new training outputs move only when they are inside that app data folder; a separate folder above stays where it is. Nothing is deleted until the copy checks out, and training/exports/downloads must not be running.</div>
+          <div class="meta">Copies the app data folder to the new folder, verifies every file, then removes the old copy. Nothing is deleted until the copy checks out — stop training, exports and downloads first.</div>
           <div class="meta" id="storage-disk-result" role="status"></div>
           <div style="margin-top:10px">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
-          <div style="margin-top:16px">${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</div>
+          <div class="label" style="margin-top:16px">Diagnostics</div>${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}` : ''}
         </section>
-        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
+        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, true) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>
     </div>`;
   }
@@ -183,11 +202,17 @@ window.TS = window.TS || {};
   }
 
   async function loadStorage() {
-    try {
-      const res = await api.storage();
-      if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
-    } catch { state.storage = null; }
-    return state.storage;
+    if (storageInFlight) return storageInFlight;
+    storageLoading = true;
+    storageInFlight = (async () => {
+      try {
+        const res = await api.storage();
+        if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
+      } catch { state.storage = null; }
+      finally { storageLoading = false; storageInFlight = null; }
+      return state.storage;
+    })();
+    return storageInFlight;
   }
 
   async function renderSettings() {
@@ -200,6 +225,7 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    let storagePromise = null;
     try {
       if (!state.cache) {
         const res = await api.getSettings();
@@ -208,9 +234,9 @@ window.TS = window.TS || {};
           state.cache = cacheFrom(res.data);
           if (res.data.mode && window.TS.guided) window.TS.guided.state.mode = res.data.mode === 'advanced' ? 'advanced' : 'simple';
         } else {
-          view.innerHTML = h.messageScreen('Settings unavailable',
-            `<p class="muted">The backend answered with status ${h.esc(res.status)} instead of your settings.</p>
-             ${h.button('Try again', 'settings-retry')}`);
+          view.innerHTML = h.messageScreen('Settings could not be loaded',
+            `<p class="muted">Your settings could not be read from the local service.</p>
+             ${h.button('Retry loading settings', 'settings-retry')}`);
           h.finishRender(view);
           return;
         }
@@ -224,18 +250,27 @@ window.TS = window.TS || {};
       if (h.isStale(generation)) return;
       await window.TS.machine.ensureHardware().catch(() => null);
       if (h.isStale(generation)) return;
-      await loadStorage();
-      if (h.isStale(generation)) return;
+      storagePromise = ((window.TS.guided && window.TS.guided.state.mode) || 'simple') === 'advanced' ? loadStorage() : null;
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
     } catch (err) {
       if (h.isStale(generation)) return;
       const msg = err && err.message ? String(err.message) : 'unknown error';
       view.innerHTML = h.messageScreen("Can't reach local backend",
         `<p class="muted">TuningSea couldn't reach its local backend, so your settings can't be loaded.</p>
-         ${h.button('Restart local backend', 'backend-retry')}
+         ${h.button('Restart local service', 'backend-retry')}
          <details><summary>Details</summary><pre>${h.esc(msg)}</pre></details>`);
     }
     h.finishRender(view);
+    // Storage sizes walk the data folder (seconds on a large library);
+    // paint first and fill them in when ready instead of blocking the
+    // whole screen on them.
+    if (storagePromise && h.$('#settings-storage')) {
+      storagePromise.then(() => {
+        if (h.isStale(generation)) return;
+        const el = h.$('#settings-storage');
+        if (el) el.innerHTML = storagePanelHtml();
+      });
+    }
   }
 
   async function saveSettings() {
@@ -262,7 +297,7 @@ window.TS = window.TS || {};
       }
       const detail = res.data && res.data.error && res.data.error.message
         ? res.data.error.message
-        : `The backend answered with status ${res.status}.`;
+        : 'The change could not be saved. Try again.';
       showError(detail);
       if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
     } catch (err) {
@@ -402,6 +437,14 @@ window.TS = window.TS || {};
       }
       if (api.ok(res) && res.data) {
         h.toast(`Deleted. Freed ${fmtSize(res.data.freed_bytes)}.`);
+        if (pending.kind === 'run') {
+          if (window.TS.history && window.TS.history.state && window.TS.history.state.detail
+            && Number(window.TS.history.state.detail.id) === Number(pending.id)) window.TS.history.state.detail = null;
+          if (window.TS.projects) {
+            window.TS.projects.loadProjects();
+            if (window.TS.projects.state.detailId != null && typeof window.TS.projects.refreshDetail === 'function') window.TS.projects.refreshDetail();
+          }
+        }
       } else {
         h.toast((res.data && res.data.error && res.data.error.message) || 'Delete could not be completed.');
       }
@@ -509,6 +552,23 @@ window.TS = window.TS || {};
     showFirstRunWizard(settingsData);
   }
 
+  function setTheme(theme) {
+    h.applyTheme(theme === 'light' ? 'light' : 'dark');
+    renderSettings();
+  }
+
+  function setStartRoute(route) {
+    try { localStorage.setItem('tuningsea-start-route', route === 'guided' ? 'guided' : 'projects'); } catch { /* ignore */ }
+    renderSettings();
+  }
+
+  function setReduceMotion(on) {
+    state.reduceMotion = Boolean(on);
+    try { localStorage.setItem('tuningsea-reduce-motion', on ? '1' : '0'); } catch { /* ignore */ }
+    document.documentElement.classList.toggle('reduce-motion', Boolean(on));
+    renderSettings();
+  }
+
   async function saveToken() {
     if (tokenBusy) return;
     const input = h.$('#hf-token');
@@ -536,7 +596,7 @@ window.TS = window.TS || {};
   }
 
   window.TS.settings = {
-    state, invalidate, renderSettings, saveSettings, saveToken, showError,
+    state, invalidate, renderSettings, saveSettings, saveToken, showError, setTheme, setStartRoute, setReduceMotion,
     fmtSize, storagePanelHtml, loadStorage, setKeepCheckpoints,
     openStorageFolder, chooseFolder, diskCheck, confirmMove, doMove,
     confirmDelete, doDelete, confirmDeleteOldBackups, doDeleteOldBackups,

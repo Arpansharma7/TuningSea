@@ -21,6 +21,7 @@ window.TS = window.TS || {};
     error: '',
     notice: '',
     segment: '0',
+    segmentCache: {},
     hasArchived: false,
     detailId: null,
     detail: null,
@@ -32,6 +33,11 @@ window.TS = window.TS || {};
     deleteMode: 'list_only',
     pendingImport: null,
   };
+
+  // Project loading animations stay up at least this long (owner pack):
+  // fast local answers should not flash the loader for a split second.
+  const LOADING_MIN_MS = 2500;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function P() {
     return (window.STRINGS && window.STRINGS.projects) || {};
@@ -80,7 +86,8 @@ window.TS = window.TS || {};
 
   // --- loading --------------------------------------------------------- //
 
-  async function loadProjects() {
+  async function loadProjects(opts) {
+    const minMs = opts && opts.minDuration === false ? 0 : LOADING_MIN_MS;
     if (!api.available() || typeof api.projects !== 'function') {
       state.error = P().loadError || 'Could not load your projects.';
       return state.projects;
@@ -88,32 +95,65 @@ window.TS = window.TS || {};
     if (state.loading) return state.projects;
     state.loading = true;
     state.error = '';
+    const startedAt = Date.now();
+    if (state.loaded) refreshHost();
     try {
-      const res = await api.projects(state.segment);
-      if (res && res.status === 200 && res.data) {
-        state.projects = Array.isArray(res.data.projects) ? res.data.projects : [];
-        state.activeId = res.data.active_project_id == null ? null : Number(res.data.active_project_id);
-        state.active = state.projects.find((p) => Number(p.id) === state.activeId) || state.active || null;
-        if (state.segment === '0' && state.projects.length === 0) {
-          const archivedRes = await api.projects('1');
-          state.hasArchived = Boolean(
-            archivedRes && archivedRes.status === 200 && archivedRes.data
-            && Array.isArray(archivedRes.data.projects) && archivedRes.data.projects.length > 0,
-          );
-        } else if (state.segment === '1') {
-          state.hasArchived = state.projects.length > 0;
+      // A segment switch mid-flight discards the stale result and
+      // refetches the current segment instead of painting it.
+      for (;;) {
+        const seg = state.segment;
+        const res = await api.projects(seg);
+        if (state.segment !== seg) continue;
+        if (res && res.status === 200 && res.data) {
+          state.projects = Array.isArray(res.data.projects) ? res.data.projects : [];
+          state.activeId = res.data.active_project_id == null ? null : Number(res.data.active_project_id);
+          state.active = state.projects.find((p) => Number(p.id) === state.activeId) || state.active || null;
+          if (seg === '0' && state.projects.length === 0) {
+            const archivedRes = await api.projects('1');
+            if (state.segment !== seg) continue;
+            state.hasArchived = Boolean(
+              archivedRes && archivedRes.status === 200 && archivedRes.data
+              && Array.isArray(archivedRes.data.projects) && archivedRes.data.projects.length > 0,
+            );
+          } else if (seg === '1') {
+            state.hasArchived = state.projects.length > 0;
+          }
+          state.loaded = true;
+          state.segmentCache[seg] = { projects: state.projects, activeId: state.activeId, hasArchived: state.hasArchived };
+        } else {
+          state.error = errorMessage(res, P().loadError || 'Could not load your projects.');
         }
-        state.loaded = true;
-      } else {
-        state.error = errorMessage(res, P().loadError || 'Could not load your projects.');
+        break;
       }
     } catch {
       state.error = P().loadError || 'Could not load your projects.';
     } finally {
       state.loading = false;
     }
+    const waitMs = minMs - (Date.now() - startedAt);
+    if (waitMs > 0) await sleep(waitMs);
     refreshHost();
     return state.projects;
+  }
+
+  // Segment switches are instant when that segment was loaded before:
+  // paint the cached list, then silently revalidate in the background
+  // (no loader floor — the minimum hold is for initial/refresh loads).
+  function showSegment(seg) {
+    state.segment = seg === '1' ? '1' : '0';
+    const cached = state.segmentCache[state.segment];
+    if (cached) {
+      state.projects = cached.projects;
+      state.activeId = cached.activeId;
+      state.active = state.projects.find((p) => Number(p.id) === Number(state.activeId)) || state.active || null;
+      state.hasArchived = cached.hasArchived;
+      state.loaded = true;
+      state.error = '';
+      refreshHost();
+    } else {
+      state.loaded = false;
+    }
+    loadProjects({ minDuration: false });
   }
 
   async function ensureActive() {
@@ -143,16 +183,10 @@ window.TS = window.TS || {};
     return res.data;
   }
 
-  async function openInGuided(id) {
-    try {
-      await setActiveProject(Number(id));
-    } catch (err) {
-      h.toast(err && err.message ? err.message : 'Could not open that project.');
-      return;
-    }
-    await loadProjects();
-    if (window.TS.guided) window.TS.guided.state.step = window.TS.guided.entryStep();
-    if (window.TS.shell) window.TS.shell.navigate('guided');
+  async function startTuning(id) {
+    try { await setActiveProject(Number(id)); } catch { /* form still opens for this project below */ }
+    if (window.TS.training && window.TS.training.state) window.TS.training.state.showNewRunForm = true;
+    if (window.TS.shell) window.TS.shell.navigate('runs');
   }
 
   // --- list / detail HTML ---------------------------------------------- //
@@ -186,25 +220,34 @@ window.TS = window.TS || {};
       <div>${projectStatus(project)}</div>
       <div>
         ${h.button(P().open || 'Open', `project-open:${project.id}`, 'ghost small')}
-        ${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${project.id}`, 'ghost small')}
+        ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'ghost small')}
       </div>
     </div>`;
   }
 
   function listSectionHtml() {
     const head = `<div class="card-head"><div><div class="label">${esc(P().listLabel || 'Projects on this computer')}</div><h2>Your projects</h2></div>
-      <span>${segmentHtml()} <span class="pill">${esc(P().storedLocally || 'Stored locally')}</span> ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
+      <span>${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${segmentHtml()} ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
     const notice = state.notice
       ? `<div class="ts-banner" role="status"><span>${esc(state.notice)}</span>${h.button('×', 'project-notice-close', 'ghost small')}</div>`
       : '';
+    // An opened project replaces the whole list until Close: no other
+    // project rows render underneath its detail in this segment.
+    const detailHere = state.detailId != null && (() => {
+      if (state.detail) return Boolean(state.detail.archived) === (state.segment === '1');
+      const listed = state.projects.find((p) => Number(p.id) === Number(state.detailId));
+      return !listed || Boolean(listed.archived) === (state.segment === '1');
+    })();
     let body = '';
-    if (!state.loaded && !state.error) {
+    if (detailHere) {
+      body = '';
+    } else if (!state.loaded && !state.error) {
       body = `<p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects…</p>`;
       if (!state.loading) loadProjects();
     } else if (state.error) {
-      body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Try again', 'project-retry', 'ghost small')}</div>`;
+      body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Reload projects', 'project-retry', 'ghost small')}</div>`;
     } else if (state.projects.length) {
-      body = state.projects.map(projectRowHtml).join('');
+      body = state.projects.filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId)).map(projectRowHtml).join('');
     } else if (state.segment === '1') {
       body = h.emptyState(P().noArchivedTitle || 'Nothing archived', P().noArchivedBody || '');
     } else if (state.hasArchived) {
@@ -225,6 +268,14 @@ window.TS = window.TS || {};
 
   function detailHtml() {
     if (state.detailId == null) return '';
+    // A detail opened from the other segment's list must not render
+    // under this segment (e.g. an active project under Archived).
+    if (state.detail) {
+      if (Boolean(state.detail.archived) !== (state.segment === '1')) return '';
+    } else {
+      const listed = state.projects.find((p) => Number(p.id) === Number(state.detailId));
+      if (listed && Boolean(listed.archived) !== (state.segment === '1')) return '';
+    }
     if (state.detailLoading || !state.detail) {
       return `<div class="history-detail" id="project-detail"><p class="muted">${h.dotMatrix('scan', 'Loading project')}Loading project…</p></div>`;
     }
@@ -239,22 +290,18 @@ window.TS = window.TS || {};
         <div><div class="item-title">Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
         <div class="meta">${esc(r.dataset_stem || '—')} · ${esc(fmtDate(r.started_at))}</div></div>
         <div><span class="status ${r.status === 'completed' ? 'complete' : r.status === 'failed' ? 'blocked' : ''}">${esc(r.status || '—')}</span></div>
-        <span></span>${h.button('Details', `history-detail:${r.id}`, 'ghost small')}</div>`).join('');
+        <span></span>${h.button('View details', `project-run-open:${r.id}`, 'ghost small')}</div>`).join('');
     const exports = (d.exports || []).map((e) => `<div class="project-row">
         <div><div class="item-title">${esc(e.kind || 'Export')} #${esc(e.id)}</div>
         <div class="meta">${esc(e.dest_path || '—')}</div></div>
         <div><span class="status ${e.status === 'completed' ? 'complete' : ''}">${esc(e.status || '—')}</span></div>
         <span></span><span class="meta">${esc(fmtSize(e.size_bytes))}</span></div>`).join('');
     return `<div class="history-detail" id="project-detail">
-      <div class="card-head"><div><div class="label">${esc(P().listLabel || 'Projects on this computer')}</div><h2>${esc(d.name)}</h2>
+      <div class="card-head"><div><h2>${esc(d.name)}</h2>
         <div class="meta">${esc(goalLabel(d.goal))}${d.dataset_stem ? ` · ${esc(d.dataset_stem)}` : ''}${d.archived ? ` · ${esc(P().segmentArchived || 'Archived')}` : ''}</div></div>
-        <span>${h.button(P().openGuided || 'Open in Guided', `project-open-guided:${d.id}`, 'ghost small')}
-        ${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}
-        ${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}
-        ${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}
-        ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
+        <span>${h.button('Start tuning', `project-start-tuning:${d.id}`)}<details class="details proj-actions"><summary>More</summary><div class="proj-actions-menu">${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}</div></details> ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
       <div class="label">${esc(P().detailSteps || 'Steps')}</div>
-      <div class="steps" aria-label="Project steps">${stepsHtml}</div>
+      <div class="steps" style="grid-template-columns:repeat(3,1fr)" aria-label="Project steps">${stepsHtml}</div>
       <div class="label" style="margin-top:14px">${esc(P().detailRuns || 'Runs')}</div>
       ${runs || `<p class="meta">${esc(P().noRunsForProject || '')}</p>`}
       <div class="label" style="margin-top:14px">${esc(P().detailExports || 'Exports')}</div>
@@ -281,12 +328,52 @@ window.TS = window.TS || {};
       state.detailLoading = false;
     }
     await loadProjects();
+    const opened = h.$('#project-detail');
+    if (opened) opened.scrollIntoView({ block: 'start' });
   }
 
   function closeDetail() {
     state.detailId = null;
     state.detail = null;
     refreshHost();
+    const host = h.$('#projects-history');
+    if (host) host.scrollIntoView({ block: 'start' });
+  }
+
+  // Silent refetch of the open detail (no loading placeholder): used on
+  // Projects mount and after a run is deleted elsewhere, so a deleted
+  // run never lingers as a stale copy under the project.
+  async function refreshDetail() {
+    if (state.detailId == null) return;
+    try {
+      const res = await api.projectItem(Number(state.detailId));
+      if (res && res.status === 200 && res.data) state.detail = res.data;
+    } catch { /* keep current detail copy */ }
+    refreshHost();
+  }
+
+  // A run clicked in the project detail opens on the Runs page as the
+  // current job (with its rich detail), so resume/continue lives there.
+  async function openRun(id) {
+    const runId = Number(id);
+    let job = null;
+    try {
+      const res = await api.trainingJob(runId);
+      if (res && res.status === 200 && res.data) job = res.data;
+    } catch { /* toast below */ }
+    if (!job) {
+      h.toast('Could not load that run. Try again.');
+      if (state.detailId != null) refreshDetail();
+      return;
+    }
+    if (window.TS.history && typeof window.TS.history.loadDetail === 'function') {
+      try { await window.TS.history.loadDetail(runId); } catch { /* job panel still shows the run */ }
+    }
+    if (job.project_id != null) {
+      try { await setActiveProject(Number(job.project_id)); } catch { /* job panel still shows the run */ }
+    }
+    if (window.TS.training && window.TS.training.state) window.TS.training.state.job = job;
+    if (window.TS.shell) window.TS.shell.navigate('runs');
   }
 
   // --- Guided banner ---------------------------------------------------- //
@@ -412,6 +499,7 @@ window.TS = window.TS || {};
         return;
       }
       if (state.active && Number(state.active.id) === Number(state.formId)) state.active = res.data;
+      if (state.detail && Number(state.detail.id) === Number(state.formId)) state.detail = { ...state.detail, name };
       closeDialog();
       h.toast(S().projectRenamed || 'Project renamed.');
       await loadProjects();
@@ -661,10 +749,13 @@ window.TS = window.TS || {};
     activeProject,
     ensureActive,
     loadProjects,
+    showSegment,
     setActiveProject,
-    openInGuided,
+    startTuning,
     openDetail,
     closeDetail,
+    openRun,
+    refreshDetail,
     listSectionHtml,
     detailHtml,
     bannerHtml,

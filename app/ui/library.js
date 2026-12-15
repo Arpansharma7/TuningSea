@@ -47,7 +47,7 @@ window.TS = window.TS || {};
         ? ` ${h.button(plain ? (h.simple().saveCopyButton || 'Save a copy of my model') : 'Export adapter instead', `library-export:adapter:${record.run_id}`, 'small')}`
         : '';
       const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
-      return `<span class="status blocked">${esc(status)}</span> <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}${del}`;
+      return `<span class="status blocked">${status === 'failed' ? 'Failed' : 'Canceled'}</span> <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}${del}`;
     }
     const active = ACTIVE.includes(status);
     const label = status === 'queued' ? 'Waiting to start'
@@ -226,7 +226,7 @@ window.TS = window.TS || {};
       <div data-export-panel="${esc(item.run_id)}:merged">${exportStatusHtml(mergedRecord, false)}</div>
       <div class="label" style="margin-top:14px">Export formats</div>
       <div class="row" style="margin-top:6px"><span>${h.comingSoonButton('GGUF', 'ghost small')}</span><span>${h.comingSoonButton('Ollama', 'ghost small')}</span><span>${h.comingSoonButton('Local API', 'ghost small')}</span></div>
-      <p class="meta">GGUF, Ollama, and Local API outputs are not part of the training engine's exports yet. Adapter (LoRA) and merged Safetensors above are real today.</p>
+      <p class="meta">GGUF, Ollama and Local API are coming soon. Adapter (LoRA) and merged Safetensors above are available today.</p>
     </section>`;
   }
 
@@ -246,15 +246,15 @@ window.TS = window.TS || {};
         <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
         <div>${esc(sizeGb)}</div>
         <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta">${esc(i.output_dir)}</div>` : ''}</div>
-        ${usable ? h.button(i.run_id === state.selectedRunId ? 'Selected' : 'Open', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
+        ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Use this model', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
       </div>`;
     }).join('');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Saved models', 'Library', 'Use completed model versions locally, ask them questions, or export them to another tool.')}
+      ${h.pageHead('Saved models', 'Library', '')}
       <div class="grid">
         <section class="card span-12">
           <div class="card-head"><div><div class="label">Saved versions</div><h2>${state.items.length} saved model${state.items.length === 1 ? '' : 's'}</h2></div><span class="pill">Stored locally</span></div>
-          ${state.items.length ? rows : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here with a real path and size.')}
+          ${state.items.length ? rows : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here.')}
         </section>
         ${item && item.adapter && item.adapter.usable ? chatPanelHtml(item) : ''}
         ${item && item.adapter && item.adapter.usable ? exportCardHtml(item) : ''}

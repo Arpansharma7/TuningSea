@@ -59,7 +59,7 @@ window.TS = window.TS || {};
     const busy = ['downloading', 'installing', 'smoke_testing'].includes(s.state);
     if (state.consent && !busy) {
       return `<div class="meta">This downloads about ${runtimeSize(state.consent.total)} and needs internet. You can stop and continue later — it resumes where it stopped.</div>
-        <div class="row"><span></span><span>${h.button('Download', 'runtime-confirm', 'small')} ${h.button('Cancel', 'runtime-cancel', 'ghost small')}</span></div>`;
+        <div class="row"><span></span><span>${h.button('Download runtime', 'runtime-confirm', 'small')} ${h.button('Cancel', 'runtime-cancel', 'ghost small')}</span></div>`;
     }
     if (busy) {
       return `<div class="meta">${s.state === 'installing' ? h.dotMatrix('spiral', 'Installing') : ''}${h.esc(runtimeLine())}</div>${h.meter(s.percent || 0, true, `Download progress: ${s.percent || 0}%`)}

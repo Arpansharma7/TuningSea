@@ -256,7 +256,6 @@ main { min-width: 0; }
    1. @font-face for vendored Archivo 800 (stretch 125%) and Space Mono
       400/700 (latin + latin-ext woff2 in assets/fonts/, OFL licences beside
       them) — replaces the original Google Fonts <link> under a 'self' CSP.
-   2. .sample-badge — marks sample/unbuilt content ("Sample" pill).
    3. .button:disabled — disabled "Coming soon" controls.
    4. .form-error — inline form validation message (Settings).
    5. .message-screen — full-width status/error cards that never clip.
@@ -326,7 +325,6 @@ main { min-width: 0; }
 }
 
 /* 2-7. Restored-app components (see banner list) */
-.sample-badge { border-color: var(--hi); color: var(--hi); font-weight: 700; }
 .button:disabled { opacity: .45; cursor: not-allowed; }
 .form-error { color: var(--hi); font-weight: 700; }
 .message-screen { display: flex; flex-direction: column; justify-content: flex-start; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
@@ -480,7 +478,7 @@ main { min-height: 0; }
 .hero-wordmark-card .chrome-word {
   position: relative;
   z-index: 1;
-  /* Sit above centre so the wave crest passes below the wordmark baseline. */
+  /* Sit above centre so the wave crest crosses behind the wordmark. */
   margin-block: auto 56px;
 }
 .dh-wave-deep,
@@ -676,7 +674,7 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
 
 /* 13c. Foundation components (adopted by screens in Phases 2-5; unused in
    Phase 1 except where a screen already matches). No hex here by design. */
-.ts-badge-sample, .ts-badge-soon {
+.ts-badge-soon {
   display: inline-block;
   margin: 4px 4px 0 0;
   padding: 3px 10px;
@@ -851,10 +849,6 @@ h1, h2, h3 { font-weight: 600; }
    controls keep their borders; job/steps/chart inherit sections 16-17. */
 .log { background: var(--surface-sunken); border-radius: var(--radius-control); padding: var(--space-3); }
 
-/* 20. De-box Data: Sample badge becomes tint-only (tag identity from fill,
-   weight and text); dropzone dashed outline kept as a drop control. */
-.sample-badge { border: 0; background: var(--surface-sunken); }
-
 /* 21. De-box Models/status: status dots are filled discs (currentColor),
    no ring; fit text beside them carries the meaning. Meters and Download
    buttons (controls) unchanged. */
@@ -909,3 +903,117 @@ main#view { min-width: 0; padding: var(--page-pad); }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .sidebar { padding: calc(var(--page-pad) / 2) var(--page-pad); }
 }
+
+/* 24. UI geometry audit (measured in the running app at the default
+   1440x900 window; layout/sizing only, no colour/type/copy changes):
+   - the section 8 main max-height cap predates the titlebar removal in
+     section 23, leaving a 90px dead strip under main (810px of 900px);
+     main now fills the workspace height like the sidebar does.
+     Main also drops its right padding (owner: content covers the whole
+     width to the right edge/scrollbar instead of stopping a gutter
+     short); left and top gutters are unchanged.
+   - the Settings Mode segmented buttons wrapped onto two rows because
+     their flex span shrank below content width (157px for 211px of
+     buttons); the button group no longer shrinks.
+   - a card after a span-8 card no longer stretches to the long sibling's
+     height (the Settings "Your computer" card was 2201px tall for ~230px
+     of content); span-4 rows keep equal heights via stretch.
+   - charts keep their 600x190 viewBox aspect at any width instead of a
+     fixed 180px height letterboxing inside wide cards.
+   - info targets reach 32x32px and toggle tracks 32px tall (knobs stay
+     16px circles, centred; travel unchanged). */
+main#view { max-height: none; padding-right: 0; }
+.card .row > span.muted + span { flex: none; }
+.grid > .card.span-8 + .card { align-self: start; }
+.chart { height: auto; aspect-ratio: 600 / 190; }
+.info { width: 32px; height: 32px; }
+.toggle { height: 32px; display: flex; align-items: center; }
+
+/* 25. Owner preview round 2 (sizing/spacing only): bigger hero wordmark
+   in both states (collapsed was 52px with a 56px bottom margin, leaving
+   the card mostly empty), tighter projects-history spacing, and row
+   buttons in one consistent right-edge column. The 3-child project row
+   (projects.js list rows) used the shared 4-column template, stranding
+   its buttons in column 3 with an empty auto column after them; the
+   runs search input was capped at 72ch inside a flex-grown span,
+   stranding Apply filters hundreds of px from the field it acts on. */
+.hero-wordmark-card .chrome-word.wordmark { font-size: clamp(38px, 10vh, 118px); margin-bottom: 12px; }
+.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(34px, 9vh, 84px); margin-bottom: 10px; }
+#projects-history .card-head { margin-bottom: 8px; }
+#projects-history .project-row, #projects-history .run-row { padding-top: 12px; padding-bottom: 12px; }
+#projects-history .project-row:not(:has(> :nth-child(4))) { grid-template-columns: minmax(220px, 1.6fr) minmax(150px, .8fr) auto; }
+#history-query { max-width: none; }
+
+/* 26. Sample-data removal (R-049, owner-directed): the .sample-badge and
+   .ts-badge-sample styles were removed above with the sampleBadge()
+   helper; there is no Sample UI left to style. The job panel steps
+   strip (training.js) now shows only the Train step, hence no CSS here:
+   its container sets the single column inline. */
+
+/* 27. Detailed activity on demand (R-050): the run log lives in a
+   closed details until the user asks for it; when opened it scrolls
+   in a capped pane instead of growing the page. */
+#run-log { max-height: 320px; overflow: auto; margin-top: 8px; }
+
+/* 28. Settings simplification (R-050, owner-directed): small text on
+   the Settings screen only is bumped one step (12px labels/meta and
+   details summaries -> 13px, row titles 14px -> 15px); the long
+   explanations were trimmed in settings.js and the storage and
+   diagnostics detail lists collapse behind summaries there. */
+.settings-page .label, .settings-page .meta, .settings-page .details summary { font-size: 13px; }
+.settings-page .item-title { font-size: 15px; }
+
+/* 29. Project-detail actions + nav hover (R-054, owner-directed):
+   one primary action and a quiet More menu instead of five buttons
+   in a row; the detail block is set apart from the list head; the
+   active nav item keeps its colours on hover in both themes (the
+   section 16 hover background otherwise wins over the active
+   background while the text keeps the active colour, making the
+   current page's icon/label vanish). */
+#project-detail { border-top: 1px solid var(--divider); margin-top: 24px; padding-top: 20px; }
+.proj-actions { position: relative; display: inline-block; margin: 0 4px; vertical-align: top; }
+.proj-actions > summary { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid var(--outline); border-radius: var(--r-control); background: transparent; color: var(--fg); font: inherit; font-weight: 700; list-style: none; cursor: pointer; }
+.proj-actions > summary::-webkit-details-marker { display: none; }
+.proj-actions-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 4px; min-width: 190px; padding: 8px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--shadow-card); }
+.proj-actions-menu .button { width: 100%; justify-content: flex-start; }
+.nav-item.active:hover { background: var(--active); color: var(--on-active); }
+
+/* 30. Icon system (R-060, owner-directed): nav/brand glyphs redrawn on
+   one 24px grid at a single stroke weight; filled play/bars/knobs where
+   stroke turns to mud at 22px (see index.html). */
+.nav-item svg { stroke-width: 1.8; }
+
+/* 31. Round 15 (owner-directed): the Next-step card no longer stretches
+   to the machine card's expanded height in the Projects hero row, and
+   the machine details scroll in a capped pane instead of growing the
+   row; the reduce-motion preference (Settings, Simple) stills all
+   animation in-session. */
+#next-step-card { align-self: start; }
+#machine-card details { max-height: 420px; overflow: auto; }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+
+/* 32. Projects hero-row reshape (R-062, owner-directed): Your projects
+   takes the Next-step card's width (span 8, in markup) and Your
+   computer spans both rows on the right, stretched full height with
+   its details toggle pinned to the bottom instead of leaving the
+   neighbouring cards stretched around it. */
+@media (min-width: 1100px) {
+  .grid:has(> #next-step-card) > #machine-card { grid-row: span 2; align-self: stretch; display: flex; flex-direction: column; }
+  .grid:has(> #next-step-card) > #machine-card details { margin-top: auto; }
+}
+
+/* 33. Machine-card proportion (R-065, owner-directed): smaller verdict
+   disc and tighter header/button/metric spacing so the card reads
+   proportionate; the details toggle lives under its body and reads
+   Show/Hide details (the capped scroll pane applies only to the
+   collapsible Projects variant, not the always-expanded Settings one). */
+#machine-card .verdict { padding: 6px 0; margin: 4px 0 8px; }
+#machine-card .verdict-mark { width: 22px; height: 22px; }
+#machine-card [data-action="preflight-check"] { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+#machine-card .metric { margin: 8px 0; }
+#machine-card .machine-details-body:has(+ .machine-details-toggle) { max-height: 420px; overflow: auto; }
+.machine-details-toggle { margin-top: 10px; padding: 4px 0; border: 0; background: transparent; color: var(--mut); font: inherit; cursor: pointer; }
+
+/* 34. Dataset portion slider (R-068): the native range control takes
+   the active theme colour so it matches the selects around it. */
+#train-sample-pct { accent-color: var(--active); }

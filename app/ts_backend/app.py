@@ -8,10 +8,10 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from .datasets.import_data import DatasetImportError, import_example_data, import_file, template_csv
+from .datasets.import_data import DatasetImportError, import_file
 from .evaluation.compare import EvaluationError, ask_question, chat_with_run, list_scores, reconcile_scores, score_split
 from .exports.service import (
     ExportError,
@@ -367,17 +367,6 @@ def create_app(
             return _with_project_binding(result)
         except DatasetImportError as exc:
             return _error(422, exc.code, exc.message)
-
-    @app.post("/v1/system/datasets/example", response_model=None)
-    def import_example() -> dict[str, Any] | JSONResponse:
-        try:
-            return _with_project_binding(import_example_data())
-        except DatasetImportError as exc:
-            return _error(422, exc.code, exc.message)
-
-    @app.get("/v1/system/datasets/template")
-    def dataset_template() -> PlainTextResponse:
-        return PlainTextResponse(template_csv(), media_type="text/csv")
 
     @app.get("/v1/system/models")
     def list_models() -> dict[str, Any]:

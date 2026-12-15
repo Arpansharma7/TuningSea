@@ -486,14 +486,17 @@ def test_training_estimate_large_data_offers_sample(data_dir: Path, monkeypatch)
     assert estimate["total_steps"] == 750  # ceil(3000 / (1*4)) * 1 epoch (low)
     assert estimate["estimated_minutes"] > 0
     assert estimate["large"] is True and estimate["sample_rows"] == 500
-    assert "500-row sample" in estimate["message"]
+    assert "3,000 examples" in estimate["message"]
 
     sampled = jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=500)
     assert sampled["rows"] == 500 and sampled["sample_applied"] == 500
     assert sampled["total_steps"] == 125 and sampled["large"] is False
 
+    percent = jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=300)
+    assert percent["rows"] == 300 and percent["sample_applied"] == 300
+
     with pytest.raises(jobs_mod.JobError) as exc:
-        jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=50)
+        jobs_mod.training_estimate(MODEL["id"], "big", "low", sample_rows=0)
     assert exc.value.code == "invalid_settings"
 
 
@@ -508,6 +511,23 @@ def test_start_job_sample_rows_caps_max_samples(data_dir: Path, monkeypatch) -> 
     with pytest.raises(jobs_mod.JobError) as exc:
         jobs_mod.start_job({"repo_id": MODEL["id"], "dataset_stem": "tiny", "tier": "low", "sample_rows": "500"})
     assert exc.value.code == "invalid_settings"
+
+
+def test_sample_rows_persist_and_cap_steps(data_dir: Path, monkeypatch) -> None:
+    spawned = _stub_start_job(monkeypatch, data_dir, "low")
+    datasets = Path(data_dir) / "datasets"
+    datasets.mkdir(parents=True, exist_ok=True)
+    (datasets / "tiny-train.jsonl").write_text(
+        "".join(json.dumps({"instruction": "Q", "output": "A"}) + "\n" for _ in range(8)), encoding="utf-8"
+    )
+    result = jobs_mod.start_job(
+        {"repo_id": MODEL["id"], "dataset_stem": "tiny", "tier": "low", "sample_rows": 2}
+    )
+    assert spawned["args"]["max_samples"] == 2
+    assert result["sample_rows"] == 2
+    assert result["total_steps"] == 1
+    detailed = jobs_mod.detailed_job(int(result["id"]))
+    assert detailed is not None and detailed["sample_rows"] == 2 and detailed["total_steps"] == 1
 
 
 def test_start_job_caps_client_tier_to_measured(data_dir: Path, monkeypatch) -> None:

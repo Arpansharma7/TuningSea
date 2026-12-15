@@ -21,8 +21,10 @@ window.TS = window.TS || {};
   function errorHtml() {
     if (!state.error) return '';
     const S = h.simple();
-    const text = (S.errors && S.errors[state.error.code]) || S.errorsTitle || 'Something went wrong';
-    return `<div class="error-card" role="alert"><h2>${h.esc(S.errorsTitle || 'Something went wrong')}</h2><p>${h.esc(text)}</p>${h.button(S.errorRetry || 'Try again', 'data-retry')}</div>`;
+    const known = Boolean(state.error.code && S.errors && S.errors[state.error.code]);
+    const text = known ? S.errors[state.error.code] : 'We could not read that file. Check it and try again.';
+    const title = known ? 'This file could not be imported' : (S.errorsTitle || 'Something went wrong');
+    return `<div class="error-card" role="alert"><h2>${h.esc(title)}</h2><p>${h.esc(text)}</p>${h.button('Dismiss', 'data-retry')}</div>`;
   }
 
   function summaryHtml() {
@@ -45,9 +47,8 @@ window.TS = window.TS || {};
         ${h.esc(S.dataDrop || '')}<br><span class="meta">${h.esc(S.orBrowse || '')}</span>
       </div>
       <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
-      <div class="field"><label for="data-path">${h.esc(S.filePathLabel || 'File path')}</label><input id="data-path" type="text" placeholder="C:\\Users\\you\\questions.csv" autocomplete="off" spellcheck="false"></div>
-      <div class="row" style="margin-top:12px"><span></span><span>${h.button(S.checkFile || 'Check my file', 'data-import')} ${h.button(S.exampleButton || 'Try with example data', 'data-example', 'ghost')}</span></div>
-      <div style="margin-top:10px"><div class="meta">${h.esc(S.goodExamples || '')}</div><div style="margin-top:8px">${h.button(S.templateButton || 'Download a starter template', 'data-template', 'ghost small')}</div></div>`;
+      <div class="meta" id="data-import-status" role="status" style="margin-top:10px"></div>
+      <div class="meta" style="margin-top:6px">${h.esc(S.goodExamples || '')}</div>`;
   }
 
   let importing = false;
@@ -67,8 +68,8 @@ window.TS = window.TS || {};
   async function runImport(path) {
     if (!api.available() || !path || importing) return;
     importing = true;
-    const btn = h.$('[data-action="data-import"]');
-    if (btn) btn.disabled = true;
+    const statusEl = h.$('#data-import-status');
+    if (statusEl) statusEl.innerHTML = `${h.dotMatrix('wave', 'Checking file')}Checking your file… `;
     state.error = null;
     try {
       const res = await api.importDataset(path);
@@ -77,34 +78,6 @@ window.TS = window.TS || {};
     } catch { state.error = { code: 'invalid_file' }; }
     finally { importing = false; }
     if (window.TS.shell) window.TS.shell.render();
-  }
-
-  async function runExampleImport(busyBtn) {
-    if (!api.available()) return;
-    const S = h.simple();
-    if (busyBtn) { busyBtn.disabled = true; busyBtn.textContent = S.checking || 'Checking…'; }
-    state.error = null;
-    try {
-      const res = await api.exampleDataset();
-      if (api.ok(res)) { state.result = res.data; afterImport(res.data); }
-      else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
-    } catch { state.error = { code: 'invalid_file' }; }
-    if (window.TS.shell) window.TS.shell.render();
-  }
-
-  async function downloadTemplate() {
-    if (!api.available()) return;
-    try {
-      const res = await api.datasetTemplate();
-      if (res.status !== 200 || typeof res.data !== 'string') { h.toast('Could not prepare the template. Try again.'); return; }
-      const blob = new Blob([res.data], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'tuningsea-template.csv';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { h.toast('Could not prepare the template. Try again.'); }
   }
 
   function pickFile() {
@@ -116,8 +89,6 @@ window.TS = window.TS || {};
     if (!file || !api.available()) return;
     const path = api.pathForFile(file);
     if (!path) return;
-    const input = h.$('#data-path');
-    if (input) input.value = path;
     runImport(path);
   }
 
@@ -141,31 +112,22 @@ window.TS = window.TS || {};
       <div class="metric"><div class="row"><span>Encoding</span><span>${h.esc(r.encoding)}</span></div></div>
       <div class="meta">Saved to ${h.esc(r.output_path)} · registered in ${h.esc(r.info_path)}. Your original file is untouched.</div>` : '';
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training data', 'Data', 'Add examples for the behavior you want your model to learn. TuningSea checks each file before making changes.', h.button('Import data', 'data-import-focus'))}
+      ${h.pageHead('Training data', 'Data', 'Add examples, then import. Files are checked before changes are applied.', h.button('Import data', 'data-import-focus'))}
       <div class="grid">
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Datasets</div><h2>Import a file</h2></div>${r ? '<span class="pill">Imported this session</span>' : '<span class="pill">None imported yet</span>'}</div>
           ${importControlsHtml()}
           ${errorHtml()}
-          <div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div>
+          <details class="details"><summary>How your file is handled</summary><div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div></details>
           ${summary}
         </section>
         <section class="card">
           <div class="label">Data quality</div>
           ${r ? `<div class="big">${h.esc(r.usable)} ready</div><p class="muted">From your last import in this session.</p>
           <div class="metric"><div class="row"><span>Usable examples</span><span>${usablePct}%</span></div>${h.meter(usablePct, false, `Usable examples: ${usablePct}%`)}</div>
-          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it. Nothing is estimated here.</p>`}
+          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it.</p>`}
         </section>
         <section class="card span-12">${preview}</section>
-        <section class="card span-12">
-          <div class="card-head"><div><div class="label">Datasets</div><h2>Files on this computer</h2></div><span>${h.sampleBadge()}</span></div>
-          <p class="meta">Sample data — a saved-datasets list is not connected yet. Files you check above are the real ones for this session.</p>
-          ${[
-            ['support-chats.jsonl', '4,213 examples', 'About 1.8M tokens', 'READY'],
-            ['brand-library.csv', '8,421 examples', 'About 3.2M tokens', 'REVIEW'],
-            ['research-notes.jsonl', '2,104 examples', 'About 940K tokens', 'CLEAN'],
-          ].map((s) => `<div class="data-row"><div><div class="item-title">${s[0]}</div><div class="meta">Your original file is kept untouched</div></div><div>${s[1]}</div><div>${s[2]} ${h.info('tokens', 'Tokens are small pieces of text that models process while training.')}</div><span class="status ${s[3] === 'CLEAN' || s[3] === 'READY' ? 'complete' : ''}">${h.statusText(s[3])}</span></div>`).join('')}
-        </section>
       </div>
     </div>`;
     h.finishRender(view);
@@ -186,7 +148,7 @@ window.TS = window.TS || {};
 
   window.TS.data = {
     state, datasetStem, errorHtml, summaryHtml, importControlsHtml,
-    runImport, runExampleImport, downloadTemplate, pickFile, handleDroppedFile,
+    runImport, pickFile, handleDroppedFile,
     renderScreen, guidedStepHtml,
   };
 })();

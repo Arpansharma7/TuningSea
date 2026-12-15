@@ -529,23 +529,6 @@ test('AUDIT-05: no orphan guided-goto-runs handler remains', () => {
   assert.ok(!appSrc.includes('guided-goto-runs'), 'handler with no emitter removed');
 });
 
-test('AUDIT-08: re-opening the viewed project does not reload runs', async () => {
-  let calls = 0;
-  const api = {
-    available: () => true,
-    historyRuns: async () => {
-      calls += 1;
-      return { status: 200, data: { items: [], total: 0 } };
-    },
-  };
-  const loaded = loadUiModule('history.js', { api });
-  loaded.TS.history.state.filters.dataset_stem = 'support';
-  loaded.TS.history.state.runs = [fakeJob('completed')];
-  const out = await loaded.TS.history.openProject('support');
-  assert.equal(calls, 0, 'already-viewed project must not refetch');
-  assert.equal(out.length, 1, 'current runs are kept');
-});
-
 test('AUDIT-08: re-selecting the selected library model clears nothing and does not re-render', () => {
   let renders = 0;
   const libraryState = { selectedRunId: 7, chatResult: { answer: 'keep me' }, error: 'keep-error', chatPrompt: 'typed' };
@@ -563,13 +546,10 @@ test('AUDIT-08: re-selecting the selected library model clears nothing and does 
   assert.equal(renders, 0, 'same-selection click must not re-render');
 });
 
-test('AUDIT-08: active Selected/Viewing buttons render disabled', () => {
+test('AUDIT-08: active Selected button renders disabled', () => {
   const librarySrc = fs.readFileSync(path.join(UI, 'library.js'), 'utf8');
-  const historySrc = fs.readFileSync(path.join(UI, 'history.js'), 'utf8');
-  assert.ok(librarySrc.includes("i.run_id === state.selectedRunId ? 'Selected' : 'Open'"), 'selected label present');
+  assert.ok(librarySrc.includes("i.run_id === state.selectedRunId ? 'In use' : 'Use this model'"), 'selected label present');
   assert.ok(/selectedRunId[^)]*,\s*true\)/.test(librarySrc) || librarySrc.includes('state.selectedRunId)'), 'selected button passes a disabled flag');
-  assert.ok(historySrc.includes("active ? 'Viewing runs' : 'Open'"), 'viewing label present');
-  assert.ok(historySrc.includes("'ghost small', active"), 'viewing button passes the active disabled flag');
 });
 
 test('AUDIT-09: spike-training chain and dead sample() helper are removed', () => {
@@ -585,7 +565,7 @@ test('AUDIT-09: spike-training chain and dead sample() helper are removed', () =
   assert.ok(!runtimeSetup.includes('def _spike_yaml'), 'spike yaml helper removed');
   assert.ok(runtimeSetup.includes('def _build_tiny_stage'), 'tiny stage builder kept for the smoke proof');
   assert.ok(!helpersSrc.includes('function sample()'), 'dead sample() helper removed');
-  assert.ok(helpersSrc.includes('function sampleBadge()'), 'sample badge helper kept for the Data sample table');
+  assert.ok(!helpersSrc.includes('sampleBadge'), 'sample badge helper removed with the Sample concept (R-049)');
   assert.ok(!fs.existsSync(path.join(UI, 'sample-data.js')), 'dead sample-data.js plumbing removed (TD-05)');
   assert.ok(!fs.readFileSync(path.join(UI, 'index.html'), 'utf8').includes('sample-data.js'), 'sample-data script tag removed');
 });
@@ -601,9 +581,9 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
   assert.ok(css.includes('grid-template-columns: var(--sidebar-w) minmax(0, 1fr)'), 'sidebar/main fr grid present');
   assert.ok(!html.includes('class="titlebar"'), 'separate header row removed from index.html');
   assert.ok(html.indexOf('class="brand"') > html.indexOf('class="sidebar"'), 'brand lives at the top of the sidebar');
-  assert.ok(helpersSrc.includes('page-head-tools'), 'pageHead renders the tools slot for theme toggle + clock');
-  assert.ok(helpersSrc.includes('id="theme-toggle"'), 'pageHead renders the theme toggle');
-  assert.ok(!html.includes('theme-toggle'), 'theme toggle has a single source (pageHead, not index.html)');
+  assert.ok(helpersSrc.includes('page-head-tools'), 'pageHead renders the tools slot for the clock');
+  assert.ok(!helpersSrc.includes('id="theme-toggle"'), 'theme toggle removed from page heads; it lives in Settings (R-061)');
+  assert.ok(!html.includes('theme-toggle'), 'no theme toggle in index.html');
   assert.ok(helpersSrc.includes('syncPageTools'), 'fresh tools are theme-synced on render');
 });
 

@@ -58,24 +58,22 @@ window.TS = window.TS || {};
     return { color, sentence, offer, specs };
   }
 
-  function machineSense(hw, preflight) {
+  function machineSense(hw, preflight, expanded) {
     const ms = hw.machine_sense;
     const gpu = hw.gpu;
-    const ram = hw.ram;
     const disk = hw.disk.data_directory;
     const vramTotal = gpu.vram_total_bytes;
     const vramFree = gpu.vram_free_bytes;
     const vramUsed = vramTotal != null && vramFree != null ? vramTotal - vramFree : null;
     const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
     const vramPct = vramUsed != null && vramTotal ? pct(vramUsed, vramTotal) : 0;
-    const ramPct = pct(ram.used_bytes, ram.total_bytes);
+
     const storagePct = pct(disk.used_bytes, disk.total_bytes);
     const tierLabels = { high: 'High tier', medium: 'Medium tier', low: 'Low tier', unsupported: 'Unsupported' };
     const gpuName = gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected';
     const checkedAt = new Date(hw.checked_at);
-    const tierReasons = (ms.reasons || []).map((r) => `<div class="meta">${h.esc(r)}</div>`).join('');
     const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support (not installed)' : f.fits ? 'Fits' : 'Too big');
-    const fitRows = (ms.fit || []).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
+    const fitRows = (ms.fit || []).filter((f) => f.fits && !f.needs_4bit_support).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
     const warnings = (ms.warnings || []).map((w) => `<div class="meta">${h.esc(w)}</div>`).join('');
     const usableGpu = Boolean(gpu.present && gpu.cuda_available);
     const qloraRow = !usableGpu
@@ -88,62 +86,85 @@ window.TS = window.TS || {};
       ? '<div class="meta">Fit estimates need an NVIDIA graphics card.</div>'
       : ms.tier === 'unsupported'
         ? '<div class="meta">Every listed model needs more graphics memory than this card has.</div>'
-        : `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
-      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>`;
+        : fitRows
+          ? `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
+      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>`
+          : '<div class="meta">No listed model fits this computer.</div>';
     const preflightHtml = !preflight ? '' : `
       <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
       ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
       ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked:</strong> ${h.esc(b.message)}</div>`).join('')}
       ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning:</strong> ${h.esc(w.message)}</div>`).join('')}`;
-    return `<section class="card">
+    return `<section class="card" id="machine-card">
       <div class="label">Your computer</div>
       <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
       ${ms.unverified ? '<div class="meta">Estimates unverified</div>' : ''}
       <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check')}</div>
-      <details class="details"><summary>Show details</summary>
+      ${expanded ? '<div class="label" style="margin-top:10px">Details</div><div class="machine-details-body">' : '<div class="machine-details-body" hidden>'}
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
       <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
-      <div class="metric"><div class="row"><span>Memory (RAM) ${h.info('memory', 'System memory available to TuningSea and other apps.')}</span><span>${h.gb(ram.used_bytes)} / ${h.gb(ram.total_bytes)} GB</span></div>${h.meter(ramPct, false, `System memory use: ${ramPct}%`)}</div>
       <div class="metric"><div class="row"><span>Free storage</span><span>${h.gb(disk.free_bytes)} GB</span></div>${h.meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
       ${fitHtml}
       ${qloraRow}
-      ${tierReasons}
       ${warnings}
-      <div class="meta">${h.esc(ms.limits)}</div>
       ${preflightHtml}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
-      </details>
+      ${expanded ? '</div>' : '</div><button type="button" class="machine-details-toggle" data-action="machine-details-toggle" aria-expanded="false">▸ Show details</button>'}
     </section>`;
   }
 
   // Honest placeholder while the real measurement is in flight (no mock numbers).
   function checkingCard() {
-    return `<section class="card"><div class="label">Your computer</div>
+    return `<section class="card" id="machine-card"><div class="label">Your computer</div>
       <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`;
   }
 
   async function runPreflight() {
     if (!api.available()) return;
-    const btn = h.$('[data-action="preflight-check"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
-    const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = 'Check readiness now'; } };
+    // Localized loading: swap only the machine card (dot-matrix checking
+    // card in, fresh card out) instead of re-rendering the whole page.
+    const card = h.$('#machine-card');
+    const expanded = card ? !card.querySelector('.machine-details-toggle') : false;
+    const original = card ? card.outerHTML : '';
+    const restore = () => {
+      const cur = h.$('#machine-card');
+      if (cur && original) cur.outerHTML = original;
+    };
+    const startedAt = Date.now();
+    if (card) card.outerHTML = checkingCard();
     try {
       const pfRes = await api.preflight();
       if (pfRes.status !== 200 || !pfRes.data) {
-        h.toast(`Readiness check failed (status ${pfRes.status}).`);
-        restoreBtn();
+        h.toast('The readiness check could not run. Try again.');
+        restore();
         return;
       }
       state.preflight = pfRes.data;
       state.hardware = null;
       await ensureHardware();
-      if (window.TS.shell) window.TS.shell.render();
+      // Hold the checking card briefly so the loading is evident even
+      // when the backend answers instantly (same floor as projects).
+      const waitMs = 2000 - (Date.now() - startedAt);
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+      const fresh = h.$('#machine-card');
+      if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight, expanded);
+      else if (window.TS.shell) window.TS.shell.render();
       h.toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
     } catch (err) {
       h.toast(`Readiness check failed: ${err && err.message ? err.message : 'unknown error'}`);
-      restoreBtn();
+      restore();
     }
+  }
+
+  function toggleDetails(btn) {
+    const card = btn && btn.closest ? btn.closest('#machine-card') : null;
+    const body = card ? card.querySelector('.machine-details-body') : null;
+    if (!body || !btn) return;
+    const opening = body.hidden;
+    body.hidden = !opening;
+    btn.setAttribute('aria-expanded', String(opening));
+    btn.textContent = opening ? '▾ Hide details' : '▸ Show details';
   }
 
   async function retryBackend() {
@@ -164,6 +185,6 @@ window.TS = window.TS || {};
   window.TS.machine = {
     state, invalidateHardware, invalidateAll,
     ensureHealth, ensureHardware, verdictSentence,
-    machineSense, checkingCard, runPreflight, retryBackend,
+    machineSense, checkingCard, runPreflight, retryBackend, toggleDetails,
   };
 })();

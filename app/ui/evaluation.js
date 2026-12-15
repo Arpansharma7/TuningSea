@@ -58,11 +58,15 @@ window.TS = window.TS || {};
     </div>`;
   }
 
-  function promptFormHtml(buttonAction) {
+  function promptFormHtml(buttonAction, opts = {}) {
     const S = h.simple();
-    return `<div class="field"><label for="eval-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
+    const askLabel = opts.askLabel || S.tryAskLabel || 'Ask your model a question';
+    const askText = state.busy
+      ? (opts.askingText || S.tryAsking || 'Asking…')
+      : (opts.askButton || S.tryAskButton || 'Ask');
+    return `<div class="field"><label for="eval-prompt">${esc(askLabel)}</label>
       <textarea id="eval-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.prompt)}</textarea></div>
-      <div style="margin-top:10px">${h.button(state.busy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), buttonAction, 'small', state.busy)} </div>
+      <div style="margin-top:10px">${h.button(askText, buttonAction, 'small', state.busy)} </div>
       ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}`;
   }
 
@@ -100,7 +104,7 @@ window.TS = window.TS || {};
     return `<section class="card span-12">
       ${promptFormHtml('eval-ask-guided')}
       ${compareHtml(state.result)}
-      <p class="meta">Compared by similar words. In Evaluation you can also check answers as structured answers (valid JSON with the right fields).</p>
+      <p class="meta">Compared by similar words. Evaluation can also score structured answers (valid JSON).</p>
       ${state.result ? h.button(S.trySaveButton || 'Save my model', 'simple-goto-save', 'big-action') : ''}
     </section>`;
   }
@@ -120,9 +124,9 @@ window.TS = window.TS || {};
     return parts.length ? parts.join(' · ') : 'Different';
   }
 
-  function scoreCardHtml(split, label) {
+  function scoreCardHtml(split, label, blurb, buttonText) {
     const s = state.scores[split];
-    if (!s) return `<section class="card"><div class="label">${esc(label)}</div><p class="muted">Not checked yet.</p>${h.button(`Check ${label.toLowerCase()}`, `eval-score-${split}`, 'ghost small', state.busy)}</section>`;
+    if (!s) return `<section class="card"><div class="label">Automatic check</div><h2>${esc(label)}</h2><p class="muted">${esc(blurb)}</p>${h.button(buttonText, `eval-score-${split}`, 'ghost small', state.busy)}</section>`;
     const metric = s.metric || 'similarity';
     const rows = (s.rows || []).slice(0, 8).map((r) => `<div class="project-row"><div><div class="item-title">${esc(r.instruction)}</div><div class="meta">Expected: ${esc(r.expected)}</div></div><div class="muted">Got: ${esc(r.got)}${r.extra_fields && r.extra_fields.length ? `<div class="meta">Extra fields: ${esc(r.extra_fields.join(', '))}</div>` : ''}</div><span></span><span class="status ${r.pass ? 'complete' : ''}">${esc(rowStatusText(r))}</span></div>`).join('');
     return `<section class="card span-12"><div class="card-head"><div><div class="label">${esc(label)}</div><h2>${Math.round((s.pass_rate || 0) * 100)}% passed</h2></div><span class="pill">${esc(s.n)} checked${s.already_scored ? ' · saved result' : ''}</span></div>
@@ -134,10 +138,12 @@ window.TS = window.TS || {};
 
   function metricToggleHtml() {
     const structure = state.metric === 'structure';
-    return `<section class="card span-12"><div class="label">How to check answers</div>
-      <div class="row" style="margin-top:6px"><span>${h.button('Similar words', 'eval-metric:similarity', structure ? 'ghost small' : 'small')} ${h.button('Structured answers (JSON)', 'eval-metric:structure', structure ? 'small' : 'ghost small')}</span>
+    return `<section class="card span-12"><div class="label">Automatic checks</div>
+      <h2>Score your trained model on examples it did not train on</h2>
+      <p class="muted">When your examples were imported, most were used for training and some were kept back: validation examples for everyday checking, and held-out examples for one final test. An automatic check asks your trained model those kept-back questions and compares each answer with the expected one.</p>
+      <div class="row" style="margin-top:6px"><span class="meta">Scoring method</span><span>${h.button('Similar words', 'eval-metric:similarity', structure ? 'ghost small' : 'small')} ${h.button('Structured answers (JSON)', 'eval-metric:structure', structure ? 'small' : 'ghost small')}</span>
       <span class="meta">${structure ? 'Answers must be valid JSON with the right fields and values. Extra fields are reported but do not fail an answer.' : 'Answers pass when the words closely match the expected answer.'}</span></div>
-      <p class="meta">Validation examples pick the best run and can be checked again with either method. Held-out examples are checked once, using the method chosen at that time.</p>
+      <p class="meta">Validation examples can be checked again at any time, with either method. Held-out examples are checked once only, using the method selected at that moment.</p>
     </section>`;
   }
 
@@ -172,16 +178,17 @@ window.TS = window.TS || {};
     if (run) await loadScores(run.id);
     if (h.isStale(generation)) return;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Compare results', 'Evaluation', 'Check whether training improved the behavior you care about before keeping this version.', run ? h.button('Run test', `eval-run-test:${run.id}`, 'small', state.busy) : '')}
+      ${h.pageHead('Check your trained model', 'Evaluation', '', '')}
       <div class="grid">
         ${run ? `
-        <section class="card span-12"><div class="card-head"><div><div class="label">Run #${esc(run.id)} · ${esc(run.repo_id)}</div><h2>Ask both models</h2></div><span class="status complete">Trained</span></div>
-          ${promptFormHtml('eval-ask-advanced')}
+        <section class="card span-12"><div class="card-head"><div><div class="label">Run #${esc(run.id)} · ${esc(run.repo_id)}</div><h2>Ask both models the same question</h2></div><span class="status complete">Trained</span></div>
+          <p class="muted">Both models answer the question below.</p>
+          ${promptFormHtml('eval-ask-advanced', { askLabel: 'Your question', askButton: 'Ask both models', askingText: 'Asking both models…' })}
           ${compareHtml(state.result)}
         </section>
         ${metricToggleHtml()}
-        ${scoreCardHtml('validation', 'Checking examples')}
-        ${scoreCardHtml('held_out', 'Held-out examples')}`
+        ${scoreCardHtml('validation', 'Validation examples', 'Examples your model did not train on, with known answers. Run this to see how your trained model scores — you can run it again, with either scoring method.', 'Check validation examples')}
+        ${scoreCardHtml('held_out', 'Held-out examples', 'The final kept-back set: examples your model did not train on. This runs once only, and the saved result is shown afterwards.', 'Run held-out check (once)')}`
         : `<section class="card span-12">${h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`}
       </div>
     </div>`;

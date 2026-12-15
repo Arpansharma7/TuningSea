@@ -2,8 +2,7 @@
 /* app.js — shell only: routing, navigation, global actions, init.
  * Feature code lives in api.js (bridge), helpers.js, runtime.js, machine.js,
  * data.js, models.js, training.js, settings.js, guided.js, screens.js.
- * Views use the original 56aaa9e markup/classes; data is real (the one
- * Sample-badged Data table stays badged until TD-11 lands).
+ * Views use the original 56aaa9e markup/classes; data is real.
  */
 window.TS = window.TS || {};
 
@@ -12,7 +11,9 @@ window.TS = window.TS || {};
   const api = window.TS.api;
 
   const routes = ['projects', 'guided', 'data', 'models', 'runs', 'evaluation', 'library', 'settings'];
-  let currentRoute = 'projects';
+  let currentRoute = (() => {
+    try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; }
+  })();
   let tooNewMessage = null;
 
   function markNav() {
@@ -105,10 +106,6 @@ window.TS = window.TS || {};
   };
 
   document.addEventListener('click', (e) => {
-    if (e.target.closest('#theme-toggle')) {
-      h.applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
-      return;
-    }
     const actionEl = e.target.closest('[data-action]');
     const action = actionEl ? actionEl.dataset.action : '';
 
@@ -155,23 +152,13 @@ window.TS = window.TS || {};
       render(currentRoute);
       return;
     }
-    if (action.startsWith('eval-run-test:')) {
-      window.TS.evaluation.score(Number(action.slice('eval-run-test:'.length)), 'validation');
-      return;
-    }
     if (action === 'eval-score-validation' || action === 'eval-score-held_out') {
       const split = action === 'eval-score-held_out' ? 'held_out' : 'validation';
       window.TS.evaluation.score(window.TS.evaluation.state.selectedRunId, split);
       return;
     }
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
-    if (action.startsWith('history-open:')) { window.TS.history.openProject(action.slice('history-open:'.length)); return; }
-    if (action === 'history-clear-filter') { window.TS.history.clearFilter(); return; }
-    if (action === 'history-refresh' || action === 'history-retry') { window.TS.history.refresh(); return; }
-    if (action === 'history-apply-filters') { window.TS.history.applyFiltersFromDom(); return; }
-    if (action === 'history-page-prev') { window.TS.history.prevPage(); return; }
-    if (action === 'history-page-next') { window.TS.history.nextPage(); return; }
-    if (action.startsWith('history-detail:')) { window.TS.history.openDetail(action.slice('history-detail:'.length)); return; }
+    if (action === 'history-retry') { window.TS.history.refresh(); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
     if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
     if (action.startsWith('history-start-again:')) { window.TS.history.startAgain(action.slice('history-start-again:'.length)); return; }
@@ -199,10 +186,8 @@ window.TS = window.TS || {};
       return;
     }
     if (action.startsWith('project-segment:')) {
-      if (window.TS.projects) {
-        window.TS.projects.state.segment = action.slice('project-segment:'.length);
-        window.TS.projects.state.loaded = false;
-        window.TS.projects.loadProjects();
+      if (window.TS.projects && typeof window.TS.projects.showSegment === 'function') {
+        window.TS.projects.showSegment(action.slice('project-segment:'.length));
       }
       return;
     }
@@ -210,12 +195,16 @@ window.TS = window.TS || {};
       if (window.TS.projects) window.TS.projects.loadProjects();
       return;
     }
-    if (action.startsWith('project-open-guided:')) {
-      if (window.TS.projects) window.TS.projects.openInGuided(Number(action.slice('project-open-guided:'.length)));
+    if (action.startsWith('project-start-tuning:')) {
+      if (window.TS.projects) window.TS.projects.startTuning(Number(action.slice('project-start-tuning:'.length)));
       return;
     }
     if (action.startsWith('project-open:')) {
       if (window.TS.projects) window.TS.projects.openDetail(Number(action.slice('project-open:'.length)));
+      return;
+    }
+    if (action.startsWith('project-run-open:')) {
+      if (window.TS.projects) window.TS.projects.openRun(Number(action.slice('project-run-open:'.length)));
       return;
     }
     if (action === 'project-detail-close') { if (window.TS.projects) window.TS.projects.closeDetail(); return; }
@@ -286,8 +275,10 @@ window.TS = window.TS || {};
         .then((res) => {
           if (res.status === 200) {
             window.TS.training.state.job = res.data;
+            window.TS.training.state.showNewRunForm = false;
             api.setPowerSave(true).catch(() => {});
             render(currentRoute);
+            setTimeout(() => { const v = h.$('#view'); if (v) v.scrollTo(0, 0); }, 400);
             window.TS.training.poll();
           } else if (errEl) {
             const e2 = (res.data && res.data.error) || {};
@@ -297,21 +288,13 @@ window.TS = window.TS || {};
         .finally(() => { window.TS.training.state.starting = false; });
       return;
     }
+    if (action === 'train-new-run') { window.TS.training.openNewRunDialog(); return; }
+    if (action === 'train-new-run-confirm') { window.TS.training.confirmNewRun(); return; }
+    if (action === 'train-new-run-cancel') { window.TS.training.cancelNewRun(); return; }
+    if (action === 'train-back-to-run') { window.TS.training.backToRun(); return; }
     if (action === 'train-pause') { window.TS.training.pause(); return; }
     if (action === 'train-stop') { window.TS.training.stop(); return; }
     if (action === 'train-resume') { window.TS.training.resume(); return; }
-    if (action === 'train-use-sample') { window.TS.training.useSample(); return; }
-    if (action === 'train-use-full') { window.TS.training.clearSample(); return; }
-    if (action === 'data-import') {
-      const path = (h.$('#data-path') || {}).value || '';
-      window.TS.data.runImport(path.trim());
-      return;
-    }
-    if (action === 'data-example') {
-      window.TS.data.runExampleImport(actionEl);
-      return;
-    }
-    if (action === 'data-template') { window.TS.data.downloadTemplate(); return; }
     if (action === 'data-retry') {
       window.TS.data.state.error = null;
       render(currentRoute);
@@ -320,6 +303,12 @@ window.TS = window.TS || {};
     if (action === 'data-import-focus') { window.TS.data.pickFile(); return; }
     if (e.target.closest('#dropzone')) { window.TS.data.pickFile(); return; }
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
+    if (action === 'machine-details-toggle') { window.TS.machine.toggleDetails(actionEl); return; }
+    if (action === 'theme-set-dark') { window.TS.settings.setTheme('dark'); return; }
+    if (action === 'theme-set-light') { window.TS.settings.setTheme('light'); return; }
+    if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }
+    if (action === 'start-route-guided') { window.TS.settings.setStartRoute('guided'); return; }
+    if (action === 'reduce-motion-toggle') { window.TS.settings.setReduceMotion(!window.TS.settings.state.reduceMotion); return; }
     if (action === 'settings-save') { window.TS.settings.saveSettings(); return; }
     if (action === 'settings-keep-last') { window.TS.settings.setKeepCheckpoints(false); return; }
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
@@ -406,13 +395,26 @@ window.TS = window.TS || {};
     if (e.target.closest && e.target.closest('#dropzone') && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       window.TS.data.pickFile();
+      return;
     }
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#project-name')) {
+      const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
+      if (submit) submit.click();
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, false);
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, true);
   });
 
   document.addEventListener('DOMContentLoaded', () => {
     let saved = 'dark';
     try { saved = localStorage.getItem('tuningsea-theme') || 'dark'; } catch { /* ignore */ }
     h.applyTheme(saved);
+    try { if (localStorage.getItem('tuningsea-reduce-motion') === '1') document.documentElement.classList.add('reduce-motion'); } catch { /* ignore */ }
     h.tickClock();
     setInterval(h.tickClock, 1000);
     api.onEvent((payload) => {
@@ -459,7 +461,7 @@ window.TS = window.TS || {};
       }
     });
     initMode().then((settingsData) => {
-      render('projects');
+      render();
       // First launch on this install: ask once where files should live
       // (default C: folder, or another drive) before anything downloads.
       // If settings did not load yet (slow backend), re-check instead of

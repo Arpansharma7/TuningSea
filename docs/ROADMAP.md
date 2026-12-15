@@ -14,13 +14,16 @@ How to use this file (see `AGENTS.md`):
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R-001 | Agent coordination: single repo-write lease (`owner_kind` + expiry), status board, git hooks, OpenCode plugin (`scripts/agent_coord.py`, `scripts/githooks/`, `.opencode/plugins/agent-coord/`) | In progress |
+| R-001 | Agent coordination: single repo-write lease (`owner_kind` + expiry), status board, git hooks, OpenCode plugin (`scripts/agent_coord.py`, `scripts/githooks/`, `.opencode/plugins/agent-coord/`) | Done |
 
 Reference-existence tests pin the protocol's shape — one CLI script, one
 plugin, two hooks, `AGENTS.md`, this file and CI text; no server, database
-or network. The F1–F14 fixes landed in `06fb531`; closing the remaining
-acceptance gaps (no strict opt-out, owner-only emergency bypass,
-`check --renew` on the hook path, branch mismatch blocks, POSIX CI proof)
-is in progress here and is **not** complete until the `verify-coordination`
-matrix is green on both `windows-latest` and `ubuntu-latest` (owner must
-land/rebase the commit first — G6 pre-push hygiene).
+or network. The F1–F14 fixes landed in `06fb531`; the remaining acceptance
+gaps (no strict opt-out, owner-only emergency bypass, `check --renew` on
+the hook path, branch mismatch blocks, POSIX CI proof) closed in
+`6a7da4b`, integrated onto `origin/feat/new-project` and hardened during
+integration verification (classifier read-only-git false positives,
+heartbeat retry/membership, missing-session hook test assertion). The
+`verify-coordination` matrix is green on both `windows-latest` and
+`ubuntu-latest` (run 49602051515, on `de81cc3`; this docs-only row update
+is the final commit). R-001 is therefore Done.

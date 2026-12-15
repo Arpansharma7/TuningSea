@@ -33,7 +33,8 @@
 //   session write as another. A mutating event with no resolvable session
 //   id is blocked.
 // - A minimal V1 `server()` entry is included for older OpenCode 1.x
-//   (loaded from `.opencode/plugin/`); V1 gets the guard hook only, no
+//   (loaded from `.opencode/plugin/`; UNTESTED — V2 is the supported
+//   path, see AGENTS.md); V1 gets the guard hook only, no
 //   custom tools, because V1 tools need the `@opencode-ai/plugin`
 //   `tool()` helper which this dependency-free file deliberately does
 //   not import. V1/V2 selection is handled by OpenCode itself.
@@ -60,8 +61,11 @@ const READ_ONLY_TOOLS = new Set([
 // classified mutating, so the guard requires the lock first (G3).
 const COORD_SUBCOMMANDS =
   /^(?:status|check|log|heartbeat|claim|release|next|doctor)$/i;
+// The (?<!\.) lookbehind keeps file extensions from tripping the runner
+// match: `git diff -- foo.py` names a path, it does not run `py`, whereas
+// `python evil.py` / `py -3 evil.py` still match at command position.
 const SCRIPT_RUNNER =
-  /\b(?:python3?|py|node|ruby|php|perl|sh|bash|zsh|dash|npx|npm\s+run|yarn\s+run|pnpm\s+run|go\s+run|dotnet\s+run|java\s+-jar|deno|bun)\b/i;
+  /\b(?:(?<!\.)python3?|(?<!\.)py|node|ruby|php|perl|sh|bash|zsh|dash|npx|npm\s+run|yarn\s+run|pnpm\s+run|go\s+run|dotnet\s+run|java\s+-jar|deno|bun)\b/i;
 
 const MUTATING_EXACT = new Set([
   "edit", "write", "patch", "apply_patch", "applypatch", "create",
@@ -78,8 +82,10 @@ export function extractCommand(input) {
   return "";
 }
 
+// merge(?![-\w]) so the read-only plumbing `git merge-base` (a word
+// boundary after "merge" before "-") is not mistaken for `git merge`.
 const GIT_MUTATING =
-  /\bgit\s+(?:-\S+\s+)*?(?:commit|push|merge|rebase|reset|checkout|switch|pull|clean|add|mv|rm|revert|cherry-pick|restore|update-ref)\b|\bgit\s+stash\s+(?:push|pop|apply|drop|clear|store)\b|\bgit\s+branch\s+-[dD]\b|\bgit\s+tag\s+(?:-d|-f\b|--delete|--force)\b|\bgit\s+worktree\s+(?:add|remove|prune|repair)\b|\bgit\s+config\s+(?!--get\b|--list\b|-l\b|--unset)/;
+  /\bgit\s+(?:-\S+\s+)*?(?:commit|push|merge(?![-\w])|rebase|reset|checkout|switch|pull|clean|add|mv|rm|revert|cherry-pick|restore|update-ref)\b|\bgit\s+stash\s+(?:push|pop|apply|drop|clear|store)\b|\bgit\s+branch\s+-[dD]\b|\bgit\s+tag\s+(?:-d|-f\b|--delete|--force)\b|\bgit\s+worktree\s+(?:add|remove|prune|repair)\b|\bgit\s+config\s+(?!--get\b|--list\b|-l\b|--unset)/;
 
 function splitSegments(command) {
   return String(command ?? "")
@@ -307,7 +313,12 @@ export default {
       knownSessions.set(sessionID, Date.now());
       const result = await run(["heartbeat", "--session", sessionID], sessionID)
         .catch(() => ({ code: -1 }));
-      return Boolean(result && result.code === 0);
+      const ok = Boolean(result && result.code === 0);
+      // A failed attempt must not consume the throttle slot: clearing the
+      // stamp lets the next write retry the heartbeat instead of silently
+      // skipping it for 60s (assertMayWrite still blocks this write).
+      if (!ok) knownSessions.delete(sessionID);
+      return ok;
     }
 
     async function assertMayWrite(sessionID, what, classification) {

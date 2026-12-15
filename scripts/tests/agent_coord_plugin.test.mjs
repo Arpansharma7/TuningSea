@@ -204,6 +204,22 @@ test("classification: strict gates script runners and unknown tools", () => {
   assert.equal(classifyTool("read", {}).mutating, false);
 });
 
+test("classification: read-only git on .py paths and git merge-base are not gated", () => {
+  // Residual false positives (integration verification): a `.py` extension
+  // is a filename, not the `py` runner; `merge-base` is read-only plumbing,
+  // not `git merge`. Genuine runner/merge commands stay gated.
+  const bash = (command) => classifyTool("bash", { command }).mutating;
+  assert.equal(bash("git diff -- foo.py"), false);
+  assert.equal(bash("git diff HEAD -- scripts/agent_coord.py"), false);
+  assert.equal(bash("git log --oneline -- foo.py"), false);
+  assert.equal(bash("git show HEAD:foo.py"), false);
+  assert.equal(bash("git merge-base HEAD origin/feat/new-project"), false);
+  assert.equal(bash("git merge-base --is-ancestor HEAD origin/feat/new-project"), false);
+  assert.equal(bash("git merge origin/feat/new-project"), true);
+  assert.equal(bash("python evil.py"), true);
+  assert.equal(bash("py -3 evil.py"), true);
+});
+
 test("mutating tools are blocked before claiming, read-only are not", async () => {
   let error;
   try {

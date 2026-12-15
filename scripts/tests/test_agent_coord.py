@@ -553,6 +553,11 @@ class CoordRepoTest(unittest.TestCase):
         self.claim("alice")
         owner_no_reason = self.coord("alice", "bypass", "--emergency")
         self.assertEqual(owner_no_reason.returncode, 1)
+        # The denial must say WHY (missing reason), not misclaim ownership.
+        self.assertIn("non-empty reason", owner_no_reason.stderr)
+        self.assertNotIn("does not hold", owner_no_reason.stderr)
+        denied = [e for e in self.events() if e["type"] == "bypass-denied"]
+        self.assertTrue(denied[-1].get("emergency"))
         self.assertEqual(
             len([e for e in self.events() if e["type"] == "bypass"]), 0)
 

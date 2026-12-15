@@ -139,7 +139,7 @@ cryptographic access control — review `bypass` events in `events.jsonl`.
   lock directory left by a crash mid-claim is taken over as abandoned.
 - `check` (hooks/plugin) treats branch/worktree as identity context: a
   worktree mismatch always blocks; a branch mismatch blocks by default
-  (`--strict` is a deprecated alias). The owner-only override is
+  (`--strict` is a deprecated no-op). The owner-only override is
   `--allow-branch-mismatch` (hooks: `AGENT_COORD_ALLOW_BRANCH_MISMATCH=1`
   for that one invocation only) — it warns, is audited in the renewal
   event, and never overrides a worktree mismatch; the plugin has no env
@@ -153,7 +153,9 @@ cryptographic access control — review `bypass` events in `events.jsonl`.
   `check --renew` are mutating). Strict classification is always on —
   there is no environment opt-out — so arbitrary script runners
   (`python foo.py`, `npm run ...`) and unrecognized tools require the
-  lock. Residual: shell is
+  lock. Read-only git commands that merely name `.py` paths
+  (`git diff -- foo.py`) or use `git merge-base` are not classified
+  mutating (pinned by plugin tests). Residual: shell is
   Turing-complete (`eval`, `$()`, native binaries, network side
   effects), so this is defence-in-depth, not proof — the git hooks
   remain the backstop for commit/push.

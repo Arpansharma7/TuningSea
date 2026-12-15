@@ -1113,14 +1113,17 @@ def cmd_check(args) -> int:
     return 1
 
 
-def _deny_bypass(state, info, session_label, reason, emergency=False) -> int:
+def _deny_bypass(state, info, session_label, reason, emergency=False,
+                 why=None) -> int:
     append_event(state, "bypass-denied", session=session_label,
                  reason=reason or "(no reason given)",
                  emergency=(True if emergency else None))
-    print(f"BLOCKED: bypass refused: session '{session_label}' does not "
-          "hold the repo-write lock. Bypass (including --emergency) is "
-          "owner-only and requires a non-empty reason when emergency; "
-          "claim the lock first.", file=sys.stderr)
+    if why is None:
+        why = (f"session '{session_label}' does not hold the repo-write "
+               "lock. Bypass (including --emergency) is owner-only and "
+               "requires a non-empty reason when emergency; claim the "
+               "lock first.")
+    print(f"BLOCKED: bypass refused: {why}", file=sys.stderr)
     for line in fix_lines(info):
         print(line, file=sys.stderr)
     return 1
@@ -1141,7 +1144,11 @@ def cmd_bypass(args) -> int:
     if owner is None or owner["session"] != session:
         return _deny_bypass(state, info, session, reason, emergency)
     if emergency and not reason:
-        return _deny_bypass(state, info, session, reason, emergency=True)
+        return _deny_bypass(
+            state, info, session, reason, emergency=True,
+            why=(f"session '{session}' holds the repo-write lock, but an "
+                 "--emergency bypass requires a non-empty reason; retry "
+                 "with --reason \"...\" (the attempt has been logged)."))
     with board_lock(state):
         current, _ab, _st = read_owner(state, retry_starting=True)
         if current is None or current["session"] != session:

@@ -104,7 +104,7 @@ window.TS = window.TS || {};
     return `<section class="card span-12">
       ${promptFormHtml('eval-ask-guided')}
       ${compareHtml(state.result)}
-      <p class="meta">Compared by similar words. In Evaluation you can also check answers as structured answers (valid JSON with the right fields).</p>
+      <p class="meta">Compared by similar words. Evaluation can also score structured answers (valid JSON).</p>
       ${state.result ? h.button(S.trySaveButton || 'Save my model', 'simple-goto-save', 'big-action') : ''}
     </section>`;
   }
@@ -178,11 +178,11 @@ window.TS = window.TS || {};
     if (run) await loadScores(run.id);
     if (h.isStale(generation)) return;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Check your trained model', 'Evaluation', 'Two ways to see whether training helped: ask both models the same question, or automatically check your trained model on examples it did not train on.', '')}
+      ${h.pageHead('Check your trained model', 'Evaluation', '', '')}
       <div class="grid">
         ${run ? `
         <section class="card span-12"><div class="card-head"><div><div class="label">Run #${esc(run.id)} · ${esc(run.repo_id)}</div><h2>Ask both models the same question</h2></div><span class="status complete">Trained</span></div>
-          <p class="muted">Type any question below. The starting model and your trained model both answer, side by side, so you can see what training changed.</p>
+          <p class="muted">Both models answer the question below.</p>
           ${promptFormHtml('eval-ask-advanced', { askLabel: 'Your question', askButton: 'Ask both models', askingText: 'Asking both models…' })}
           ${compareHtml(state.result)}
         </section>

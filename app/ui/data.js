@@ -21,8 +21,10 @@ window.TS = window.TS || {};
   function errorHtml() {
     if (!state.error) return '';
     const S = h.simple();
-    const text = (S.errors && S.errors[state.error.code]) || S.errorsTitle || 'Something went wrong';
-    return `<div class="error-card" role="alert"><h2>${h.esc(S.errorsTitle || 'Something went wrong')}</h2><p>${h.esc(text)}</p>${h.button(S.errorRetry || 'Try again', 'data-retry')}</div>`;
+    const known = Boolean(state.error.code && S.errors && S.errors[state.error.code]);
+    const text = known ? S.errors[state.error.code] : 'We could not read that file. Check it and try again.';
+    const title = known ? 'This file could not be imported' : (S.errorsTitle || 'Something went wrong');
+    return `<div class="error-card" role="alert"><h2>${h.esc(title)}</h2><p>${h.esc(text)}</p>${h.button('Dismiss', 'data-retry')}</div>`;
   }
 
   function summaryHtml() {
@@ -110,20 +112,20 @@ window.TS = window.TS || {};
       <div class="metric"><div class="row"><span>Encoding</span><span>${h.esc(r.encoding)}</span></div></div>
       <div class="meta">Saved to ${h.esc(r.output_path)} · registered in ${h.esc(r.info_path)}. Your original file is untouched.</div>` : '';
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training data', 'Data', 'Add examples for the behavior you want your model to learn. TuningSea checks each file before making changes.', h.button('Import data', 'data-import-focus'))}
+      ${h.pageHead('Training data', 'Data', 'Add examples, then import. Files are checked before changes are applied.', h.button('Import data', 'data-import-focus'))}
       <div class="grid">
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Datasets</div><h2>Import a file</h2></div>${r ? '<span class="pill">Imported this session</span>' : '<span class="pill">None imported yet</span>'}</div>
           ${importControlsHtml()}
           ${errorHtml()}
-          <div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div>
+          <details class="details"><summary>How your file is handled</summary><div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div></details>
           ${summary}
         </section>
         <section class="card">
           <div class="label">Data quality</div>
           ${r ? `<div class="big">${h.esc(r.usable)} ready</div><p class="muted">From your last import in this session.</p>
           <div class="metric"><div class="row"><span>Usable examples</span><span>${usablePct}%</span></div>${h.meter(usablePct, false, `Usable examples: ${usablePct}%`)}</div>
-          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it. Nothing is estimated here.</p>`}
+          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it.</p>`}
         </section>
         <section class="card span-12">${preview}</section>
       </div>

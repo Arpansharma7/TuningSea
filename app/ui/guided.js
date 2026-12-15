@@ -106,7 +106,7 @@ window.TS = window.TS || {};
     const S = h.simple();
     if (!api.available()) {
       view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-        `<section class="card span-12 message-screen"><div class="label">${h.esc(S.checkTitle || 'Your computer')}</div><h1>Desktop bridge unavailable</h1><p class="muted">This build must run inside the TuningSea desktop app.</p></section>`);
+        `<section class="card span-12 message-screen"><h1>Desktop bridge unavailable</h1><p class="muted">This build must run inside the TuningSea desktop app.</p></section>`);
       h.finishRender(view);
       return;
     }
@@ -118,7 +118,7 @@ window.TS = window.TS || {};
       if (h.isStale(generation)) return;
       if (!hw) {
         view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-          `<section class="card span-12 message-screen"><div class="label">${h.esc(S.checkTitle || '')}</div><h1>${h.esc(S.errorsTitle || 'Something went wrong')}</h1><p class="muted">${h.esc(S.sentenceCannot || '')}</p>${h.button(S.errorRetry || 'Try again', 'backend-retry')}</section>`);
+          `<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`);
         h.finishRender(view);
         return;
       }
@@ -126,9 +126,8 @@ window.TS = window.TS || {};
       const gpu = hw.gpu;
       const { color, sentence, offer, specs } = window.TS.machine.verdictSentence(ms, gpu);
       if (gpu.torch_available === false) {
-        view.innerHTML = pageWrap('computer', 'Guided setup', S.gettingReadyTitle || 'Getting your computer ready', '',
+        view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
           `<section class="card span-12 message-screen">
-            <div class="label">${h.esc(S.checkTitle || 'Your computer')}</div>
             <h1 class="simple-verdict"><span class="light-dot light-yellow" aria-hidden="true"></span>${h.esc(S.gettingReadyTitle || 'Getting your computer ready')}</h1>
             <p>${h.esc(S.gettingReadyBody || '')}</p>
             <p class="muted">${h.esc(specs)}</p>
@@ -144,7 +143,6 @@ window.TS = window.TS || {};
       }
       view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
         `<section class="card span-12 message-screen">
-          <div class="label">${h.esc(S.checkTitle || 'Your computer')}</div>
           <h1 class="simple-verdict"><span class="light-dot light-${color}" aria-hidden="true"></span>${h.esc(sentence)}</h1>
           ${ms.graphics_note ? `<p>${h.esc(ms.graphics_note)}</p>` : offer ? `<p>${h.esc(offer)}</p>` : ''}
           <p class="muted">${h.esc(specs)}</p>
@@ -162,7 +160,7 @@ window.TS = window.TS || {};
     } catch {
       if (h.isStale(generation)) return;
       view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-        `<section class="card span-12 message-screen"><div class="label">${h.esc(S.checkTitle || '')}</div><h1>${h.esc(S.errorsTitle || 'Something went wrong')}</h1><p class="muted">${h.esc(S.sentenceCannot || '')}</p>${h.button(S.errorRetry || 'Try again', 'backend-retry')}</section>`);
+        `<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`);
     }
     h.finishRender(view);
   }
@@ -225,7 +223,7 @@ window.TS = window.TS || {};
             ${h.button(S.saveCopyButton || 'Save a copy of my model', `library-export:adapter:${item.run_id}`, 'big-action')}
             ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'ghost')}`}
         ` : `
-          <p class="muted">${h.esc(S.tryNoRun || 'Train a model first, then come back here to try it.')}</p>
+          <p class="muted">${h.esc(S.saveNeedRun || 'Train a model first, then come back here to save it.')}</p>
           ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}`}
       </section>`);
     h.finishRender(view);
@@ -270,8 +268,8 @@ window.TS = window.TS || {};
       await renderSave(generation);
     } catch (err) {
       if (h.isStale(generation)) return;
-      view.innerHTML = pageWrap(state.step, 'Guided setup', 'Something went wrong', '',
-        `<section class="card span-12 message-screen"><h1>${h.esc(S.errorsTitle || 'Something went wrong')}</h1><p class="muted">${h.esc(err && err.message ? err.message : '')}</p>${h.button(S.errorRetry || 'Try again', 'backend-retry')}</section>`);
+      view.innerHTML = pageWrap(state.step, 'Guided setup', stepLabels()[stepIndex(state.step)] || 'Guided setup', '',
+        `<section class="card span-12 message-screen"><h1>This step could not load</h1><p class="muted">${h.esc(err && err.message ? err.message : 'The local service did not respond.')}</p>${h.button('Retry check', 'backend-retry')}</section>`);
       h.finishRender(view);
     }
   }

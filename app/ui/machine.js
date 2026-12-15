@@ -136,7 +136,7 @@ window.TS = window.TS || {};
     try {
       const pfRes = await api.preflight();
       if (pfRes.status !== 200 || !pfRes.data) {
-        h.toast(`Readiness check failed (status ${pfRes.status}).`);
+        h.toast('The readiness check could not run. Try again.');
         restore();
         return;
       }

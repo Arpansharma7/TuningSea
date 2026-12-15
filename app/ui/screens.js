@@ -96,11 +96,11 @@ window.TS = window.TS || {};
       status = 'Needs review'; ready = false;
     } else if (completed) {
       title = 'Try your trained model';
-      copy = 'Training finished. Open the guided path to try it, or review the run in Runs.';
+      copy = 'Training finished. Try it in Guided, or review the run in Runs.';
       status = 'Done'; ready = true;
     } else if (job) {
       title = 'Continue training';
-      copy = `Run #${job.id} is ${job.status}. Open the guided path to follow it, or pause and resume from Runs.`;
+      copy = `Run #${job.id} is ${job.status}. Follow it in Guided, or pause and resume from Runs.`;
       status = 'Ready'; ready = true;
     } else if (!hasData) {
       title = 'Add your examples';
@@ -214,7 +214,7 @@ window.TS = window.TS || {};
       if (mc && window.TS.machine.state.hardware && !mc.querySelector('[data-action="preflight-check"]')) {
         mc.outerHTML = window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight);
       } else if (mc && hwError && !window.TS.machine.state.hardware) {
-        mc.outerHTML = `<section class="card" id="machine-card"><div class="label">Your computer</div><p class="muted">Couldn't check this computer yet (${h.esc(hwError)}).</p>${h.button('Restart local backend', 'backend-retry')}</section>`;
+        mc.outerHTML = `<section class="card" id="machine-card"><div class="label">Your computer</div><p class="muted">Couldn't check this computer yet (${h.esc(hwError)}).</p>${h.button('Restart local service', 'backend-retry')}</section>`;
       }
       try { await window.TS.models.ensureDownloadStatus(); } catch { /* step state stays honest */ }
       try { await window.TS.training.ensureJob(); } catch { /* step state stays honest */ }

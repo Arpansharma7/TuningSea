@@ -67,21 +67,21 @@ window.TS = window.TS || {};
         <div class="storage-size">${h.esc(fmtSize(m.bytes))}</div>
         <div>${m.downloading
           ? '<span class="status">Downloading…</span>'
-          : h.button('Delete', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
+          : h.button('Delete model', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
     const runRows = (ov.runs || []).map((r) => `<div class="storage-row">
         <div><div class="item-title">Run #${h.esc(r.id)} · ${h.esc(r.repo_id)}</div>
         <div class="meta">${h.esc(r.status)} · checkpoints ${h.esc(fmtSize(r.checkpoints_bytes))} · adapter ${h.esc(fmtSize(r.adapter_bytes))} · ${h.esc(r.path || '')}${r.shared_output ? ' · shares its folder with a resumed run' : ''}</div></div>
         <div class="storage-size">${h.esc(fmtSize(r.bytes))}</div>
         <div>${r.active
           ? '<span class="status blocked" title="Stop or pause this run before deleting it">Running</span>'
-          : h.button('Delete', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
+          : h.button('Delete run', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
     const exportRows = (ov.exports || []).map((e) => `<div class="storage-row">
         <div><div class="item-title">Export #${h.esc(e.id)} · ${h.esc(e.kind)} · run #${h.esc(e.run_id)}</div>
         <div class="meta">${h.esc(e.status)} · ${h.esc(e.dest_path || '')}</div></div>
         <div class="storage-size">${h.esc(fmtSize(e.bytes))}</div>
         <div>${e.active
           ? '<span class="status">In progress</span>'
-          : h.button('Delete', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
+          : h.button('Delete export', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
     const listBlock = (title, rows, empty) => `<div class="label" style="margin-top:14px">${h.esc(title)}</div>${rows || `<p class="muted">${h.esc(empty)}</p>`}`;
     const backups = (cats.database && cats.database.backups) || ov.backups || null;
     const backupFiles = backups && Array.isArray(backups.files) ? backups.files : [];
@@ -130,7 +130,7 @@ window.TS = window.TS || {};
         <section class="card span-8">
           <div class="label">Mode</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Guided is the step-by-step path. Simple shows only storage; Advanced shows every option.${mode === 'advanced' ? ' Guided still works with your choices.' : ''}</span>
+            <span class="muted">Guided (Simple): the step-by-step path. Advanced: every option on one screen.</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
           <div class="label" style="margin-top:14px">Appearance</div>
@@ -158,7 +158,7 @@ window.TS = window.TS || {};
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Datasets, exports and new training outputs live here; models, the database and caches live in the app data folder.${mode === 'advanced' ? (sameStorageRoot ? ' “Move data folder” below moves everything together.' : ' “Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.') : ''}</div>
+          <div class="meta">Models, the database and caches stay in the app data folder.${mode === 'advanced' ? (sameStorageRoot ? ' “Move data folder” below moves everything together.' : ' “Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.') : ''}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
@@ -234,9 +234,9 @@ window.TS = window.TS || {};
           state.cache = cacheFrom(res.data);
           if (res.data.mode && window.TS.guided) window.TS.guided.state.mode = res.data.mode === 'advanced' ? 'advanced' : 'simple';
         } else {
-          view.innerHTML = h.messageScreen('Settings unavailable',
-            `<p class="muted">The backend answered with status ${h.esc(res.status)} instead of your settings.</p>
-             ${h.button('Try again', 'settings-retry')}`);
+          view.innerHTML = h.messageScreen('Settings could not be loaded',
+            `<p class="muted">Your settings could not be read from the local service.</p>
+             ${h.button('Retry loading settings', 'settings-retry')}`);
           h.finishRender(view);
           return;
         }
@@ -257,7 +257,7 @@ window.TS = window.TS || {};
       const msg = err && err.message ? String(err.message) : 'unknown error';
       view.innerHTML = h.messageScreen("Can't reach local backend",
         `<p class="muted">TuningSea couldn't reach its local backend, so your settings can't be loaded.</p>
-         ${h.button('Restart local backend', 'backend-retry')}
+         ${h.button('Restart local service', 'backend-retry')}
          <details><summary>Details</summary><pre>${h.esc(msg)}</pre></details>`);
     }
     h.finishRender(view);
@@ -297,7 +297,7 @@ window.TS = window.TS || {};
       }
       const detail = res.data && res.data.error && res.data.error.message
         ? res.data.error.message
-        : `The backend answered with status ${res.status}.`;
+        : 'The change could not be saved. Try again.';
       showError(detail);
       if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
     } catch (err) {

@@ -245,7 +245,7 @@ window.TS = window.TS || {};
       body = `<p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects…</p>`;
       if (!state.loading) loadProjects();
     } else if (state.error) {
-      body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Try again', 'project-retry', 'ghost small')}</div>`;
+      body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Reload projects', 'project-retry', 'ghost small')}</div>`;
     } else if (state.projects.length) {
       body = state.projects.filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId)).map(projectRowHtml).join('');
     } else if (state.segment === '1') {
@@ -290,7 +290,7 @@ window.TS = window.TS || {};
         <div><div class="item-title">Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
         <div class="meta">${esc(r.dataset_stem || '—')} · ${esc(fmtDate(r.started_at))}</div></div>
         <div><span class="status ${r.status === 'completed' ? 'complete' : r.status === 'failed' ? 'blocked' : ''}">${esc(r.status || '—')}</span></div>
-        <span></span>${h.button('Details', `project-run-open:${r.id}`, 'ghost small')}</div>`).join('');
+        <span></span>${h.button('View details', `project-run-open:${r.id}`, 'ghost small')}</div>`).join('');
     const exports = (d.exports || []).map((e) => `<div class="project-row">
         <div><div class="item-title">${esc(e.kind || 'Export')} #${esc(e.id)}</div>
         <div class="meta">${esc(e.dest_path || '—')}</div></div>

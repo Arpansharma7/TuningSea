@@ -124,7 +124,17 @@ window.TS = window.TS || {};
         <div class="row"><span class="meta">${h.esc(s.message || '')}</span>${h.button(S.modelCancel || 'Cancel download', 'model-cancel', 'ghost small')}</div></div>`;
     }
     if (s.state === 'ready') return `<div class="found-box" role="status"><p><strong>${h.esc(S.modelReady || '')}</strong></p></div>`;
-    if (s.state) return `<div class="found-box" role="alert"><p><strong>${h.esc(S.errorsTitle || 'Something went wrong')}</strong></p><p>${h.esc(s.message || '')}</p>${h.button(S.errorRetry || 'Try again', 'goal-continue')}</div>`;
+    if (s.state && s.state !== 'idle') {
+      const titles = {
+        needs_token: 'A Hugging Face token is needed',
+        offline: 'You are offline',
+        no_disk: 'Not enough free disk space',
+        cancelled: 'The download was stopped',
+        error: 'The download failed',
+      };
+      const title = titles[s.state] || 'The download did not finish';
+      return `<div class="found-box" role="alert"><p><strong>${h.esc(title)}</strong></p><p>${h.esc(s.message || '')}</p>${h.button('Retry download', 'goal-continue')}</div>`;
+    }
     return '';
   }
 
@@ -210,30 +220,30 @@ window.TS = window.TS || {};
     );
     const rows = catalog.map((m) => `<div class="model-row">
         <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${h.esc(m.params_b)}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${h.esc(m.est_4bit_gb)} GB at 4-bit</div></div>
-        <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">template ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
+        <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">Template: ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
         <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
         ${isDownloaded(m.id)
-          ? `<span class="status complete">Downloaded</span> ${h.button('Delete', `storage-delete-model:${m.id}`, 'danger small')}`
+          ? `<span class="status complete">Downloaded</span> ${h.button('Delete model', `storage-delete-model:${m.id}`, 'danger small')}`
           : isDownloading(m.id)
             ? h.button('Downloading…', `model-download:${m.id}`, 'small', true)
-            : h.button('Download', `model-download:${m.id}`, 'small')}
+            : h.button('Download model', `model-download:${m.id}`, 'small')}
       </div>`).join('');
     const recModel = rec && rec.model ? catalog.find((m) => m.id === rec.model.id) : null;
     const gpuGb = hw && hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
     const recPct = recModel && gpuGb ? Math.min(100, Math.round((recModel.est_4bit_gb / gpuGb) * 100)) : null;
     const recommended = recModel ? `<section class="card">
         <div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2>
-        <p>Best estimated fit for this computer from the approved catalog${rec.estimated ? ' (estimate — unverified until a real run confirms it)' : ''}.</p>
+        <p>Best estimated fit for this computer from the approved catalog.</p>
         <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${h.esc(recModel.est_4bit_gb)} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
         <p class="muted">TuningSea will use a memory-saving training method ${h.info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
         ${isDownloaded(recModel.id)
-          ? `<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span> ${h.button('Delete', `storage-delete-model:${recModel.id}`, 'danger small')}</p>`
+          ? `<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span> ${h.button('Delete model', `storage-delete-model:${recModel.id}`, 'danger small')}</p>`
           : isDownloading(recModel.id)
             ? h.button('Downloading…', `model-download:${recModel.id}`, 'full', true)
             : h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
       </section>` : '';
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Choose a base model', 'Models', 'Only approved models are listed. Fit is estimated from measured hardware and stays estimated until a real run confirms it.')}
+      ${h.pageHead('Choose a base model', 'Models', 'Only approved models are listed. Fit is estimated from measured hardware.')}
       <div class="grid">
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Compatible with your computer</div><h2>${catalog.length} approved models</h2></div><span class="pill">Stored locally</span></div>
@@ -243,10 +253,10 @@ window.TS = window.TS || {};
               <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (needs about twice the graphics memory)</option>
               <option value="none" ${state.quantization === 'none' ? 'selected' : ''}>None (full precision, needs the most memory)</option>
             </select></div>
-          <div class="meta">Warning: the download always fetches the original weights; quantization is applied when training loads the model. 8-bit and full precision need much more graphics memory than the estimates above.</div>
+          <div class="meta">The download always fetches the original weights; quantization is applied when training loads the model. 8-bit and full precision need much more graphics memory than the estimates above.</div>
           <div id="model-panel">${panelHtml()}</div>
-          ${rows || '<p class="muted">No models available. Check the local backend.</p>'}
-          <div class="meta">Downloads are resumable and verified against the catalog. Gated models need a Hugging Face token (Settings → Hugging Face token); the token is stored in the OS secure store and never logged.</div>
+          ${rows || '<p class="muted">No models available right now.</p>'}
+          <div class="meta">Downloads are resumable and verified against the catalog. Gated models need a Hugging Face token (Settings → Hugging Face token), stored in the OS secure store and never logged.</div>
         </section>
         ${recommended}
       </div>

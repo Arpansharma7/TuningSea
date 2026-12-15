@@ -317,8 +317,8 @@ window.TS = window.TS || {};
       if (state.sampleRows) payload.sample_rows = state.sampleRows;
       const res = await api.startTraining(payload);
       if (res.status !== 200) {
-        const msg = (res.data && res.data.error && res.data.error.message) || S.errorsTitle || 'Something went wrong';
-        if (errEl) errEl.innerHTML = `<p><strong>${h.esc(S.errorsTitle || '')}</strong> ${h.esc(msg)}</p>`;
+        const msg = (res.data && res.data.error && res.data.error.message) || 'Training could not start. Try again.';
+        if (errEl) errEl.innerHTML = `<p>${h.esc(msg)}</p>`;
         return;
       }
       state.job = res.data;
@@ -333,7 +333,7 @@ window.TS = window.TS || {};
       setTimeout(() => { const v = h.$('#view'); if (v) v.scrollTo(0, 0); }, 400);
       poll();
     } catch (err) {
-      if (errEl) errEl.innerHTML = `<p><strong>${h.esc(S.errorsTitle || '')}</strong> ${h.esc(err && err.message ? err.message : '')}</p>`;
+      if (errEl) errEl.innerHTML = `<p>${h.esc(err && err.message ? err.message : 'Training could not start. Try again.')}</p>`;
     } finally {
       state.starting = false;
     }
@@ -433,7 +433,7 @@ window.TS = window.TS || {};
       const res = await api.startTraining(payload);
       if (res.status !== 200) {
         const msg = (res.data && res.data.error && res.data.error.message) || 'Training could not start with the lighter setting.';
-        if (errEl) errEl.innerHTML = `<p><strong>${h.esc(h.simple().errorsTitle || 'Something went wrong')}</strong> ${h.esc(msg)}</p>`;
+        if (errEl) errEl.innerHTML = `<p>${h.esc(msg)}</p>`;
         else h.toast(msg);
         return;
       }
@@ -445,7 +445,7 @@ window.TS = window.TS || {};
       poll();
     } catch (err) {
       const msg = 'Training could not start with the lighter setting.';
-      if (errEl) errEl.innerHTML = `<p><strong>${h.esc(h.simple().errorsTitle || 'Something went wrong')}</strong> ${h.esc(err && err.message ? err.message : msg)}</p>`;
+      if (errEl) errEl.innerHTML = `<p>${h.esc(err && err.message ? err.message : msg)}</p>`;
       else h.toast(msg);
     } finally {
       state.starting = false;
@@ -480,7 +480,7 @@ window.TS = window.TS || {};
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
       <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>
       <div class="steps" style="grid-template-columns:1fr" aria-label="Training steps">${steps}</div>
-      ${job.error_plain ? `<p class="meta"><strong>${h.esc(job.error_code || 'failed')}:</strong> ${h.esc(job.error_plain)}</p>` : ''}
+      ${job.error_plain ? `<p class="meta">${h.esc(job.error_plain)}</p>` : ''}
       ${errorDetailHtml(job)}
       <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><div>${controls.join(' ')}</div></div>
       ${losses.length > 1 ? `<div class="label" style="margin-top:14px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
@@ -508,8 +508,7 @@ window.TS = window.TS || {};
     return `<section class="card" id="runs-computer-card"><div class="label">Your computer</div>
           ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
           <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
-          <div class="metric"><div class="row"><span>GPU usage ${h.info('GPU usage', 'How much of the graphics processor is currently being used.')}</span><span class="meta">Coming soon</span></div></div>
-          <div class="metric"><div class="row"><span>GPU temperature ${h.info('GPU temperature', 'Training pauses automatically if the graphics card becomes too hot.')}</span><span class="meta">Coming soon</span></div></div>` : '<p class="muted">Hardware check unavailable.</p>'}
+          <div class="meta">GPU usage and temperature — Coming soon.</div>` : '<p class="muted">Hardware check unavailable.</p>'}
         </section>`;
   }
 
@@ -543,17 +542,17 @@ window.TS = window.TS || {};
     const formSection = `<section class="card span-8" id="new-run-form">
           <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
           <div class="field"><label for="train-project">Project</label><select id="train-project">${projectOptionsHtml()}</select></div>
-          <div class="field"><label for="train-repo">Model (downloaded models only)</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
+          <div class="field"><label for="train-repo">Model</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
           ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
-          <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name (from Add data)</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
-          <div class="field" style="margin-top:10px"><label for="train-tier">Computer level (preset)</label><select id="train-tier">
+          <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
+          <div class="field" style="margin-top:10px"><label for="train-tier">Computer level</label><select id="train-tier">
             ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
           </select></div>
           <div class="field" style="margin-top:10px"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
             ${(() => { const gq = (window.TS.models.goalOverrides ? window.TS.models.goalOverrides().quantization : '') || '4bit'; return `<option value="4bit" ${gq === '4bit' ? 'selected' : ''}>4-bit (recommended)</option><option value="8bit" ${gq === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option><option value="none" ${gq === 'none' ? 'selected' : ''}>None (most memory)</option>`; })()}
           </select></div>
-          ${window.TS.models.goalPresetText && window.TS.models.goalPresetText() ? `<div class="meta">Guided goal preset: ${h.esc(window.TS.models.goalPresetText())}. Changing memory-saving mode above overrides that part for this run.</div>` : ''}
-          <div class="meta">Settings come from presets for your computer level. Changing memory-saving mode, rounds, speed, or text length uses validated preset values only — anything else is rejected with a plain explanation.</div>
+          ${window.TS.models.goalPresetText && window.TS.models.goalPresetText() ? `<div class="meta">Guided preset: ${h.esc(window.TS.models.goalPresetText())}. The memory-saving mode above overrides it for this run.</div>` : ''}
+          <div class="meta">Other settings follow your computer level's preset.</div>
           <div id="train-estimate" class="meta" role="status">${estimateCached}</div>
           <div id="train-error" class="meta" role="alert"></div>
           <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>
@@ -579,7 +578,7 @@ window.TS = window.TS || {};
     const firstRow = showRun ? jobSection + detailsSection : formSection + computerSection;
     const topAction = showRun ? h.button('New run', 'train-new-run') : (state.job && state.showNewRunForm ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Follow active training, review saved recovery points, and pause safely when needed.', topAction)}
+      ${h.pageHead('Training', 'Runs', 'Follow active training, review recovery points, and pause safely.', topAction)}
       <div class="grid">
         ${firstRow}
         ${showRun ? richDetail + logSection : ''}

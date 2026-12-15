@@ -337,7 +337,7 @@ window.TS = window.TS || {};
       ? window.TS.projects
       : null;
     const error = state.error
-      ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button('Try again', 'history-retry', 'ghost small')}</div>`
+      ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button('Retry loading runs', 'history-retry', 'ghost small')}</div>`
       : '';
     if (!projMod) return error;
     return `${error}${projMod.listSectionHtml()}${typeof projMod.detailHtml === 'function' ? projMod.detailHtml() : ''}`;

@@ -949,3 +949,8 @@ main#view { max-height: none; padding-right: 0; }
    helper; there is no Sample UI left to style. The job panel steps
    strip (training.js) now shows only the Train step, hence no CSS here:
    its container sets the single column inline. */
+
+/* 27. Detailed activity on demand (R-050): the run log lives in a
+   closed details until the user asks for it; when opened it scrolls
+   in a capped pane instead of growing the page. */
+#run-log { max-height: 320px; overflow: auto; margin-top: 8px; }

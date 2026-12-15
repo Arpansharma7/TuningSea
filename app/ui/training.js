@@ -254,6 +254,8 @@ window.TS = window.TS || {};
         if (panel) panel.innerHTML = panelHtml();
         const runsPanel = h.$('#runs-job-panel');
         if (runsPanel) runsPanel.innerHTML = runsJobHtml(state.job);
+        const logEl = h.$('#run-log');
+        if (logEl) logEl.textContent = state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.';
         const terminal = state.job && TERMINAL.includes(state.job.status);
         if (terminal) api.setPowerSave(false).catch(() => {});
         if (state.job && ACTIVE.includes(state.job.status)) {
@@ -475,7 +477,7 @@ window.TS = window.TS || {};
           <div class="metric"><div class="row"><span>Pass through data</span><span>${h.esc(state.job.preset.epochs)} epochs (preset)</span></div></div>
           <div class="metric"><div class="row"><span>Latest step ${h.info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${h.esc(state.job.current_step || 0)}</span></div></div>` : '<p class="muted">No runs yet — details appear here after a run starts.</p>'}
         </section>
-        <section class="card span-12"><div class="label">Detailed activity</div><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></section>
+        <section class="card span-12"><details class="details"><summary>Detailed activity</summary><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></details></section>
       </div>
     </div>`;
     if (applyStartAgainForm()) await refreshEstimateFromDom();

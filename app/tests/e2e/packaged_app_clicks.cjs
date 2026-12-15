@@ -386,8 +386,24 @@ async function main() {
     check('guided computer verdict shown', await waitFor("!!document.querySelector('[data-action=\"simple-start\"]')", 'guided start'));
     await click('[data-action="simple-start"]');
     check('guided data step', await waitFor("!!document.querySelector('#dropzone')", 'guided data'));
-    await click('[data-action="data-example"]');
-    check('guided example data imports', await waitFor("window.TS.data.state.result && window.TS.data.state.result.usable > 0", 'example import'));
+    const fixturePath = path.join(dataDir, 'e2e-questions.csv');
+    fs.writeFileSync(fixturePath, [
+      'question,answer',
+      'What is the capital of France?,The capital of France is Paris.',
+      'How do I reset my password?,Go to Settings then choose Reset password.',
+      'What are the opening hours?,We are open Monday to Friday 9am to 5pm.',
+      'How much does shipping cost?,Shipping is free on orders over 50.',
+      'Can I return an item?,Yes returns are free within 30 days.',
+      'Where is my order?,You can track your order from the link in your email.',
+      'Do you offer support on weekends?,Support is available Saturday 10am to 2pm.',
+      'What payment methods do you accept?,We accept cards bank transfer and cash.',
+      'How do I change my address?,Update your address in your account settings.',
+      'Is my data private?,Your data stays on this computer.',
+      '',
+    ].join('\n'));
+    await evalJs(`(() => { const i = document.querySelector('#data-path'); if (i) i.value = ${JSON.stringify(fixturePath)}; })()`);
+    await click('[data-action="data-import"]');
+    check('guided fixture data imports', await waitFor("window.TS.data.state.result && window.TS.data.state.result.usable > 0", 'fixture import'));
     await click('[data-action="simple-data-continue"]');
     check('guided goal step', await waitFor(bodyIncludes('What should your model do?'), 'goal step'));
     await evalJs("document.querySelector('[data-goal=\"2\"]')?.click()");

@@ -206,8 +206,7 @@ never shown to users (V-30).
 Continue…) → machine verdict card (View details) → history (filters only
 when non-empty) → ★New project (Coming soon, secondary-quiet, top-right).
 
-**Advanced (1100px):** Data (import card + quality + preview; Sample table
-badged below fold) · Models (recommended card ★ once; rows quiet) · Runs
+**Advanced (1100px):** Data (import card + quality + preview) · Models (recommended card ★ once; rows quiet) · Runs
 (form | computer | job/chart/log stacked by priority) · Evaluation (ask +
 segmented metric + score cards) · Library (list → chat → export) ·
 Settings (sectioned cards: Mode, Privacy, Token, Storage, Checkpoints,

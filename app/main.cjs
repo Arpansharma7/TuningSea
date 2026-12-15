@@ -333,7 +333,6 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/runtime/install', { method: 'POST', path: '/v1/system/runtime/install' }],
   ['POST /v1/system/runtime/cancel', { method: 'POST', path: '/v1/system/runtime/cancel' }],
   ['POST /v1/system/datasets/import', { method: 'POST', path: '/v1/system/datasets/import' }],
-  ['POST /v1/system/datasets/example', { method: 'POST', path: '/v1/system/datasets/example' }],
   ['GET /v1/system/datasets/template', { method: 'GET', path: '/v1/system/datasets/template' }],
   ['GET /v1/system/models', { method: 'GET', path: '/v1/system/models' }],
   ['POST /v1/system/models/recommend', { method: 'POST', path: '/v1/system/models/recommend' }],

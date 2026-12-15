@@ -41,20 +41,6 @@ MAX_ZIP_EXPANSION = 100
 MAX_ZIP_ENTRY_BYTES = 500 * 1024**2
 SMALL_DATA_THRESHOLD = 50
 
-EXAMPLE_CSV = """question,answer
-What is the capital of France?,The capital of France is Paris.
-How do I reset my password?,Go to Settings, then choose Reset password.
-What are the opening hours?,We are open Monday to Friday, 9am to 5pm.
-How much does shipping cost?,Shipping is free on orders over 50.
-Can I return an item?,Yes, returns are free within 30 days.
-Where is my order?,You can track your order from the link in your email.
-Do you offer support on weekends?,Support is available Saturday 10am to 2pm.
-What payment methods do you accept?,We accept cards, bank transfer, and cash on delivery.
-How do I change my address?,Update your address in your account settings.
-Is my data private?,Your data stays on this computer and is never uploaded.
-"""
-
-
 class DatasetImportError(ValueError):
     """A user-facing import failure with a stable machine code."""
 
@@ -504,12 +490,3 @@ def import_file(raw_path: str) -> dict[str, Any]:
         "preview": [{"question": r["instruction"], "answer": r["output"]} for r in cleaned[:5]],
     }
 
-
-def import_example_data() -> dict[str, Any]:
-    """Write the built-in example file into the data folder and import it."""
-    settings = get_settings()
-    out_dir = Path(settings["data_directory"]) / "datasets"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    example_path = out_dir / "example-questions.csv"
-    example_path.write_text(EXAMPLE_CSV, encoding="utf-8")
-    return import_file(str(example_path))

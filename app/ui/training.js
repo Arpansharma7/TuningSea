@@ -379,10 +379,7 @@ window.TS = window.TS || {};
       : RUNNING.includes(job.status) ? 'Training in progress'
       : job.status === 'failed' ? 'Training failed'
       : 'Paused — ready to resume';
-    const stepStates = ['done', 'done', job.status === 'completed' ? 'done' : 'active',
-      job.status === 'completed' ? 'done' : '', job.status === 'completed' ? 'done' : '', job.status === 'completed' ? 'done' : ''];
-    const stepLabels = ['Load model', 'Prepare data', 'Train', 'Validate', 'Save', 'Done'];
-    const steps = stepLabels.map((label, i) => `<div class="step ${stepStates[i]}">${stepStates[i] === 'done' ? '✓ ' : `${i + 1} `}${h.esc(label)}</div>`).join('');
+    const steps = `<div class="step ${job.status === 'completed' ? 'done' : 'active'}">${job.status === 'completed' ? '✓ ' : '1 '}Train</div>`;
     const controls = [];
     if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost'), h.button('Stop', 'train-stop', 'danger'));
     const offer = lowerOffer(job);
@@ -394,7 +391,7 @@ window.TS = window.TS || {};
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
       <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>
-      <div class="steps" aria-label="Training steps">${steps}</div>
+      <div class="steps" style="grid-template-columns:1fr" aria-label="Training steps">${steps}</div>
       ${job.error_plain ? `<p class="meta"><strong>${h.esc(job.error_code || 'failed')}:</strong> ${h.esc(job.error_plain)}</p>` : ''}
       ${errorDetailHtml(job)}
       <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><div>${controls.join(' ')}</div></div>

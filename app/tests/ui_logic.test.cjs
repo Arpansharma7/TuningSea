@@ -585,7 +585,7 @@ test('AUDIT-09: spike-training chain and dead sample() helper are removed', () =
   assert.ok(!runtimeSetup.includes('def _spike_yaml'), 'spike yaml helper removed');
   assert.ok(runtimeSetup.includes('def _build_tiny_stage'), 'tiny stage builder kept for the smoke proof');
   assert.ok(!helpersSrc.includes('function sample()'), 'dead sample() helper removed');
-  assert.ok(helpersSrc.includes('function sampleBadge()'), 'sample badge helper kept for the Data sample table');
+  assert.ok(!helpersSrc.includes('sampleBadge'), 'sample badge helper removed with the Sample concept (R-049)');
   assert.ok(!fs.existsSync(path.join(UI, 'sample-data.js')), 'dead sample-data.js plumbing removed (TD-05)');
   assert.ok(!fs.readFileSync(path.join(UI, 'index.html'), 'utf8').includes('sample-data.js'), 'sample-data script tag removed');
 });

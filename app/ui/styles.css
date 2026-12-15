@@ -256,7 +256,6 @@ main { min-width: 0; }
    1. @font-face for vendored Archivo 800 (stretch 125%) and Space Mono
       400/700 (latin + latin-ext woff2 in assets/fonts/, OFL licences beside
       them) — replaces the original Google Fonts <link> under a 'self' CSP.
-   2. .sample-badge — marks sample/unbuilt content ("Sample" pill).
    3. .button:disabled — disabled "Coming soon" controls.
    4. .form-error — inline form validation message (Settings).
    5. .message-screen — full-width status/error cards that never clip.
@@ -326,7 +325,6 @@ main { min-width: 0; }
 }
 
 /* 2-7. Restored-app components (see banner list) */
-.sample-badge { border-color: var(--hi); color: var(--hi); font-weight: 700; }
 .button:disabled { opacity: .45; cursor: not-allowed; }
 .form-error { color: var(--hi); font-weight: 700; }
 .message-screen { display: flex; flex-direction: column; justify-content: flex-start; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
@@ -676,7 +674,7 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
 
 /* 13c. Foundation components (adopted by screens in Phases 2-5; unused in
    Phase 1 except where a screen already matches). No hex here by design. */
-.ts-badge-sample, .ts-badge-soon {
+.ts-badge-soon {
   display: inline-block;
   margin: 4px 4px 0 0;
   padding: 3px 10px;
@@ -851,10 +849,6 @@ h1, h2, h3 { font-weight: 600; }
    controls keep their borders; job/steps/chart inherit sections 16-17. */
 .log { background: var(--surface-sunken); border-radius: var(--radius-control); padding: var(--space-3); }
 
-/* 20. De-box Data: Sample badge becomes tint-only (tag identity from fill,
-   weight and text); dropzone dashed outline kept as a drop control. */
-.sample-badge { border: 0; background: var(--surface-sunken); }
-
 /* 21. De-box Models/status: status dots are filled discs (currentColor),
    no ring; fit text beside them carries the meaning. Meters and Download
    buttons (controls) unchanged. */
@@ -949,3 +943,9 @@ main#view { max-height: none; padding-right: 0; }
 #projects-history .project-row, #projects-history .run-row { padding-top: 12px; padding-bottom: 12px; }
 #projects-history .project-row:not(:has(> :nth-child(4))) { grid-template-columns: minmax(220px, 1.6fr) minmax(150px, .8fr) auto; }
 #history-query { max-width: none; }
+
+/* 26. Sample-data removal (R-049, owner-directed): the .sample-badge and
+   .ts-badge-sample styles were removed above with the sampleBadge()
+   helper; there is no Sample UI left to style. The job panel steps
+   strip (training.js) now shows only the Train step, hence no CSS here:
+   its container sets the single column inline. */

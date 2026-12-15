@@ -71,20 +71,20 @@ complete `app/runtime/` (CTL-PKG-01). `app/NOTICE.txt` and
 | Screen | Real (backend-connected) | Sample / Coming soon | Proof |
 |---|---|---|---|
 | Guided: computer | Hardware verdict, technical details, runtime install panel | — | `machine.js`, `runtime.js`; `test_machine_sense.py` |
-| Guided: data | Import/example/template, summary, split rule | — | `data.js`; `test_import_data.py` |
+| Guided: data | Import/template, summary, split rule | — | `data.js`; `test_import_data.py` |
 | Guided: goal | Recommendation, model download (consent/progress/cancel); goal cards apply validated presets | — | `models.js`; `test_models.py` |
 | Guided: train | Start (gated on verdict), progress/ETA, pause/resume, battery note | Pipeline labels inferred, not backend stages | `training.js`; `test_training.py` |
 | Guided: try | Ask base-vs-tuned vs newest completed run in active project | — | `evaluation.js`; `test_evaluation.py` |
 | Guided: save | Saved path/size, adapter export + status | GGUF/Ollama/Local API (Library) | `library.js`; `test_exports.py` |
 | Projects | Real projects (create/rename/archive/delete, detail), runs history + detail, diagnostics save | — | `projects.js`, `history.js`; `test_projects.py`, `test_projects_binding.py`, `test_projects_migration.py` |
-| Data | Dropzone/path import, example, template, real summary/preview | **Datasets table = Sample** (no saved-datasets backend yet, TD-11) | `data.js`; `test_import_data.py` |
+| Data | Dropzone/path import, template, real summary/preview | Saved-datasets list backend not built yet (R-049 removed the Sample table; R-027) | `data.js`; `test_import_data.py` |
 | Models | Catalog, fit estimate, quantization select, download panel | — | `models.js`; `test_models.py` |
 | Runs | Start form, current job, loss chart, log, pause/stop/resume, one-click lighter preset after OOM | **GPU usage, GPU temperature** (TD-18) | `training.js` (OOM offer); `test_training.py` |
 | Evaluation | Ask both models, Run test (validation scoring), score cards | — | `evaluation.js`; `test_evaluation.py` |
 | Library | Saved versions, tuned-only chat, adapter + merged export, cancel | **GGUF, Ollama, Local API** | `library.js`; `test_exports.py` |
 | Settings | Mode switch, HF token save, storage location/sizes/open/delete/move, keep-last-checkpoint, machine card | **Privacy toggles x4** (TD-17) | `settings.js`; `test_storage_ops.py`, Node storage HTTP test, storage e2e screenshots |
 
-Rendered Sample today: only the Data datasets table. Rendered Coming soon:
+Rendered Coming soon:
 GGUF/Ollama/Local API, GPU usage/temperature, privacy toggles x4.
 `Math.random` appears nowhere in `app/ui`. Accepted deviations (documented,
 not hidden): inference uses transformers/peft subprocesses instead of

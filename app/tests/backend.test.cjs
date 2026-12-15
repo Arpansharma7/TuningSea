@@ -168,12 +168,13 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   );
   assert.ok(!app.includes('Good:</strong>'), 'no baked evaluation conclusions');
 
-  // unbuilt features: visible, Sample-badged, disabled Coming soon; sample
-  // plumbing (sample-data.js/TS_SAMPLE) removed in cleanup Part B — the one
-  // remaining Sample UI is the Data datasets table, badged via sampleBadge()
+  // unbuilt features: visible, disabled Coming soon; no Sample concept
+  // remains (sample-data.js/TS_SAMPLE removed in cleanup Part B, the
+  // Sample-badged Data table removed in R-049)
   assert.ok(!fs.existsSync(path.join(ui, 'sample-data.js')), 'dead sample-data.js plumbing removed (TD-05)');
   const helpersSrc = fs.readFileSync(path.join(ui, 'helpers.js'), 'utf8');
-  assert.ok(helpersSrc.includes('function sampleBadge()') && helpersSrc.includes('sampleBadge,'), 'sample badge helper remains defined/exported');
+  assert.ok(!helpersSrc.includes('sampleBadge'), 'sample badge helper removed (R-049)');
+  assert.ok(!fs.readFileSync(path.join(ui, 'data.js'), 'utf8').includes('sampleBadge'), 'no Sample UI in data.js (R-049)');
   assert.ok(screensSrc.includes('projects-history') && !screensSrc.includes('Sample projects'), 'Projects screen renders real history, not sample projects');
   assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
   // Changed with real projects (schema v5): New project is a real dialog now,
@@ -349,7 +350,6 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: rtPath, method: 'GET' },
       { path: `${rtPath}/install`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/datasets/import`, method: 'POST', body: '{"path":"x"}' },
-      { path: `${base}/v1/system/datasets/example`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/datasets/template`, method: 'GET' },
       { path: `${base}/v1/system/models`, method: 'GET' },
       { path: `${base}/v1/system/models/recommend`, method: 'POST', body: '{}' },
@@ -588,15 +588,13 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     assert.equal(chooseHereBody.moved, false, 'choosing the current folder marks it chosen without a copy');
     assert.equal(chooseHereBody.settings.storage_location_chosen, true);
 
-    // datasets (slice 2): template, example import, plain error codes
+    // datasets (slice 2): template, plain error codes; the example-data
+    // route is removed end to end (R-049)
     const tpl = await fetch(`${base}/v1/system/datasets/template`, { headers: auth(token) });
     assert.equal(tpl.status, 200);
     assert.ok((await tpl.text()).startsWith('question,answer'), 'template starts with question,answer');
     const exRes = await fetch(`${base}/v1/system/datasets/example`, { method: 'POST', headers: auth(token) });
-    assert.equal(exRes.status, 200);
-    const ex = await exRes.json();
-    assert.ok(ex.usable >= 8, 'example data imports');
-    assert.ok(fs.existsSync(ex.output_path), 'normalized example file written');
+    assert.equal(exRes.status, 404, 'example-data route removed (R-049)');
     const badImport = await fetch(`${base}/v1/system/datasets/import`, {
       method: 'POST',
       headers: { ...auth(token), 'content-type': 'application/json' },

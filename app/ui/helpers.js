@@ -2,8 +2,7 @@
 /* helpers.js — shared layout helpers kept from the original 56aaa9e app.js
  * (pageHead/button/meter/info/statusText/chart/toast/modal, theme + clock),
  * with escaping and clamping added. Everything renders real backend data
- * passed in as arguments; the one Sample-badged table (Data datasets) is
- * hard-coded in data.js until the TD-11 datasets-list backend lands.
+ * passed in as arguments; nothing renders invented rows.
  */
 window.TS = window.TS || {};
 
@@ -131,10 +130,7 @@ window.TS = window.TS || {};
       <h1>${esc(title)}</h1>${bodyHtml}</section></div>`;
   }
 
-  // --- sample/unbuilt markers (rule: visible, badged, disabled) ---
-  function sampleBadge() {
-    return `<span class="pill sample-badge">Sample</span>`;
-  }
+  // --- unbuilt markers (rule: visible, disabled) ---
   function comingSoonButton(text, type = '') {
     return `<button class="button ${type}" type="button" disabled title="Coming soon">${esc(text)} · Coming soon</button>`;
   }
@@ -163,7 +159,7 @@ window.TS = window.TS || {};
     applyTheme, tickClock, syncPageTools, toast, openModal, closeModal,
     pageHead, button, meter, info, statusText, statusClass,
     emptyState, chart, messageScreen,
-    sampleBadge, comingSoonButton, dotMatrix,
+    comingSoonButton, dotMatrix,
     bumpGeneration, isStale, finishRender,
     GB,
   };

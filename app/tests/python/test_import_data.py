@@ -230,11 +230,7 @@ def test_split_rule_by_size() -> None:
     assert rule.startswith("80%")
 
 
-def test_template_and_example_data(data_dir: Path) -> None:
+def test_template_csv() -> None:
     template = imp.template_csv()
     assert template.splitlines()[0] == "question,answer"
     assert len(template.splitlines()) == 3
-
-    summary = imp.import_example_data()
-    assert summary["usable"] >= 8
-    assert Path(summary["output_path"]).exists()

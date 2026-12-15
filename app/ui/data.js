@@ -46,7 +46,7 @@ window.TS = window.TS || {};
       </div>
       <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
       <div class="field"><label for="data-path">${h.esc(S.filePathLabel || 'File path')}</label><input id="data-path" type="text" placeholder="C:\\Users\\you\\questions.csv" autocomplete="off" spellcheck="false"></div>
-      <div class="row" style="margin-top:12px"><span></span><span>${h.button(S.checkFile || 'Check my file', 'data-import')} ${h.button(S.exampleButton || 'Try with example data', 'data-example', 'ghost')}</span></div>
+      <div class="row" style="margin-top:12px"><span></span><span>${h.button(S.checkFile || 'Check my file', 'data-import')}</span></div>
       <div style="margin-top:10px"><div class="meta">${h.esc(S.goodExamples || '')}</div><div style="margin-top:8px">${h.button(S.templateButton || 'Download a starter template', 'data-template', 'ghost small')}</div></div>`;
   }
 
@@ -76,19 +76,6 @@ window.TS = window.TS || {};
       else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
     } catch { state.error = { code: 'invalid_file' }; }
     finally { importing = false; }
-    if (window.TS.shell) window.TS.shell.render();
-  }
-
-  async function runExampleImport(busyBtn) {
-    if (!api.available()) return;
-    const S = h.simple();
-    if (busyBtn) { busyBtn.disabled = true; busyBtn.textContent = S.checking || 'Checking…'; }
-    state.error = null;
-    try {
-      const res = await api.exampleDataset();
-      if (api.ok(res)) { state.result = res.data; afterImport(res.data); }
-      else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
-    } catch { state.error = { code: 'invalid_file' }; }
     if (window.TS.shell) window.TS.shell.render();
   }
 
@@ -157,15 +144,6 @@ window.TS = window.TS || {};
           <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it. Nothing is estimated here.</p>`}
         </section>
         <section class="card span-12">${preview}</section>
-        <section class="card span-12">
-          <div class="card-head"><div><div class="label">Datasets</div><h2>Files on this computer</h2></div><span>${h.sampleBadge()}</span></div>
-          <p class="meta">Sample data — a saved-datasets list is not connected yet. Files you check above are the real ones for this session.</p>
-          ${[
-            ['support-chats.jsonl', '4,213 examples', 'About 1.8M tokens', 'READY'],
-            ['brand-library.csv', '8,421 examples', 'About 3.2M tokens', 'REVIEW'],
-            ['research-notes.jsonl', '2,104 examples', 'About 940K tokens', 'CLEAN'],
-          ].map((s) => `<div class="data-row"><div><div class="item-title">${s[0]}</div><div class="meta">Your original file is kept untouched</div></div><div>${s[1]}</div><div>${s[2]} ${h.info('tokens', 'Tokens are small pieces of text that models process while training.')}</div><span class="status ${s[3] === 'CLEAN' || s[3] === 'READY' ? 'complete' : ''}">${h.statusText(s[3])}</span></div>`).join('')}
-        </section>
       </div>
     </div>`;
     h.finishRender(view);
@@ -186,7 +164,7 @@ window.TS = window.TS || {};
 
   window.TS.data = {
     state, datasetStem, errorHtml, summaryHtml, importControlsHtml,
-    runImport, runExampleImport, downloadTemplate, pickFile, handleDroppedFile,
+    runImport, downloadTemplate, pickFile, handleDroppedFile,
     renderScreen, guidedStepHtml,
   };
 })();

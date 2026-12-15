@@ -2,8 +2,7 @@
 /* app.js — shell only: routing, navigation, global actions, init.
  * Feature code lives in api.js (bridge), helpers.js, runtime.js, machine.js,
  * data.js, models.js, training.js, settings.js, guided.js, screens.js.
- * Views use the original 56aaa9e markup/classes; data is real (the one
- * Sample-badged Data table stays badged until TD-11 lands).
+ * Views use the original 56aaa9e markup/classes; data is real.
  */
 window.TS = window.TS || {};
 
@@ -305,10 +304,6 @@ window.TS = window.TS || {};
     if (action === 'data-import') {
       const path = (h.$('#data-path') || {}).value || '';
       window.TS.data.runImport(path.trim());
-      return;
-    }
-    if (action === 'data-example') {
-      window.TS.data.runExampleImport(actionEl);
       return;
     }
     if (action === 'data-template') { window.TS.data.downloadTemplate(); return; }

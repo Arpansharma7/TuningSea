@@ -466,7 +466,7 @@ window.TS = window.TS || {};
       }
     });
     initMode().then((settingsData) => {
-      render('projects');
+      render();
       // First launch on this install: ask once where files should live
       // (default C: folder, or another drive) before anything downloads.
       // If settings did not load yet (slow backend), re-check instead of

@@ -991,3 +991,13 @@ main#view { max-height: none; padding-right: 0; }
 #next-step-card { align-self: start; }
 #machine-card details { max-height: 420px; overflow: auto; }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+
+/* 32. Projects hero-row reshape (R-062, owner-directed): Your projects
+   takes the Next-step card's width (span 8, in markup) and Your
+   computer spans both rows on the right, stretched full height with
+   its details toggle pinned to the bottom instead of leaving the
+   neighbouring cards stretched around it. */
+@media (min-width: 1100px) {
+  .grid:has(> #next-step-card) > #machine-card { grid-row: span 2; align-self: stretch; display: flex; flex-direction: column; }
+  .grid:has(> #next-step-card) > #machine-card details { margin-top: auto; }
+}

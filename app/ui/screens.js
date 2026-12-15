@@ -207,7 +207,7 @@ window.TS = window.TS || {};
           : `<section class="card"><div class="label">Your computer</div>
              <p class="muted">${hwError ? `Couldn't check this computer yet (${h.esc(hwError)}).` : `${h.dotMatrix('think', 'Checking this computer')}Checking this computer…`}</p>
              ${hwError ? h.button('Restart local backend', 'backend-retry') : ''}</section>`}
-        <section class="card span-12" id="projects-history">
+        <section class="card span-8" id="projects-history">
           <div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div></div>
           <p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>
         </section>

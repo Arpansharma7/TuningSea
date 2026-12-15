@@ -4,29 +4,43 @@
 #
 # Audited escape hatch: AGENT_COORD_BYPASS=1 asks agent_coord.py for a
 # bypass. The CLI allows it only if THIS session owns the lease; a
-# non-owner is refused and the hook propagates that refusal (fail closed).
-# The repo-owner override AGENT_COORD_BYPASS_EMERGENCY=1 additionally
-# requires a non-empty reason. Every attempt is logged in
+# non-owner is refused (logged as bypass-denied) and the hook propagates
+# that refusal (fail closed). AGENT_COORD_BYPASS_EMERGENCY=1 is an owner
+# acknowledgement that additionally requires a non-empty reason; it never
+# grants a non-owner anything. Every attempt is logged in
 # <git common dir>/agent-coord/events.jsonl.
+#
+# Normal path uses `check --renew`: a successful owner commit/push renews
+# the lease, so a commit-only owner does not expire mid-task. A branch
+# mismatch blocks; the owner-only, audited override for this one commit
+# is AGENT_COORD_ALLOW_BRANCH_MISMATCH=1 (per invocation, never exported).
+# A worktree mismatch always blocks.
 set -eu
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
 SCRIPT="$REPO_ROOT/scripts/agent_coord.py"
 
 # Validate candidates: on Windows a bare `python3` may resolve to the
-# Microsoft Store stub, which exists but cannot run anything.
+# Microsoft Store stub, which exists but cannot run anything. Require a
+# real >=3.11 interpreter (same floor as doctor), not merely --version OK.
 pick_python() {
     if [ -n "${AGENT_COORD_PYTHON:-}" ]; then
-        echo "$AGENT_COORD_PYTHON"
-        return 0
+        # Word-splitting of the override is intentional (supports "py -3").
+        # Validate it like doctor: an override that is not a real >=3.11
+        # interpreter fails closed instead of being trusted blindly.
+        if $AGENT_COORD_PYTHON -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
+            echo "$AGENT_COORD_PYTHON"
+            return 0
+        fi
+        return 1
     fi
     for cand in python python3; do
-        if command -v "$cand" >/dev/null 2>&1 && "$cand" --version >/dev/null 2>&1; then
+        if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
             echo "$cand"
             return 0
         fi
     done
-    if command -v py >/dev/null 2>&1 && py -3 --version >/dev/null 2>&1; then
+    if command -v py >/dev/null 2>&1 && py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
         echo "py -3"
         return 0
     fi
@@ -47,7 +61,7 @@ case "$bypass_value" in
         ;;
     *)
         echo "agent-coord: WARNING: AGENT_COORD_BYPASS set; requesting an audited bypass for this commit." >&2
-        echo "agent-coord: allowed only if this session holds the lock, or via the documented AGENT_COORD_BYPASS_EMERGENCY=1 override with a reason." >&2
+        echo "agent-coord: allowed only if this session holds the lock (emergency also requires a non-empty reason)." >&2
         emergency=""
         emergency_value=$(printf '%s' "${AGENT_COORD_BYPASS_EMERGENCY:-}" | tr '[:upper:]' '[:lower:]')
         case "$emergency_value" in
@@ -57,7 +71,7 @@ case "$bypass_value" in
         # Never swallow the CLI decision: fail closed for non-owners.
         if ! $PYTHON_CMD "$SCRIPT" bypass \
                 --session "${AGENT_SESSION:-}" \
-                --reason "${AGENT_COORD_BYPASS_REASON:-git hook bypass (pre-commit)}" \
+                --reason "${AGENT_COORD_BYPASS_REASON:-}" \
                 ${emergency:+$emergency}; then
             echo "agent-coord: BLOCKED: bypass refused by agent_coord.py; commit denied." >&2
             exit 1
@@ -67,9 +81,18 @@ case "$bypass_value" in
 esac
 
 # Normal path: fail closed if this session does not hold the lease. The
-# CLI prints a clear "lock is FREE / held by another session" message.
-if ! $PYTHON_CMD "$SCRIPT" check; then
-    echo "agent-coord: commit blocked: the lock is FREE or held by another session; claim it before committing." >&2
+# CLI prints a clear "lock is FREE / held by another session / branch"
+# message. check --renew renews only on a fully successful owner check.
+allow_branch=""
+allow_branch_value=$(printf '%s' "${AGENT_COORD_ALLOW_BRANCH_MISMATCH:-}" | tr '[:upper:]' '[:lower:]')
+case "$allow_branch_value" in
+    1|true|yes|on) allow_branch="--allow-branch-mismatch" ;;
+esac
+# Intentional word-splitting of $PYTHON_CMD and ${allow_branch:+...} (above).
+if ! $PYTHON_CMD "$SCRIPT" check --renew \
+        --session "${AGENT_SESSION:-}" \
+        ${allow_branch:+$allow_branch}; then
+    echo "agent-coord: commit blocked: the lock is FREE, held by another session, or the branch differs; claim/fix before committing." >&2
     exit 1
 fi
 exit 0

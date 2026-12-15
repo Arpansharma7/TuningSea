@@ -113,9 +113,9 @@ def pid_alive(pid) -> bool | None:
     """
     try:
         pid = int(pid)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
-    if pid <= 0:
+    if pid <= 0 or pid > 0xFFFFFFFF:
         return False
     if pid == os.getpid():
         return True
@@ -125,6 +125,8 @@ def pid_alive(pid) -> bool | None:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
+    except OverflowError:
+        return False  # beyond pid_t range: no such process can exist
     except (PermissionError, OSError):
         return None
     return True
@@ -223,6 +225,10 @@ def _pid_alive_windows(pid: int) -> bool | None:
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_bool,
+                                     ctypes.c_ulong]
+    kernel32.GetExitCodeProcess.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
     process_query_limited_information = 0x1000
     still_active = 259
     error_access_denied = 5
@@ -439,6 +445,13 @@ def load_board(state: Path):
     if not isinstance(data, dict) or not isinstance(data.get("sessions"), dict):
         return {"version": 1, "sessions": {}}, True
     data.setdefault("version", 1)
+    cleaned = {sid: entry for sid, entry in data["sessions"].items()
+               if isinstance(entry, dict)}
+    if len(cleaned) != len(data["sessions"]):
+        # Non-dict entries would crash every repair path; drop + mark corrupt
+        # so the repair persists a clean board.
+        data["sessions"] = cleaned
+        return data, True
     return data, False
 
 
@@ -450,7 +463,8 @@ def save_board(state: Path, board: dict) -> None:
 
 def upsert_session(board: dict, owner: dict, **updates) -> dict:
     sessions = board.setdefault("sessions", {})
-    entry = dict(sessions.get(owner["session"]) or {})
+    existing = sessions.get(owner["session"])
+    entry = dict(existing) if isinstance(existing, dict) else {}
     entry.update({
         "session": owner["session"],
         "task": owner.get("task"),
@@ -467,6 +481,7 @@ def upsert_session(board: dict, owner: dict, **updates) -> dict:
     entry["last_seen"] = owner.get("heartbeat")
     entry["holds_lock"] = True
     entry.pop("released_at", None)
+    entry.pop("invalidated_at", None)
     entry.update(updates)
     sessions[owner["session"]] = entry
     return entry
@@ -491,7 +506,12 @@ def reconcile_board(board: dict, owner: dict | None, stamp: str | None = None):
                 entry["released_at"] = entry.get("released_at") or stamp
                 entry["invalidated_at"] = stamp
     if owner:
+        before = sessions.get(holder)
+        snapshot = (json.loads(json.dumps(before)) if before is not None
+                    else None)
         upsert_session(board, owner)
+        if sessions.get(holder) != snapshot:
+            changed = True
     return changed
 
 
@@ -507,12 +527,12 @@ def repair_state(state: Path, *, persist: bool = True):
     board, corrupt = load_board(state) if state.is_dir() else (
         {"version": 1, "sessions": {}}, False)
     changed = reconcile_board(board, owner)
-    if changed and persist and state.is_dir():
+    if (changed or corrupt) and persist and state.is_dir():
         with board_lock(state):
             # Re-read under the lock so a concurrent claim is not clobbered.
             owner, abandoned, starting = read_owner(state, retry_starting=True)
             board, corrupt = load_board(state)
-            if reconcile_board(board, owner):
+            if reconcile_board(board, owner) or corrupt:
                 save_board(state, board)
     return owner, board, corrupt, abandoned, starting
 
@@ -564,6 +584,17 @@ def renew_lease(owner: dict) -> None:
     owner["lease_duration_seconds"] = LEASE_SECONDS
 
 
+def _persist_renewal(state, owner: dict) -> dict:
+    """Renew heartbeat+lease and persist owner/board. Caller holds board_lock."""
+    owner["heartbeat"] = now_iso()
+    renew_lease(owner)
+    atomic_write_json(lock_dir_of(state) / "owner.json", owner)
+    board, _corrupt = load_board(state)
+    reconcile_board(board, owner)
+    save_board(state, board)
+    return owner
+
+
 def lease_expired(owner: dict) -> bool:
     """Staleness = lease expiry alone; pid is diagnostic, never truth (F1).
 
@@ -574,7 +605,9 @@ def lease_expired(owner: dict) -> bool:
     if exp is not None:
         return now_dt() >= exp
     age = age_seconds(owner.get("heartbeat") or owner.get("started"))
-    return age is not None and age > LEASE_SECONDS
+    if age is None:
+        return True  # corrupt/stripped record: never immortal
+    return age > LEASE_SECONDS
 
 
 def make_owner(session: str, info: RepoInfo, args) -> dict:
@@ -999,9 +1032,10 @@ def cmd_check(args) -> int:
     if state.is_dir():
         owner, abandoned, starting = read_owner(state, retry_starting=True)
     if owner is not None and owner["session"] == session:
-        # Branch/worktree are advisory, not part of identity. A worktree
-        # mismatch is always blocked (state is shared across worktrees);
-        # a branch mismatch warns by default and blocks with --strict (F11).
+        # Plain check never renews. A worktree mismatch always blocks
+        # (state is shared across worktrees); a branch mismatch blocks by
+        # default (--allow-branch-mismatch is the owner-only override;
+        # --strict is a deprecated alias). Task never gates. (G2/G4)
         if owner.get("worktree") and str(info.top) != owner["worktree"]:
             print(f"BLOCKED: this session holds the lock, but it was "
                   f"claimed in worktree '{owner['worktree']}' and this is "
@@ -1009,15 +1043,53 @@ def cmd_check(args) -> int:
                   f"and re-claim here.", file=sys.stderr)
             return 1
         branch_bad = bool(owner.get("branch") and info.branch != owner["branch"])
-        if branch_bad and getattr(args, "strict", False):
+        allow_branch = bool(getattr(args, "allow_branch_mismatch", False))
+        if branch_bad and not allow_branch:
             print(f"BLOCKED: this session holds the lock, but the claim "
-                  f"branch '{owner['branch']}' differs from current "
-                  f"'{info.branch}' (--strict).", file=sys.stderr)
+                  f"branch '{owner['branch']}' differs from current branch "
+                  f"'{info.branch}'. Switch to '{owner['branch']}', release "
+                  f"and re-claim on '{info.branch}', or pass "
+                  f"--allow-branch-mismatch (hooks: "
+                  f"AGENT_COORD_ALLOW_BRANCH_MISMATCH=1, owner only).",
+                  file=sys.stderr)
             return 1
         if branch_bad and not getattr(args, "quiet", False):
             print(f"WARNING: lock claimed on branch '{owner['branch']}', "
-                  f"current branch is '{info.branch}' (advisory; use "
-                  f"--strict to block).", file=sys.stderr)
+                  f"current branch is '{info.branch}' "
+                  f"(--allow-branch-mismatch in effect).", file=sys.stderr)
+        if getattr(args, "renew", False):
+            with board_lock(state):
+                current, _ab, _st = read_owner(state, retry_starting=True)
+                if current is None or current["session"] != session:
+                    print("BLOCKED: the lock was lost while renewing; "
+                          "re-claim before writing.", file=sys.stderr)
+                    return 1
+                # Re-validate branch/worktree against the under-lock owner:
+                # a same-session reclaim during lock contention must not
+                # inherit this invocation's earlier validation (A2).
+                if current.get("worktree") and str(info.top) != current["worktree"]:
+                    print(f"BLOCKED: this session holds the lock, but it was "
+                          f"claimed in worktree '{current['worktree']}' and "
+                          f"this is '{info.top}'. Work in the claiming "
+                          f"worktree or release and re-claim here.",
+                          file=sys.stderr)
+                    return 1
+                branch_bad = bool(current.get("branch") and
+                                  info.branch != current["branch"])
+                if branch_bad and not allow_branch:
+                    print(f"BLOCKED: this session holds the lock, but the "
+                          f"claim branch '{current['branch']}' differs from "
+                          f"current branch '{info.branch}'. Switch to "
+                          f"'{current['branch']}', release and re-claim on "
+                          f"'{info.branch}', or pass --allow-branch-mismatch "
+                          f"(hooks: AGENT_COORD_ALLOW_BRANCH_MISMATCH=1, "
+                          f"owner only).", file=sys.stderr)
+                    return 1
+                current = _persist_renewal(state, current)
+                append_event(state, "check-renew", session=session,
+                             task=current.get("task"),
+                             branch_mismatch_allowed=(
+                                 True if branch_bad else None))
         if not getattr(args, "quiet", False):
             print(f"OK: session '{session}' holds the repo-write lock.")
         return 0
@@ -1041,39 +1113,48 @@ def cmd_check(args) -> int:
     return 1
 
 
+def _deny_bypass(state, info, session_label, reason, emergency=False) -> int:
+    append_event(state, "bypass-denied", session=session_label,
+                 reason=reason or "(no reason given)",
+                 emergency=(True if emergency else None))
+    print(f"BLOCKED: bypass refused: session '{session_label}' does not "
+          "hold the repo-write lock. Bypass (including --emergency) is "
+          "owner-only and requires a non-empty reason when emergency; "
+          "claim the lock first.", file=sys.stderr)
+    for line in fix_lines(info):
+        print(line, file=sys.stderr)
+    return 1
+
+
 def cmd_bypass(args) -> int:
-    """Owner-gated, audited bypass. Non-owners are refused (fail closed)."""
+    """Owner-only, audited bypass. No non-owner path exists (G3)."""
     info = repo_info()
     state = state_dir_for(info)
     state.mkdir(parents=True, exist_ok=True)
     session = (getattr(args, "session", None) or
-               os.environ.get("AGENT_SESSION", "").strip() or "git-hook")
+               os.environ.get("AGENT_SESSION", "").strip())
     reason = (getattr(args, "reason", None) or "").strip()
+    emergency = bool(getattr(args, "emergency", False))
+    if not session:
+        return _deny_bypass(state, info, "(missing)", reason, emergency)
     owner, _abandoned, _starting = read_owner(state, retry_starting=True)
-    if owner is not None and owner["session"] == session:
+    if owner is None or owner["session"] != session:
+        return _deny_bypass(state, info, session, reason, emergency)
+    if emergency and not reason:
+        return _deny_bypass(state, info, session, reason, emergency=True)
+    with board_lock(state):
+        current, _ab, _st = read_owner(state, retry_starting=True)
+        if current is None or current["session"] != session:
+            return _deny_bypass(state, info, session, reason, emergency)
+        _persist_renewal(state, current)
         append_event(state, "bypass", session=session,
                      reason=reason or "(no reason given)",
+                     emergency=(True if emergency else None),
                      owner_held_lock=True)
-        print(f"agent-coord: bypass logged (session '{session}', "
-              f"reason: {reason or '(no reason given)'}).")
-        return 0
-    if getattr(args, "emergency", False):
-        if not reason:
-            raise CoordError("emergency bypass requires a non-empty --reason")
-        append_event(state, "bypass", session=session, reason=reason,
-                     emergency=True, owner_held_lock=False)
-        print(f"agent-coord: EMERGENCY bypass logged (session '{session}', "
-              f"reason: {reason}).")
-        return 0
-    append_event(state, "bypass-denied", session=session,
-                 reason=reason or "(no reason given)")
-    print(f"BLOCKED: bypass refused: session '{session}' does not hold the "
-          "repo-write lock. Claim it, or use the documented owner-only "
-          "emergency override (AGENT_COORD_BYPASS_EMERGENCY=1 with a "
-          "non-empty reason).", file=sys.stderr)
-    for line in fix_lines(info):
-        print(line, file=sys.stderr)
-    return 1
+    kind = "EMERGENCY bypass" if emergency else "bypass"
+    print(f"agent-coord: {kind} logged (session '{session}', "
+          f"reason: {reason or '(no reason given)'}; lease renewed).")
+    return 0
 
 
 def cmd_prune(args) -> int:
@@ -1086,6 +1167,8 @@ def cmd_prune(args) -> int:
     days = max(0, int(getattr(args, "older_than", 30)))
     cutoff = now_dt() - timedelta(days=days)
     keep_events = getattr(args, "keep_events", None)
+    if keep_events is not None and keep_events < 0:
+        raise CoordError("prune --keep-events must be >= 0")
     apply = bool(getattr(args, "apply", False))
     with board_lock(state):
         owner, _abandoned, _starting = read_owner(state, retry_starting=True)
@@ -1115,9 +1198,13 @@ def cmd_prune(args) -> int:
         if events_path.exists() and keep_events is not None:
             good = [ln for ln in events_path.read_text(
                 encoding="utf-8", errors="replace").splitlines() if ln.strip()]
-            if len(good) > keep_events:
+            if keep_events == 0:
+                kept_lines, trimmed = [], len(good)
+            elif len(good) > keep_events:
                 kept_lines = good[-keep_events:]
                 trimmed = len(good) - keep_events
+            else:
+                kept_lines, trimmed = list(good), 0
         print(f"prune: {'APPLY' if apply else 'DRY RUN'}; "
               f"older-than={days}d, keep-events="
               f"{keep_events if keep_events is not None else 'all'}")
@@ -1129,9 +1216,9 @@ def cmd_prune(args) -> int:
                 discard_dir(path)
             for sid in old_sessions:
                 board["sessions"].pop(sid, None)
-            if changed or old_sessions:
+            if changed or old_sessions or _corrupt:
                 save_board(state, board)
-            if events_path.exists() and keep_events is not None:
+            if events_path.exists() and keep_events is not None and trimmed:
                 tmp = events_path.parent / (
                     f".events.jsonl.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
                 with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
@@ -1220,7 +1307,8 @@ def cmd_doctor(args) -> int:
               'ctx.tool.hook("execute.before"' in text)
         check("plugin resolves context.sessionID",
               "sessionID" in text and "sessionIdOf" in text)
-        for tool in ("claim_task", "release_task", "board_status", "set_next"):
+        for tool in ("claim_task", "release_task", "board_status", "set_next",
+                     "coord_doctor"):
             check(f"plugin registers {tool}", f'"{tool}"' in text)
     if (top / ".opencode" / "plugin").exists():
         print("doctor: note: V1 plugin dir present; the V1 fallback is "
@@ -1356,8 +1444,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quiet", action="store_true",
                    help="print nothing on success")
     p.add_argument("--strict", action="store_true",
-                   help="also block on a branch mismatch (default: warn); "
-                        "a worktree mismatch always blocks")
+                   help="deprecated no-op: a branch mismatch already blocks "
+                        "by default; use --allow-branch-mismatch (owner only) "
+                        "to pass with a warning")
+    p.add_argument("--renew", action="store_true",
+                   help="on a fully successful owner check, renew the lease "
+                        "(used by git hooks; plain check never renews)")
+    p.add_argument("--allow-branch-mismatch", action="store_true",
+                   help="owner-only override: warn instead of blocking on a "
+                        "branch mismatch (worktree still blocks); audited on "
+                        "renewal")
     add_session(p)
     p.set_defaults(func=cmd_check)
 
@@ -1367,8 +1463,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reason", default="",
                    help="why you are bypassing (recorded in events.jsonl)")
     p.add_argument("--emergency", action="store_true",
-                   help="documented repo-owner override; requires a "
-                        "non-empty --reason and is always logged")
+                   help="owner-only emergency acknowledgement: still requires "
+                        "holding the lease, plus a non-empty --reason; "
+                        "always logged (no non-owner path exists)")
     add_session(p)
     p.set_defaults(func=cmd_bypass)
 

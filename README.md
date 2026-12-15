@@ -44,7 +44,8 @@ python scripts\install_hooks.py
 The hooks path set above is absolute and per-clone — re-run the installer
 after moving or renaming the checkout. Check or repair the setup any time
 with `python scripts\install_hooks.py --doctor`; `python scripts\agent_coord.py doctor`
-reports lock/board health without writing state, and
+reports lock/board health without writing state (doctor is read-only; there
+is no emergency bypass for non-owners), and
 `python scripts\agent_coord.py prune` (dry-run by default) bounds old
 coordination state. See `AGENTS.md` for the session protocol
 (board → claim → write → release).
@@ -80,7 +81,8 @@ See the screen-status table and as-built summary at the top of
 `docs/DESIGN.md`, and the one debt list in `docs/TECHNICAL_DEBT.md`.
 
 Before committing, run all four gates and paste the real output into your PR
-notes (there is no CI gate yet): `npm run check`, `npm run lint:python`,
+notes (`.github/workflows/ci.yml` runs the same gates plus the coordination
+suites — paste local output anyway): `npm run check`, `npm run lint:python`,
 `npm run test:node`, `npm run test:python`. Small logical commits; separate
 refactors from behavior changes. To add a backend route: handler in
 `ts_backend/app.py` → service in its feature package → `IPC_ROUTES` entry +

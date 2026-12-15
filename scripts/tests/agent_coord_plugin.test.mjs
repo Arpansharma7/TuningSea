@@ -120,6 +120,10 @@ function readOwner() {
   return JSON.parse(readFileSync(
     join(repoDir, ".git", "agent-coord", "lock", "owner.json"), "utf8"));
 }
+function writeOwner(owner) {
+  writeFileSync(join(repoDir, ".git", "agent-coord", "lock", "owner.json"),
+                JSON.stringify(owner), "utf8");
+}
 
 test("plugin registers the documented V2 hook and custom tools", () => {
   assert.equal(typeof hooks["execute.before"], "function");
@@ -155,9 +159,42 @@ test("classification: compound coordination commands cannot hide writes", () => 
   assert.equal(bash("python scripts/agent_coord.py status"), false);
   assert.equal(bash("python3 scripts/agent_coord.py status --json"), false);
   assert.equal(bash('echo "a => b"'), false);
+  // Privileged coordination ops are not pure pre-claim commands (G3).
+  assert.equal(bash("python scripts/agent_coord.py bypass --emergency --reason x"), true);
+  assert.equal(bash("python scripts/agent_coord.py steal --reason x"), true);
+  assert.equal(bash("python scripts/agent_coord.py prune --apply"), true);
+  assert.equal(bash("python scripts/agent_coord.py check --renew --session x"), true);
+  assert.equal(bash("python scripts/agent_coord.py check --session x"), false);
+  for (const variant of ['"--renew"', "'--renew'", "--ren", "--re", "--r",
+                        "--renew=true", '--re"new"']) {
+    assert.equal(
+      bash(`python scripts/agent_coord.py check ${variant} --session x`),
+      true, variant);
+  }
 });
 
-test("classification: strict mode gates script runners and unknown tools", () => {
+test("classification: no environment opt-out can disable strict gating (fresh process)", async () => {
+  const url = pathToFileURL(join(repoRoot, ".opencode", "plugins",
+                                 "agent-coord", "index.js")).href;
+  const code = `const m = await import(${JSON.stringify(url)});`
+    + `console.log(JSON.stringify({`
+    + `script: m.classifyBash("python evil.py").mutating,`
+    + `unknown: m.classifyTool("some_unknown_tool", {}).mutating,`
+    + `edit: m.classifyTool("edit", {}).mutating,`
+    + `bypass: m.classifyBash("python scripts/agent_coord.py bypass --emergency --reason x").mutating,`
+    + `renew: m.classifyBash("python scripts/agent_coord.py check --renew --session x").mutating,`
+    + `status: m.classifyBash("python scripts/agent_coord.py status").mutating`
+    + `}));`;
+  const { stdout } = await execFileAsync(process.execPath,
+    ["--input-type=module", "-e", code],
+    { env: { ...process.env, AGENT_COORD_STRICT: "0" } });
+  assert.deepEqual(JSON.parse(stdout.trim()), {
+    script: true, unknown: true, edit: true,
+    bypass: true, renew: true, status: false,
+  });
+});
+
+test("classification: strict gates script runners and unknown tools", () => {
   const bash = (command) => classifyTool("bash", { command }).mutating;
   assert.equal(bash("python evil.py"), true);
   assert.equal(bash("node x.js"), true);
@@ -263,6 +300,12 @@ test("mutating custom tools without a context session id are refused", async () 
   await assert.rejects(
     tools.get("release_task").execute({}, {}),
     /no session id/);
+  await assert.rejects(
+    tools.get("set_next").execute({ note: "no session" }, {}),
+    /no session id/);
+  // Read-only tools need no identity.
+  const board = await tools.get("board_status").execute({}, {});
+  assert.match(board.content, /Agent coordination board/);
 });
 
 test("CLI claim with explicit session/owner-kind allows the same plugin session to write", async () => {
@@ -320,10 +363,51 @@ test("plugin claim allows a git commit through the hook for the same session onl
   }
 });
 
+test("guard write heartbeats an expired-on-paper lease after the throttle (G2)", async () => {
+  const session = "heartbeat-session";
+  await tools.get("claim_task").execute(
+    { task: "R-014", branch: "main", note: "heartbeat regression" },
+    { sessionID: session });
+  try {
+    const owner = readOwner();
+    owner.lease_expires = new Date(Date.now() - 1000).toISOString();
+    writeOwner(owner);
+    const realNow = Date.now;
+    Date.now = () => realNow() + 61_000;
+    try {
+      await guardAs(session, "write", { filePath: "hb.txt" });
+    } finally {
+      Date.now = realNow;
+    }
+    assert.ok(new Date(readOwner().lease_expires).getTime() > Date.now(),
+              "guard write should have renewed the lease via heartbeat");
+  } finally {
+    await tools.get("release_task").execute({}, { sessionID: session });
+  }
+});
+
+test("guard blocks writes on a branch mismatch (G4)", async () => {
+  const session = "branch-session";
+  await tools.get("claim_task").execute(
+    { task: "R-015", branch: "main", note: "branch guard" },
+    { sessionID: session });
+  try {
+    await git(repoDir, "checkout", "-q", "-b", "branch-guard");
+    await assert.rejects(guardAs(session, "write", { filePath: "b.txt" }),
+                         /branch/);
+  } finally {
+    await git(repoDir, "checkout", "-q", "main").catch(() => {});
+    await tools.get("release_task").execute({}, { sessionID: session });
+  }
+});
+
 test("coord_doctor reports capabilities and CLI health without the lock gate", async () => {
   const doctor = tools.get("coord_doctor");
   assert.ok(doctor, "coord_doctor tool registered");
   const session = "doctor-session";
+  const freeDoctor = await doctor.execute({}, { sessionID: session });
+  assert.match(freeDoctor.content, /plugin capabilities: hook=true/);
+  assert.match(freeDoctor.content, /checks passed/);
   const claimed = await tools.get("claim_task").execute(
     { task: "R-013", branch: "main", note: "doctor coverage" },
     { sessionID: session });
@@ -336,6 +420,24 @@ test("coord_doctor reports capabilities and CLI health without the lock gate", a
     assert.match(result.content, /checks passed/);
   } finally {
     await tools.get("release_task").execute({}, { sessionID: session });
+  }
+});
+
+test("pythonCandidates tokenizes overrides with shell-word semantics", () => {
+  const prior = process.env.AGENT_COORD_PYTHON;
+  try {
+    process.env.AGENT_COORD_PYTHON =
+      '"C:\\Program Files\\Python311"\\python.exe';
+    assert.deepEqual(pluginModule.pythonCandidates(),
+                     [["C:\\Program Files\\Python311\\python.exe"]]);
+    process.env.AGENT_COORD_PYTHON = "py -3";
+    assert.deepEqual(pluginModule.pythonCandidates(), [["py", "-3"]]);
+    process.env.AGENT_COORD_PYTHON = '"C:\\Program Files\\python.exe"';
+    assert.deepEqual(pluginModule.pythonCandidates(),
+                     [["C:\\Program Files\\python.exe"]]);
+  } finally {
+    if (prior === undefined) delete process.env.AGENT_COORD_PYTHON;
+    else process.env.AGENT_COORD_PYTHON = prior;
   }
 });
 

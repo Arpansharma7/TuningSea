@@ -52,12 +52,14 @@ const READ_ONLY_TOOLS = new Set([
   "claim_task", "release_task", "board_status", "set_next", "coord_doctor",
 ]);
 
-// Default strict (fail closed). AGENT_COORD_STRICT=0 is an explicit
-// opt-out for trusted automation; see AGENTS.md for the residual gap.
-const STRICT = process.env.AGENT_COORD_STRICT !== "0";
+// Strict classification is ALWAYS on (fail closed): there is deliberately
+// no environment opt-out a session/server launch could flip (G1).
 
+// Pure-coordination allowlist for a single bash segment pre-claim. Privileged
+// state changes (steal/bypass/prune) and lease renewal (check --renew) are
+// classified mutating, so the guard requires the lock first (G3).
 const COORD_SUBCOMMANDS =
-  /^(?:status|check|log|heartbeat|claim|release|next|steal|bypass|prune|gc|doctor)$/i;
+  /^(?:status|check|log|heartbeat|claim|release|next|doctor)$/i;
 const SCRIPT_RUNNER =
   /\b(?:python3?|py|node|ruby|php|perl|sh|bash|zsh|dash|npx|npm\s+run|yarn\s+run|pnpm\s+run|go\s+run|dotnet\s+run|java\s+-jar|deno|bun)\b/i;
 
@@ -96,7 +98,13 @@ function isPureCoordCommand(segment) {
   if (!/(?:^|[\\/])(?:python3?|py|pythonw)(?:\.exe)?$/i.test(tokens[i++] || "")) return false;
   if (/^-[0-9.]+$/.test(tokens[i] || "")) i++; // e.g. py -3
   if (!/(?:^|[\\/])agent_coord\.py$/i.test(tokens[i++] || "")) return false;
-  if (!COORD_SUBCOMMANDS.test(tokens[i++] || "")) return false;
+  const subcommand = tokens[i++] || "";
+  if (!COORD_SUBCOMMANDS.test(subcommand)) return false;
+  if (subcommand.toLowerCase() === "check" &&
+      tokens.slice(i).some((tok) => {
+        const normalized = tok.replace(/["'`]/g, "");
+        return /^--r(?:e(?:n(?:e(?:w(?:=.*)?)?)?)?)?$/.test(normalized);
+      })) return false;
   // Remaining tokens must be flags / flag values with no operators.
   return !tokens.slice(i).some((tok) => /[;&|`<>$()]/.test(tok));
 }
@@ -127,8 +135,8 @@ function classifySegment(cmd) {
       /\b(?:pip3?|uv\s+(?:pip|sync|add|remove|lock))\b/i.test(cmd)) {
     return { mutating: true, why: "runs a package-manager command that writes files" };
   }
-  if (STRICT && SCRIPT_RUNNER.test(cmd)) {
-    return { mutating: true, why: "runs an arbitrary script/runtime (strict mode)" };
+  if (SCRIPT_RUNNER.test(cmd)) {
+    return { mutating: true, why: "runs an arbitrary script/runtime" };
   }
   return { mutating: false };
 }
@@ -162,11 +170,8 @@ export function classifyTool(tool, input) {
   if (/edit|write|patch|create|delete|remove|move|rename|replace/.test(name)) {
     return { mutating: true, why: `'${tool}' looks like a file-writing tool` };
   }
-  // Unknown tools can write anything; strict mode fails closed (F4).
-  if (STRICT) {
-    return { mutating: true, why: `'${tool}' is unrecognized (strict mode)` };
-  }
-  return { mutating: false };
+  // Unknown tools can write anything; always fail closed (F4/G1).
+  return { mutating: true, why: `'${tool}' is unrecognized` };
 }
 
 export function sessionIdOf(...sources) {
@@ -187,9 +192,36 @@ export function sessionIdOf(...sources) {
   return undefined;
 }
 
-function pythonCandidates() {
+function splitShellWords(value) {
+  const tokens = [];
+  let current = "", quote = null, hasToken = false;
+  for (const ch of String(value)) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else current += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      hasToken = true;
+    } else if (/\s/.test(ch)) {
+      if (hasToken || current) tokens.push(current);
+      current = "";
+      hasToken = false;
+    } else {
+      current += ch;
+      hasToken = true;
+    }
+  }
+  if (hasToken || current) tokens.push(current);
+  return tokens;
+}
+
+export function pythonCandidates() {
   const override = process.env.AGENT_COORD_PYTHON;
-  if (override) return [[override]];
+  if (override) {
+    // Support multi-token overrides ("py -3", quoted paths) like shlex.
+    const tokens = splitShellWords(override);
+    return [tokens.length ? tokens : [override]];
+  }
   // `python` first: on Windows `python3` may be the Microsoft Store
   // stub. Missing interpreters fall through to the next candidate.
   return [["python"], ["python3"], ["py", "-3"]];
@@ -271,9 +303,11 @@ export default {
 
     async function maybeHeartbeat(sessionID) {
       const last = knownSessions.get(sessionID) || 0;
-      if (Date.now() - last < 60_000) return;
+      if (Date.now() - last < 60_000) return true;
       knownSessions.set(sessionID, Date.now());
-      await run(["heartbeat", "--session", sessionID], sessionID).catch(() => undefined);
+      const result = await run(["heartbeat", "--session", sessionID], sessionID)
+        .catch(() => ({ code: -1 }));
+      return Boolean(result && result.code === 0);
     }
 
     async function assertMayWrite(sessionID, what, classification) {
@@ -282,8 +316,15 @@ export default {
       if (result.code !== 0) {
         throw new Error(blockedMessage(what, sessionID, result));
       }
-      knownSessions.set(sessionID, Date.now());
-      await maybeHeartbeat(sessionID);
+      // maybeHeartbeat owns the throttle timestamp; setting it here first
+      // would make the heartbeat below always return early (G2 bug). A
+      // failed attempted heartbeat means ownership was lost: block (A5).
+      if (!(await maybeHeartbeat(sessionID))) {
+        throw new Error(blockedMessage(what, sessionID, {
+          stdout: "",
+          stderr: "heartbeat failed: the lease was lost or could not be renewed",
+        }));
+      }
     }
 
     // --- Guard hook (V2: ctx.tool.hook("execute.before")) -------------

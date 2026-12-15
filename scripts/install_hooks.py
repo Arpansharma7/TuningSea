@@ -120,7 +120,8 @@ def doctor(top: Path, hooks_dir: Path, expected: str) -> int:
         text = index.read_text(encoding="utf-8", errors="replace")
         results.append(_report('plugin uses ctx.tool.hook("execute.before")',
                                'ctx.tool.hook("execute.before"' in text))
-        for tool in ("claim_task", "release_task", "board_status", "set_next"):
+        for tool in ("claim_task", "release_task", "board_status", "set_next",
+                     "coord_doctor"):
             results.append(_report(f"plugin registers {tool}",
                                    f'"{tool}"' in text))
     if (top / ".opencode" / "plugin").exists():
@@ -130,7 +131,7 @@ def doctor(top: Path, hooks_dir: Path, expected: str) -> int:
     common = Path(git(["rev-parse", "--path-format=absolute",
                        "--git-common-dir"], top))
     state = Path(os.environ.get("AGENT_COORD_DIR", "").strip() or
-                 str(common / "agent-coord"))
+                 str(common / "agent-coord")).expanduser().absolute()
     results.append(_report("state dir readable (missing = FREE, not created yet)",
                            (not state.exists()) or state.is_dir(), str(state)))
     board = state / "board.json"
@@ -201,6 +202,7 @@ def main(argv=None) -> int:
 
     git(["config", "core.hooksPath", expected], top)
     if os.name == "posix":
+        not_executable = []
         for name in ("pre-commit", "pre-push"):
             hook = hooks_dir / name
             try:
@@ -209,6 +211,14 @@ def main(argv=None) -> int:
             except OSError as exc:
                 print(f"install_hooks: warning: could not chmod {hook}: {exc}",
                       file=sys.stderr)
+            if not os.access(hook, os.X_OK):
+                not_executable.append(hook)
+        if not_executable:
+            for hook in not_executable:
+                print(f"install_hooks: error: hook is not executable: {hook} "
+                      "(noexec/FAT mount or failed chmod); git would silently "
+                      "skip it on POSIX", file=sys.stderr)
+            return 1
 
     verify = git(["config", "--local", "--get", "core.hooksPath"], top)
     print(f"install_hooks: core.hooksPath set to ABSOLUTE path {verify}")

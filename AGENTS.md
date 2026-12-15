@@ -55,8 +55,9 @@ in V2 — see the plugin header). Python 3 must be runnable as
    --note "..."`) so other sessions can see what is coming.
 5. **Heartbeat** keeps your claim fresh. The plugin heartbeats
    automatically while your session is active (throttled to ~1/min,
-   and on writes). In a terminal run
-   `python scripts/agent_coord.py heartbeat`.
+   and on writes). Git hooks renew on each successful owner commit/push
+   via `check --renew`. In a terminal run
+   `python scripts/agent_coord.py heartbeat` for long non-committing work.
 6. **End.** Update your task's row in `docs/ROADMAP.md` **via the
    PR** (that update is part of the change you are landing), then
    `release_task` (CLI: `release`). Close the session only after
@@ -92,8 +93,11 @@ diagnostic evidence only.
 
 `lock/owner.json` is a **session-scoped lease**, not a process handle. It
 records `session`, `owner_kind` (`cli`/`plugin`), an advisory `pid`, and
-`lease_expires` (15 minutes past the last heartbeat; `heartbeat`/`next`
-renew it). A lock is stale exactly when the **lease has expired** —
+`lease_expires` (15 minutes past the last heartbeat; `heartbeat`/`next`,
+a successful hook `check --renew`, and an owner bypass renew it). Plain
+`check` and `status` never renew the lease (status may persist board
+repair only, never lease/heartbeat). A lock is stale exactly when the
+**lease has expired** —
 legacy owners without `lease_expires` fall back to heartbeat age. Then
 the next `claim` takes over automatically (logged as `stale-takeover`),
 or the new owner may run `steal --reason "..."` explicitly (always
@@ -110,14 +114,17 @@ can; otherwise the lease expiry is the fallback.
 ## Escape hatch (owner-gated, audited)
 
 `AGENT_COORD_BYPASS=1` makes the **git hooks** ask `agent_coord.py bypass`
-(hooks pass `--session "${AGENT_SESSION}"` and `--reason`, and propagate
-the CLI decision — fail closed). The CLI allows it **only** if that
-session holds the lease; a non-owner is refused and logged as
-`bypass-denied`. The documented repo-owner emergency override is
-`AGENT_COORD_BYPASS=1 AGENT_COORD_BYPASS_EMERGENCY=1` **with** a
-non-empty `AGENT_COORD_BYPASS_REASON`; always logged (`emergency=true`).
-Agent sessions must never use either form to write. The plugin guard
-does not honour these variables. Env vars are auditable policy, not
+(hooks pass `--session "${AGENT_SESSION}"` and `--reason
+"${AGENT_COORD_BYPASS_REASON:-}"` — no default reason — and propagate the
+CLI decision, fail closed). The CLI allows it **only** if that session
+holds the lease; every denial (non-owner, missing session logged as
+`(missing)`, or emergency without a reason) is logged as `bypass-denied`.
+`--emergency` (`AGENT_COORD_BYPASS_EMERGENCY=1`) is an owner
+acknowledgement that still requires holding the lease **and** a non-empty
+reason; it grants a non-owner nothing. An owner bypass renews the lease.
+Agent sessions must never use either form to write around the lock. The
+plugin guard does not honour these variables and classifies invoking
+`bypass` from bash as mutating. Env vars are auditable policy, not
 cryptographic access control — review `bypass` events in `events.jsonl`.
 
 ## How it works / limits
@@ -130,16 +137,23 @@ cryptographic access control — review `bypass` events in `events.jsonl`.
   the lease owner only), and `events.jsonl` is the audit log. A corrupt
   or partially updated `board.json` is repaired from `owner.json`; a
   lock directory left by a crash mid-claim is taken over as abandoned.
-- `check` (hooks/plugin) treats branch/worktree as advisory identity
-  context: a **worktree** mismatch always blocks, a **branch** mismatch
-  warns by default and blocks with `--strict`; the task id never gates.
+- `check` (hooks/plugin) treats branch/worktree as identity context: a
+  worktree mismatch always blocks; a branch mismatch blocks by default
+  (`--strict` is a deprecated alias). The owner-only override is
+  `--allow-branch-mismatch` (hooks: `AGENT_COORD_ALLOW_BRANCH_MISMATCH=1`
+  for that one invocation only) — it warns, is audited in the renewal
+  event, and never overrides a worktree mismatch; the plugin has no env
+  override. The task id never gates. Plain `check`/`status` never renew;
+  hooks use `check --renew` so only a fully successful owner check renews.
 - The plugin guard parses bash by shell segments: known mutating git
   commands, redirections, file commands and package managers are gated,
   and an `agent_coord.py` substring never downgrades a compound chain —
-  only a single pure coordination invocation is allowed pre-claim. In
-  strict mode (default; opt out with `AGENT_COORD_STRICT=0` for trusted
-  automation) arbitrary script runners (`python foo.py`, `npm run ...`)
-  and unrecognized tools require the lock. Residual: shell is
+  only a single pure read-only/self coordination invocation is allowed
+  pre-claim (privileged ops such as `steal`/`bypass`/`prune` and
+  `check --renew` are mutating). Strict classification is always on —
+  there is no environment opt-out — so arbitrary script runners
+  (`python foo.py`, `npm run ...`) and unrecognized tools require the
+  lock. Residual: shell is
   Turing-complete (`eval`, `$()`, native binaries, network side
   effects), so this is defence-in-depth, not proof — the git hooks
   remain the backstop for commit/push.
@@ -157,7 +171,9 @@ cryptographic access control — review `bypass` events in `events.jsonl`.
   `python -m unittest discover -s scripts/tests -v` and
   `node --test scripts/tests/agent_coord_plugin.test.mjs`
   (both run in CI on `windows-latest` and `ubuntu-latest`; POSIX hooks
-  must keep their executable bit and LF endings via `.gitattributes`).
+  keep LF endings via `.gitattributes` and their executable bit via the
+  committed tree mode `100755`, which CI checks with `git ls-files -s`
+  before running the installer).
   The plugin's V1 `server()` fallback is **UNTESTED** — V2 is the
   supported, tested path.
 

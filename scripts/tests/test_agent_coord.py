@@ -223,6 +223,35 @@ class CoordRepoTest(unittest.TestCase):
             self.assertTrue(text.startswith("#!/bin/sh"))
             self.assertNotIn("\r\n", text)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX interpreter fallback")
+    def test_posix_hook_falls_back_from_broken_python_to_python3(self):
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        broken = fakebin / "python"
+        broken.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        broken.chmod(0o755)
+        real3 = fakebin / "python3"
+        real3.write_text(f"#!/bin/sh\nexec {sys.executable} \"$@\"\n",
+                         encoding="utf-8")
+        real3.chmod(0o755)
+        env = dict(os.environ)
+        env.pop("AGENT_COORD_PYTHON", None)
+        env.pop("AGENT_SESSION", None)
+        env["PATH"] = f"{fakebin}:/usr/bin:/bin"
+        hook = "scripts/githooks/pre-commit"
+        free = subprocess.run(["sh", hook], cwd=str(self.repo),
+                              capture_output=True, text=True, env=env,
+                              timeout=60)
+        self.assertEqual(free.returncode, 1, free.stdout + free.stderr)
+        self.assertIn("BLOCKED", free.stderr)
+        self.assertNotIn("no Python 3 interpreter found", free.stderr)
+        self.claim("alice")
+        env["AGENT_SESSION"] = "alice"
+        held = subprocess.run(["sh", hook], cwd=str(self.repo),
+                              capture_output=True, text=True, env=env,
+                              timeout=60)
+        self.assertEqual(held.returncode, 0, held.stdout + held.stderr)
+
     def test_path_with_spaces(self):
         self.assertIn(" ", str(self.repo))
         self.claim("spacious")
@@ -484,7 +513,8 @@ class CoordRepoTest(unittest.TestCase):
         self.assertEqual([sid for sid, e in board["sessions"].items()
                           if e.get("holds_lock")], ["bob"])
 
-    def test_bypass_is_owner_gated_and_emergency_is_logged(self):
+    def test_bypass_owner_only_emergency_denied_and_logged(self):
+        # Non-owner plain bypass denied + logged.
         result = self.coord("bob", "bypass", "--reason", "just because")
         self.assertEqual(result.returncode, 1)
         self.assertIn("does not hold", result.stderr)
@@ -492,44 +522,173 @@ class CoordRepoTest(unittest.TestCase):
         self.assertEqual(len(denied), 1)
         self.assertEqual(denied[0]["session"], "bob")
 
+        # Non-owner emergency (with reason) is denied too — emergency is
+        # an owner acknowledgement, never a non-owner privilege.
+        emergency = self.coord("bob", "bypass", "--emergency",
+                               "--reason", "trying to escalate")
+        self.assertEqual(emergency.returncode, 1,
+                         emergency.stdout + emergency.stderr)
+        self.assertIn("does not hold", emergency.stderr)
+        denied = [e for e in self.events() if e["type"] == "bypass-denied"]
+        self.assertEqual(len(denied), 2)
+        self.assertTrue(denied[-1].get("emergency"))
+        self.assertEqual([e for e in self.events() if e["type"] == "bypass"],
+                         [])
+
+        # Non-owner emergency without reason: denied AND logged.
         no_reason = self.coord("bob", "bypass", "--emergency")
         self.assertEqual(no_reason.returncode, 1)
-        self.assertIn("--reason", no_reason.stderr)
+        denied = [e for e in self.events() if e["type"] == "bypass-denied"]
+        self.assertEqual(len(denied), 3)
 
+        # Missing session: denied, logged as (missing), never "git-hook".
+        missing = self.coord(None, "bypass", "--emergency",
+                             "--reason", "no session")
+        self.assertEqual(missing.returncode, 1)
+        denied = [e for e in self.events() if e["type"] == "bypass-denied"]
+        self.assertEqual(denied[-1]["session"], "(missing)")
+        self.assertNotIn("git-hook", [e.get("session") for e in self.events()])
+
+        # Owner bypass allowed + logged; owner emergency needs a reason.
         self.claim("alice")
+        owner_no_reason = self.coord("alice", "bypass", "--emergency")
+        self.assertEqual(owner_no_reason.returncode, 1)
+        self.assertEqual(
+            len([e for e in self.events() if e["type"] == "bypass"]), 0)
+
+        # Owner bypass renews an expired-on-paper lease (hook path liveness).
+        self.expire_lease()
+        self.assertLessEqual(parse_owner_expiry(self.read_owner()),
+                             datetime.now(timezone.utc))
         ok = self.coord("alice", "bypass", "--reason", "owner fix")
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertGreater(parse_owner_expiry(self.read_owner()),
+                           datetime.now(timezone.utc))
         bypasses = [e for e in self.events() if e["type"] == "bypass"]
         self.assertEqual(len(bypasses), 1)
         self.assertTrue(bypasses[0]["owner_held_lock"])
+        self.assertFalse(bypasses[0].get("emergency"))
 
-        emergency = self.coord("bob", "bypass", "--emergency",
-                               "--reason", "documented owner override")
-        self.assertEqual(emergency.returncode, 0,
-                         emergency.stdout + emergency.stderr)
+        emergency_ok = self.coord("alice", "bypass", "--emergency",
+                                  "--reason", "owner emergency")
+        self.assertEqual(emergency_ok.returncode, 0,
+                         emergency_ok.stdout + emergency_ok.stderr)
         emergencies = [e for e in self.events()
                        if e["type"] == "bypass" and e.get("emergency")]
         self.assertEqual(len(emergencies), 1)
-        self.assertFalse(emergencies[0]["owner_held_lock"])
+        self.assertTrue(emergencies[0]["owner_held_lock"])
 
-    def test_check_branch_warn_strict_and_worktree_block(self):
+    def test_check_branch_mismatch_blocks_and_worktree_block(self):
         self.claim("alice")
         self.assertEqual(run_git(self.repo, "checkout", "-q", "-b",
                                  "other-branch").returncode, 0)
-        warn = self.coord("alice", "check")
-        self.assertEqual(warn.returncode, 0, warn.stdout + warn.stderr)
-        self.assertIn("WARNING", warn.stderr)
+        # Branch mismatch blocks by default; --strict is a deprecated alias.
+        plain = self.coord("alice", "check")
+        self.assertEqual(plain.returncode, 1, plain.stdout + plain.stderr)
+        self.assertIn("branch", plain.stderr.lower())
+        self.assertIn("other-branch", plain.stderr)
+        self.assertIn("--allow-branch-mismatch", plain.stderr)
         strict = self.coord("alice", "check", "--strict")
         self.assertEqual(strict.returncode, 1)
-        self.assertIn("branch", strict.stderr.lower())
-        self.assertIn("other-branch", strict.stderr)
+        # Owner-only override warns and passes; worktree still blocks.
+        allowed = self.coord("alice", "check", "--allow-branch-mismatch")
+        self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
+        self.assertIn("WARNING", allowed.stderr)
 
         owner = self.read_owner()
         owner["worktree"] = str(self.base / "some other worktree")
         self.write_owner(owner)
-        blocked = self.coord("alice", "check")
+        blocked = self.coord("alice", "check", "--allow-branch-mismatch")
         self.assertEqual(blocked.returncode, 1)
         self.assertIn("worktree", blocked.stderr.lower())
+
+    def test_plain_check_and_status_do_not_renew_lease(self):
+        self.claim("alice")
+        self.expire_lease()
+        before_owner = self.read_owner()
+        before_events = self.events()
+        check = self.coord("alice", "check")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertEqual(self.read_owner(), before_owner)
+        status = self.coord("alice", "status", "--json")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(self.read_owner(), before_owner)
+        self.assertEqual(self.events(), before_events)
+        self.assertTrue(json.loads(status.stdout)["lease_expired"])
+        # Expired and unrenewed: still stealable.
+        steal = self.coord("bob", "steal", "--reason", "lease expired")
+        self.assertEqual(steal.returncode, 0, steal.stdout + steal.stderr)
+
+    def test_check_renew_renews_for_owner_only(self):
+        self.claim("alice")
+        self.expire_lease()
+        before = self.read_owner()
+        denied = self.coord("bob", "check", "--renew")
+        self.assertEqual(denied.returncode, 1)
+        self.assertEqual(self.read_owner(), before)
+        ok = self.coord("alice", "check", "--renew")
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        after = self.read_owner()
+        self.assertGreater(parse_owner_expiry(after),
+                           datetime.now(timezone.utc))
+        self.assertNotEqual(after["lease_expires"], before["lease_expires"])
+        renews = [e for e in self.events() if e["type"] == "check-renew"]
+        self.assertEqual(len(renews), 1)
+        steal = self.coord("bob", "steal", "--reason", "not gone")
+        self.assertEqual(steal.returncode, 1)
+
+    def test_legacy_owner_without_lease_expires_uses_heartbeat_age(self):
+        self.claim("alice")
+        owner = self.read_owner()
+        owner.pop("lease_expires", None)
+        self.write_owner(owner)
+        fresh = self.coord("bob", "steal", "--reason", "legacy fresh")
+        self.assertEqual(fresh.returncode, 1)
+        self.backdate_heartbeat(minutes=20, expire_lease=False)
+        owner = self.read_owner()
+        owner.pop("lease_expires", None)
+        self.write_owner(owner)
+        stale = self.coord("bob", "steal", "--reason", "legacy stale")
+        self.assertEqual(stale.returncode, 0, stale.stdout + stale.stderr)
+
+    def test_check_and_heartbeat_without_session_refused(self):
+        self.claim("alice")
+        for args in (("check",), ("heartbeat",)):
+            result = self.coord(None, *args)
+            self.assertEqual(result.returncode, 1, args)
+            self.assertIn("--session", result.stderr)
+
+    def test_doctor_fresh_clone_fails_only_hookspath_and_writes_nothing(self):
+        self.assertFalse(self.state_dir().exists())
+        self.assertEqual(run_git(self.repo, "config", "--local", "--unset",
+                                 "core.hooksPath").returncode, 0)
+        doctor = self.coord("alice", "doctor")
+        self.assertEqual(doctor.returncode, 1, doctor.stdout + doctor.stderr)
+        self.assertIn("FAIL: core.hooksPath", doctor.stdout)
+        self.assertFalse(self.state_dir().exists(),
+                         "doctor must not create coordination state")
+        install = subprocess.run(
+            [sys.executable, "scripts/install_hooks.py"],
+            cwd=str(self.repo), capture_output=True, text=True, timeout=60)
+        self.assertEqual(install.returncode, 0,
+                         install.stdout + install.stderr)
+        self.assertEqual(self.coord("alice", "doctor").returncode, 0)
+        self.assertFalse(self.state_dir().exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX installer chmod")
+    def test_posix_installer_chmods_hooks_from_0644(self):
+        for name in ("pre-commit", "pre-push"):
+            hook = self.repo / "scripts" / "githooks" / name
+            hook.chmod(0o644)
+            self.assertFalse(os.access(hook, os.X_OK))
+        install = subprocess.run(
+            [sys.executable, "scripts/install_hooks.py"],
+            cwd=str(self.repo), capture_output=True, text=True, timeout=60)
+        self.assertEqual(install.returncode, 0,
+                         install.stdout + install.stderr)
+        for name in ("pre-commit", "pre-push"):
+            hook = self.repo / "scripts" / "githooks" / name
+            self.assertTrue(os.access(hook, os.X_OK), name)
 
     def test_prune_dry_run_then_apply_preserves_live_lock(self):
         self.claim("alice")
@@ -598,6 +757,148 @@ class CoordRepoTest(unittest.TestCase):
         self.assertEqual(reinstall.returncode, 0,
                          reinstall.stdout + reinstall.stderr)
         self.assertEqual(self.coord("alice", "doctor").returncode, 0)
+
+    def test_status_persists_board_repair_from_owner_truth(self):
+        self.claim("alice")
+        self.assertEqual(
+            self.coord("alice", "next", "--note", "board next").returncode, 0)
+        board_path = self.state_dir() / "board.json"
+        # (a) Corrupt board: bare status (no heartbeat) must persist repair.
+        board_path.write_text("{ not json", encoding="utf-8")
+        payload = self.status_json("alice")
+        self.assertEqual(payload["claimed_task_ids"], ["R-001"])
+        disk = json.loads(board_path.read_text(encoding="utf-8"))
+        self.assertTrue(disk["sessions"]["alice"]["holds_lock"])
+        self.assertEqual(disk["sessions"]["alice"]["next"], "board next")
+        # (b) Same-session owner-newer (only next changed): upsert detected.
+        owner = self.read_owner()
+        owner["next"] = "crash next"
+        self.write_owner(owner)
+        self.status_json("alice")
+        disk = json.loads(board_path.read_text(encoding="utf-8"))
+        self.assertEqual(disk["sessions"]["alice"]["next"], "crash next")
+        # (c) Non-dict session entries: normalized, repaired, persisted.
+        board_path.write_text(json.dumps(
+            {"version": 1, "sessions": {"alice": "x", "mallory": None}}),
+            encoding="utf-8")
+        payload = self.status_json("alice")
+        self.assertEqual(payload["claimed_task_ids"], ["R-001"])
+        disk = json.loads(board_path.read_text(encoding="utf-8"))
+        self.assertTrue(disk["sessions"]["alice"]["holds_lock"])
+        self.assertNotIn("mallory", disk["sessions"])
+        # (d) Resurrected holder clears stale released/invalidated stamps.
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        entry = disk["sessions"]["alice"]
+        entry.update({"holds_lock": False, "released_at": stamp,
+                      "invalidated_at": stamp})
+        board_path.write_text(json.dumps(disk), encoding="utf-8")
+        self.status_json("alice")
+        disk = json.loads(board_path.read_text(encoding="utf-8"))
+        entry = disk["sessions"]["alice"]
+        self.assertTrue(entry["holds_lock"])
+        self.assertNotIn("released_at", entry)
+        self.assertNotIn("invalidated_at", entry)
+
+    def test_prune_keep_events_edges_and_corrupt_board_repair(self):
+        self.claim("alice")
+        state = self.state_dir()
+        board_path = state / "board.json"
+        board_path.write_text("{ not json", encoding="utf-8")
+        applied = self.coord("alice", "prune", "--older-than", "1", "--apply")
+        self.assertEqual(applied.returncode, 0,
+                         applied.stdout + applied.stderr)
+        disk = json.loads(board_path.read_text(encoding="utf-8"))
+        self.assertTrue(disk["sessions"]["alice"]["holds_lock"])
+
+        def seed_events(count=5):
+            lines = [json.dumps({"ts": "2026-01-01T00:00:00+00:00",
+                                 "type": "seed", "id": i})
+                     for i in range(1, count + 1)]
+            (state / "events.jsonl").write_text("\n".join(lines) + "\n",
+                                                encoding="utf-8")
+
+        def seed_ids():
+            return [e["id"] for e in self.events() if e["type"] == "seed"]
+
+        for keep in ("5", "99"):
+            seed_events()
+            result = self.coord("alice", "prune", "--keep-events", keep,
+                                "--apply")
+            self.assertEqual(result.returncode, 0,
+                             result.stdout + result.stderr)
+            self.assertEqual(seed_ids(), [1, 2, 3, 4, 5], keep)
+        seed_events()
+        result = self.coord("alice", "prune", "--keep-events", "2", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seed_ids(), [4, 5])
+        seed_events()
+        result = self.coord("alice", "prune", "--keep-events", "0", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seed_ids(), [])
+        seed_events()
+        before = (state / "events.jsonl").read_bytes()
+        result = self.coord("alice", "prune", "--keep-events", "-1",
+                            "--apply")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual((state / "events.jsonl").read_bytes(), before)
+
+    def test_corrupt_owner_without_timestamps_is_expired_and_stealable(self):
+        self.claim("alice")
+        owner = self.read_owner()
+        for key in ("lease_expires", "heartbeat", "started"):
+            owner.pop(key, None)
+        self.write_owner(owner)
+        steal = self.coord("bob", "steal", "--reason", "corrupt owner record")
+        self.assertEqual(steal.returncode, 0, steal.stdout + steal.stderr)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX flock revalidation")
+    def test_posix_check_renew_revalidates_under_board_lock(self):
+        import fcntl
+
+        self.claim("alice")
+        state = self.state_dir()
+        holder = open(state / "board.lock", "a+b")
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        env = dict(os.environ)
+        env["AGENT_SESSION"] = "alice"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        proc = subprocess.Popen(
+            [sys.executable, str(self.script), "check", "--renew",
+             "--session", "alice"],
+            cwd=str(self.repo), stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, env=env)
+        try:
+            time.sleep(1.5)  # child snapshots owner, blocks in check --renew
+            owner = self.read_owner()
+            expiry_before = owner["lease_expires"]
+            owner["worktree"] = str(self.base / "swapped worktree")
+            self.write_owner(owner)
+        finally:
+            fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            holder.close()
+        _out, err = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 1, err)
+        self.assertIn("worktree", err.lower())
+        self.assertEqual(self.read_owner()["lease_expires"], expiry_before)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX hook override probe")
+    def test_posix_hook_rejects_bad_python_override(self):
+        fakebin = self.base / "badbin"
+        fakebin.mkdir()
+        bad = fakebin / "python3"
+        bad.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        bad.chmod(0o755)
+        env = dict(os.environ)
+        env["AGENT_COORD_PYTHON"] = "python3"
+        env.pop("AGENT_SESSION", None)
+        env["PATH"] = f"{fakebin}:/usr/bin:/bin"
+        result = subprocess.run(
+            ["sh", "scripts/githooks/pre-commit"], cwd=str(self.repo),
+            capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(result.returncode, 1,
+                         result.stdout + result.stderr)
+        self.assertIn("no Python 3 interpreter found", result.stderr)
+        self.assertNotIn("repo-write lock is FREE", result.stderr)
 
     def test_free_lock_check_message_names_free_and_claim(self):
         result = self.coord("alice", "check")
@@ -672,6 +973,51 @@ class CoordRepoTest(unittest.TestCase):
         self.assertIn("BLOCKED", result.stderr)
 
 
+    def test_hooks_renew_on_commit_block_branch_and_deny_emergency(self):
+        self.claim("alice")
+        self.expire_lease()
+        result = self._commit("renew.txt", "renew\n", "alice")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertGreater(parse_owner_expiry(self.read_owner()),
+                           datetime.now(timezone.utc))
+
+        self.assertEqual(run_git(self.repo, "checkout", "-q", "-b",
+                                 "feature-a").returncode, 0)
+        expiry_before = self.read_owner()["lease_expires"]
+        result = self._commit("branch.txt", "branch\n", "alice")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+        self.assertIn("branch", result.stderr.lower())
+        self.assertEqual(self.read_owner()["lease_expires"], expiry_before)
+
+        result = self._commit(
+            "branch.txt", "branch\n", "alice",
+            {"AGENT_COORD_ALLOW_BRANCH_MISMATCH": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        renews = [e for e in self.events()
+                  if e["type"] == "check-renew" and e.get("branch_mismatch_allowed")]
+        self.assertEqual(len(renews), 1)
+
+        result = self._commit(
+            "other.txt", "other\n", "bob",
+            {"AGENT_COORD_ALLOW_BRANCH_MISMATCH": "1"})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+        denied_before = len([e for e in self.events()
+                             if e["type"] == "bypass-denied"])
+        env = {"AGENT_SESSION": "bob", "AGENT_COORD_BYPASS": "1",
+               "AGENT_COORD_BYPASS_EMERGENCY": "1",
+               "AGENT_COORD_BYPASS_REASON": "hook emergency attempt"}
+        result = self._commit("emerg.txt", "emerg\n", "bob", env)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("BLOCKED", result.stderr)
+        denied = [e for e in self.events() if e["type"] == "bypass-denied"]
+        self.assertEqual(len(denied), denied_before + 1)
+        self.assertEqual([e for e in self.events()
+                          if e["type"] == "bypass" and e.get("emergency")
+                          and not e.get("owner_held_lock")], [])
+
+
 class PidHelperTests(unittest.TestCase):
     def test_pid_alive_edges(self):
         module = load_coord_module()
@@ -679,6 +1025,9 @@ class PidHelperTests(unittest.TestCase):
         self.assertIs(module.pid_alive(-1), False)
         self.assertIs(module.pid_alive("junk"), False)
         self.assertIs(module.pid_alive(None), False)
+        self.assertIs(module.pid_alive(2 ** 63), False)
+        self.assertIs(module.pid_alive(2 ** 32), False)
+        self.assertIs(module.pid_alive(float("inf")), False)
 
     def test_redirector_shim_detection_is_narrow(self):
         module = load_coord_module()
@@ -700,6 +1049,33 @@ class PidHelperTests(unittest.TestCase):
             proc.kill()
             proc.wait(timeout=10)
         self.assertIs(module.pid_alive(proc.pid), False)
+        self.assertIs(module.pid_alive(2 ** 63), False)
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            # PermissionError from os.kill(pid 1) is "unknown", never proof.
+            self.assertIsNone(module.pid_alive(1))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX flock board lock")
+    def test_posix_board_lock_contention_times_out_then_acquires(self):
+        import fcntl
+
+        module = load_coord_module()
+        module.BOARD_LOCK_TIMEOUT_SECONDS = 0.5
+        with tempfile.TemporaryDirectory(prefix="board lock ") as tmp:
+            state = Path(tmp)
+            state.mkdir(exist_ok=True)
+            lock_path = state / "board.lock"
+            lock_path.write_bytes(b"0")
+            holder = open(lock_path, "a+b")
+            try:
+                fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+                with self.assertRaises(module.CoordError):
+                    with module.board_lock(state):
+                        pass
+            finally:
+                fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+                holder.close()
+            with module.board_lock(state):
+                pass
 
 
 class RepoReferenceTests(unittest.TestCase):
@@ -718,6 +1094,8 @@ class RepoReferenceTests(unittest.TestCase):
             REPO_ROOT / ".gitattributes",
         ):
             self.assertTrue(path.is_file(), f"missing: {path}")
+        attrs = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("scripts/githooks/* text eol=lf", attrs)
 
     def test_hooks_are_lf_and_reference_check_and_bypass(self):
         for name in ("pre-commit", "pre-push"):
@@ -726,9 +1104,11 @@ class RepoReferenceTests(unittest.TestCase):
             text = data.decode("utf-8")
             self.assertIn("AGENT_COORD_BYPASS", text)
             self.assertIn("AGENT_COORD_BYPASS_EMERGENCY", text)
+            self.assertIn("AGENT_COORD_ALLOW_BRANCH_MISMATCH", text)
             self.assertIn("agent_coord.py", text)
-            self.assertIn("check", text)
+            self.assertIn("check --renew", text)
             self.assertIn("--session", text)
+            self.assertNotIn(":-git hook bypass", text)
 
     def test_agents_md_describes_protocol(self):
         agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
@@ -736,8 +1116,12 @@ class RepoReferenceTests(unittest.TestCase):
                        "set_next", "coord_doctor", "agent_coord.py",
                        "install_hooks.py", "ROADMAP", "AGENT_COORD_BYPASS",
                        "owner_kind", "lease", "prune", "doctor",
-                       "AGENT_COORD_STRICT", "ubuntu-latest", "UNTESTED"):
+                       "no environment opt-out", "check --renew",
+                       "never renew", "branch mismatch blocks",
+                       "ubuntu-latest", "UNTESTED"):
             self.assertIn(needle, agents)
+        self.assertNotIn("AGENT_COORD_STRICT=0", agents)
+        self.assertNotIn("warns by default", agents)
 
     def test_plugin_uses_documented_v2_hook_and_tools(self):
         plugin = PLUGIN_INDEX.read_text(encoding="utf-8")
@@ -749,6 +1133,7 @@ class RepoReferenceTests(unittest.TestCase):
         self.assertIn("context.sessionID", plugin)
         self.assertNotIn("process.env.AGENT_SESSION =", plugin)
         self.assertNotIn("delete process.env.AGENT_SESSION", plugin)
+        self.assertNotIn("AGENT_COORD_STRICT", plugin)
 
     def test_ci_runs_coordination_tests(self):
         ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
@@ -756,8 +1141,14 @@ class RepoReferenceTests(unittest.TestCase):
         self.assertIn("scripts/tests", ci)
         self.assertIn("windows-latest", ci)
         self.assertIn("ubuntu-latest", ci)
+        self.assertIn("verify-coordination", ci)
         self.assertIn("python -m unittest discover -s scripts/tests", ci)
         self.assertIn("node --test scripts/tests/agent_coord_plugin.test.mjs", ci)
+        self.assertIn("python scripts/install_hooks.py --doctor", ci)
+        self.assertIn("git ls-files -s scripts/githooks", ci)
+        self.assertIn("test -x scripts/githooks/pre-commit", ci)
+        self.assertIn("test -x scripts/githooks/pre-push", ci)
+        self.assertIn('python-version: "3.13"', ci)
 
 
 if __name__ == "__main__":

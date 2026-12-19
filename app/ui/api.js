@@ -44,6 +44,8 @@ window.TS = window.TS || {};
     installRuntime(packages) { const desktop = bridge(); return desktop ? desktop.installRuntime(packages) : unavailable(); },
     cancelRuntime() { const desktop = bridge(); return desktop ? desktop.cancelRuntime() : unavailable(); },
     importDataset(path) { const desktop = bridge(); return desktop ? desktop.importDataset(path) : unavailable(); },
+    datasets() { const desktop = bridge(); return desktop && typeof desktop.datasets === 'function' ? desktop.datasets() : unavailable(); },
+    datasetStats(stem) { const desktop = bridge(); return desktop && typeof desktop.datasetStats === 'function' ? desktop.datasetStats(stem) : unavailable(); },
     pathForFile(file) { const desktop = bridge(); return desktop && typeof desktop.pathForFile === 'function' ? desktop.pathForFile(file) : ''; },
     models() { const desktop = bridge(); return desktop ? desktop.models() : unavailable(); },
     recommendModels(tier, vramGb) { const desktop = bridge(); return desktop ? desktop.recommendModels(tier, vramGb) : unavailable(); },

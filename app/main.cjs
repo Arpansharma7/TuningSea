@@ -253,12 +253,17 @@ async function shutdownBackend() {
 }
 
 // --- IPC proxy: renderer NEVER sees the token; main proxies + adds auth. ---
-async function waitForBackend(timeoutMs = 15000) {
+// The backend is spawned before the window loads, but a cold start imports
+// torch and can take a minute, so requests made during startup wait for
+// TS_READY instead of failing after a short timeout. Only a backend that is
+// gone for good (restarts exhausted / too new / app quitting) fails fast.
+async function waitForBackend(timeoutMs = 120000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (backendPort) {
       try { const r = await fetch(`http://127.0.0.1:${backendPort}/v1/system/health`, { signal: AbortSignal.timeout(1000) }); if (r.ok) return; } catch { /* retry */ }
     }
+    if (!backendProc && !restartTimer && (backendTooNew || quitting || restartAttempts >= MAX_BACKEND_RESTARTS)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error('backend not ready');
@@ -333,6 +338,8 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/runtime/install', { method: 'POST', path: '/v1/system/runtime/install' }],
   ['POST /v1/system/runtime/cancel', { method: 'POST', path: '/v1/system/runtime/cancel' }],
   ['POST /v1/system/datasets/import', { method: 'POST', path: '/v1/system/datasets/import' }],
+  ['GET /v1/system/datasets', { method: 'GET', path: '/v1/system/datasets' }],
+  ['POST /v1/system/datasets/stats', { method: 'POST', path: '/v1/system/datasets/stats' }],
   ['GET /v1/system/models', { method: 'GET', path: '/v1/system/models' }],
   ['POST /v1/system/models/recommend', { method: 'POST', path: '/v1/system/models/recommend' }],
   ['POST /v1/system/models/download', { method: 'POST', path: '/v1/system/models/download' }],

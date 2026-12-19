@@ -274,8 +274,6 @@ window.TS = window.TS || {};
          ${rec.estimated ? `<p class="meta">${h.esc(S.goalEstimated || '')}</p>` : ''}`
       : `<p>${h.esc(S.evenSmallestNeedsCard || '')}</p>`;
     return `<section class="card span-12">
-      <div class="label">${h.esc((S.steps || [])[2] || 'Pick goal')}</div>
-      <h1>${h.esc(S.goalTitle || '')}</h1>
       ${goals.map((g, i) => `<button class="goal-option ${i === state.selectedGoal ? 'sel' : ''}" data-action="simple-goal" data-goal="${i}" aria-pressed="${i === state.selectedGoal}" type="button">${h.esc(g)}</button>`).join('')}
       <p class="muted">${h.esc(S.goalNote || '')}</p>
       ${modelLine}

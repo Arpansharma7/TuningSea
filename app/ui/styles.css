@@ -1006,7 +1006,9 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
    disc and tighter header/button/metric spacing so the card reads
    proportionate; the details toggle lives under its body and reads
    Show/Hide details (the capped scroll pane applies only to the
-   collapsible Projects variant, not the always-expanded Settings one). */
+   collapsible Projects variant, not the always-expanded Settings one).
+   Projects opens the details expanded by default (owner feedback
+   2026-12-19) and the same toggle hides them again. */
 #machine-card .verdict { padding: 6px 0; margin: 4px 0 8px; }
 #machine-card .verdict-mark { width: 22px; height: 22px; }
 #machine-card [data-action="preflight-check"] { min-height: 36px; padding: 6px 12px; font-size: 13px; }
@@ -1017,3 +1019,142 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 /* 34. Dataset portion slider (R-068): the native range control takes
    the active theme colour so it matches the selects around it. */
 #train-sample-pct { accent-color: var(--active); }
+
+/* 35. Shared action rows (Evaluation + Library, owner-directed 2026-12-20):
+   the text (label + note) sits left in the first cell and the button(s) sit
+   at the rightmost edge of the box in their own column, so buttons line up
+   parallel with each other down the card. The empty-state score cards pair
+   at span-6 in evaluation.js (markup) and collapse to one column below
+   1100px like every other card. .action-row-end right-aligns a lone button
+   under a field (ask forms). */
+.action-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; }
+.action-row .action-text { min-width: 0; }
+.action-row .meta { margin-top: 0; }
+.action-buttons { justify-self: end; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.action-row-end { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+
+/* 36. Guided flow de-AI polish (2026-12-18): the Guided steps are real content,
+   not a template wizard. Drop the giant full-width CTA and let the page-head
+   carry the title (duplicate label/h1 removed from guided step cards in JS). */
+.big-action { width: auto; min-width: 220px; min-height: 44px; font-size: 15px; padding: 10px 20px; }
+.guided-steps .step { font-size: 11px; letter-spacing: 0.01em; }
+
+
+/* 37. Dataset insights (R-027/R-073): saved-dataset console on the Data
+   screen. Measured numbers in the data font, one panel per question, and a
+   single column below 1100px like every other card. */
+.dataset-insights { display: flex; flex-direction: column; gap: var(--space-3); }
+.insight-head { align-items: flex-start; }
+.insight-head h2 { margin: 4px 0 0; font-size: var(--font-size-body-sm); font-weight: 400; color: var(--text-muted); }
+.insight-tools { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.insight-picker { display: flex; align-items: center; gap: 8px; }
+.insight-picker select { max-width: 260px; }
+.kpi-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); }
+.kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card-f); background: var(--surface-sunken); min-width: 0; }
+.kpi-value { font-family: var(--font-data); font-size: 24px; line-height: 1.1; color: var(--text); }
+.kpi-label { font-size: var(--font-size-caption); color: var(--text-muted); }
+.kpi-note { font-size: 11px; color: var(--text-muted); }
+.kpi-good .kpi-value { color: var(--success); }
+.kpi-fair .kpi-value { color: var(--warning); }
+.kpi-poor .kpi-value { color: var(--danger); }
+.insight-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.insight-panel { border: 1px solid var(--line); border-radius: var(--radius-card-f); background: var(--surface-raised); padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; }
+.insight-panel h3 { margin: 0 0 10px; font-size: var(--font-size-body-sm); color: var(--text); }
+.insight-panel h4 { margin: 10px 0 4px; font-size: var(--font-size-caption); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.viz-svg { width: 100%; height: auto; display: block; }
+.hist-bar { fill: var(--accent); opacity: .85; }
+.hist-bar:hover { opacity: 1; }
+.axis-label { fill: var(--text-muted); font-size: 9px; font-family: var(--font-data); }
+.axis-line { stroke: var(--line); stroke-width: 1; }
+.scatter-dot { fill: var(--accent); opacity: .55; }
+.donut-num { fill: var(--text); font-family: var(--font-data); font-size: 15px; }
+.donut-cap { fill: var(--text-muted); font-size: 7px; }
+.donut-wrap { display: flex; align-items: center; gap: var(--space-3); }
+.donut-wrap .viz-svg { max-width: 150px; }
+.legend-col { display: flex; flex-direction: column; gap: 4px; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-caption); color: var(--text-muted); }
+.legend-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex: none; }
+.char-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface-sunken); }
+.char-seg { display: block; height: 100%; }
+.char-letters { background: var(--accent); }
+.char-digits { background: var(--warning); }
+.char-punctuation { background: var(--success); }
+.char-spaces { background: var(--text-muted); }
+.char-other { background: var(--danger); }
+.word-list { display: flex; flex-direction: column; gap: 4px; }
+.word-row { display: grid; grid-template-columns: minmax(60px, 120px) 1fr auto; align-items: center; gap: 8px; font-size: var(--font-size-caption); }
+.word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.word-bar { height: 8px; border-radius: 4px; background: var(--surface-sunken); overflow: hidden; }
+.word-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.word-count { font-family: var(--font-data); color: var(--text-muted); }
+.check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.check-item { display: grid; grid-template-columns: 10px 1fr auto auto; align-items: center; gap: 8px; font-size: var(--font-size-caption); padding: 6px 8px; border-radius: var(--radius-control); background: var(--surface-sunken); }
+.check-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.check-pass .check-dot { background: var(--success); }
+.check-warn .check-dot { background: var(--warning); }
+.check-fail .check-dot { background: var(--danger); }
+.check-info .check-dot { background: var(--accent); }
+.check-label { color: var(--text); }
+.check-count { font-family: var(--font-data); color: var(--text-muted); }
+.check-status { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.check-warn .check-status { color: var(--warning); }
+.check-fail .check-status { color: var(--danger); }
+.example-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.example-tab { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--font-size-caption); cursor: pointer; }
+.example-tab.active { border-color: var(--accent); color: var(--text); background: var(--surface-sunken); }
+.example-rows { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.example-row { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-sunken); }
+.example-q, .example-a { display: flex; gap: 8px; font-size: var(--font-size-caption); overflow-wrap: anywhere; }
+.example-a { color: var(--text-muted); margin-top: 4px; }
+.qa-tag { flex: none; font-family: var(--font-data); font-size: 10px; color: var(--text-muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; height: 16px; line-height: 14px; }
+.outlier-row { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); margin-bottom: 6px; }
+.outlier-row .example-a { margin-top: 2px; }
+.stat-line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: var(--font-size-caption); margin: 6px 0 2px; flex-wrap: wrap; }
+.length-block + .length-block { margin-top: 12px; }
+.insight-notes { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; color: var(--text-muted); margin-top: var(--space-2); }
+.insight-loading { display: flex; align-items: center; gap: 10px; color: var(--text-muted); padding: 18px 0; }
+@media (max-width: 1099px) {
+  .insight-grid { grid-template-columns: 1fr; }
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .example-rows { max-height: 340px; }
+}
+
+/* --- 38. Boot screen: static overlay (index.html) shown from first paint
+   until the local service answers its first health check (app.js bootGate). --- */
+.boot-screen { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+.boot-card { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 440px; padding: 28px; text-align: center; }
+.boot-card h1 { margin: 0; font-size: var(--font-size-headline); letter-spacing: -.02em; }
+.boot-card p { margin: 0; }
+.boot-dots { display: inline-flex; gap: 7px; margin-bottom: 6px; }
+.boot-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--hi); opacity: .3; animation: boot-pulse 1.1s ease-in-out infinite; }
+.boot-dots i:nth-child(2) { animation-delay: .18s; }
+.boot-dots i:nth-child(3) { animation-delay: .36s; }
+.boot-error { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 10px; }
+.boot-error[hidden] { display: none; }
+html.reduce-motion .boot-dots i { animation: none; opacity: .7; }
+@keyframes boot-pulse { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+
+/* --- 39. Waves shader hero background (app/ui/shader.js): a WebGL canvas
+   fills the hero card over the SVG wave art (the no-WebGL fallback, which
+   shows through when the mount returns null). Absolute like .dh-wave-art,
+   behind the wordmark (z-index 1). --- */
+.hero-shader { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+/* Shader took over: stop the SVG wave's CSS animation underneath (it is
+   fully covered by the opaque canvas). No-WebGL mounts never add this. */
+.hero-wordmark-card.shader-on .dh-wave-art { display: none; }
+
+/* --- 40. Theme switch (Settings > Appearance): the shadcn ThemeToggle
+   ported to our stack as a two-icon pill. The knob sits under the active
+   icon and slides with data-theme; the inactive icon stays faded. --- */
+.theme-switch { position: relative; display: inline-flex; align-items: center; justify-content: space-between; width: 64px; height: 32px; padding: 0 7px; border: 1px solid var(--outline); border-radius: 999px; background: var(--inset); color: var(--fg); cursor: pointer; vertical-align: middle; transition: background-color .3s ease, border-color .3s ease; }
+.theme-switch-knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); transition: transform .3s ease, background-color .3s ease; }
+.theme-switch.is-light .theme-switch-knob { transform: translateX(32px); }
+.theme-switch-icon { position: relative; display: inline-flex; }
+.theme-switch-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.theme-switch-icon--moon { color: var(--fg); }
+.theme-switch-icon--sun { color: var(--mut); }
+.theme-switch.is-light .theme-switch-icon--moon { color: var(--mut); }
+.theme-switch.is-light .theme-switch-icon--sun { color: var(--fg); }
+html.reduce-motion .theme-switch, html.reduce-motion .theme-switch-knob { transition: none; }

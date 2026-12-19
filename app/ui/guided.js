@@ -28,7 +28,7 @@ window.TS = window.TS || {};
     const idx = stepIndex(currentKey);
     const steps = labels.map((label, i) => {
       const cls = i === idx ? 'active' : i < idx ? 'done' : '';
-      return `<div class="step ${cls}">${i < idx ? '✓ ' : `${i + 1} `}${h.esc(label)}</div>`;
+      return `<div class="step ${cls}" aria-current="${i === idx ? 'step' : 'false'}">${h.esc(label)}</div>`;
     }).join('');
     return `<div class="steps guided-steps" aria-label="Guided steps">${steps}</div>`;
   }
@@ -183,8 +183,6 @@ window.TS = window.TS || {};
       completed
         ? window.TS.evaluation.guidedTryHtml(job)
         : `<section class="card span-12">
-            <div class="label">${h.esc(stepLabels()[4] || 'Try it')}</div>
-            <h1>${h.esc(S.tryTitle || 'Try it')}</h1>
             <p class="muted">${h.esc(job ? (S.tryBody || '') : (S.tryNoRun || 'Train a model first, then come back here to try it.'))}</p>
             ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}
           </section>`);
@@ -207,8 +205,6 @@ window.TS = window.TS || {};
     const copyActive = Boolean(copyRecord && ['queued', 'validating', 'running', 'verifying'].includes(String(copyRecord.status)));
     view.innerHTML = pageWrap('save', 'Guided setup', S.saveTitle || 'Saved on this computer', '',
       `<section class="card span-12">
-        <div class="label">${h.esc(stepLabels()[5] || 'Save')}</div>
-        <h1>${h.esc(S.saveTitle || 'Saved on this computer')}</h1>
         ${usable ? `
           <p>${h.esc(S.saveReady || 'Your trained model is saved on this computer.')}</p>
           <div class="metric"><div class="row"><span>${h.esc(S.saveHere || 'Saved here')}</span><span>${h.esc(item.output_dir)}</span></div></div>

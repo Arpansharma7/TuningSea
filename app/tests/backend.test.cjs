@@ -132,8 +132,74 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('dotMatrix') && app.includes('dh-matrix'), 'dot-matrix loader helper wired');
   const stylesSrc = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(stylesSrc.includes('.dh-matrix') && stylesSrc.includes('dh-matrix-on'), 'dot-matrix loader styles present');
+  // Evaluation/Library action rows: text left, buttons in their own column
+  // at the rightmost edge of the box, so buttons line up parallel down the
+  // card; the split score cards pair at span-6 so the grid row fills evenly.
+  const evalSrc = fs.readFileSync(path.join(ui, 'evaluation.js'), 'utf8');
+  assert.ok(evalSrc.includes('<div class="action-row"'), 'scoring-method row uses the shared .action-row');
+  assert.ok(evalSrc.includes('class="action-buttons"'), 'scoring-method buttons sit in the right-hand action column');
+  assert.ok(!evalSrc.includes('eval-method'), 'the old left-packing .eval-method row is gone');
+  assert.ok(evalSrc.includes('<section class="card span-6">'), 'empty-state score cards pair across the grid (span-6)');
+  assert.ok(evalSrc.includes('<section class="card span-6"><div class="card-head">'), 'scored split cards pair at span-6 like the un-scored ones');
+  assert.ok(!evalSrc.includes('When your examples were imported, most were used for training'), 'evaluation explainer paragraph cut');
+  assert.ok(!evalSrc.includes('Run this to see how your trained model scores'), 'validation blurb condensed');
+  assert.ok(!evalSrc.includes('Validation examples can be checked again at any time, with either method.'), 'trailing meta condensed');
+  assert.ok(stylesSrc.includes('.action-row') && stylesSrc.includes('justify-self: end'), 'shared action-row styles right-align the button column');
+  // Library: the chat + export cards pair at span-6 under the saved-models
+  // list, and their rows use the same right-aligned action column.
+  const libSrc = fs.readFileSync(path.join(ui, 'library.js'), 'utf8');
+  assert.ok(libSrc.includes('<section class="card span-6">'), 'library chat + export cards pair at span-6 under the list');
+  assert.ok(!libSrc.includes('class="card span-8"'), 'library chat + export cards no longer span-8 (they cannot pair in the 12-col grid)');
+  assert.ok(!/<div class="row"/.test(libSrc), 'library option rows no longer spread via .row space-between');
+  assert.ok(libSrc.includes('<div class="action-row">') && libSrc.includes('class="action-buttons"'), 'library option rows use the shared right-aligned action row');
+  assert.ok(!libSrc.includes('opt-row'), 'the one-off .opt-row is gone');
+  // Dataset insights (R-027/R-073): saved-dataset list + measured stats on Data
+  const dataSrc = fs.readFileSync(path.join(ui, 'data.js'), 'utf8');
+  assert.ok(dataSrc.includes('dataset-insights') && dataSrc.includes('datasetStats') && dataSrc.includes('refreshDatasets'), 'Data screen renders the dataset insights section');
+  // R-073 layout: once a dataset exists the upload UI collapses behind the
+  // single "Upload new set" action; the session import report is gone.
+  assert.ok(dataSrc.includes('data-import-toggle') && dataSrc.includes('state.showImport'), 'upload UI collapses behind one action once a dataset exists');
+  assert.ok(!dataSrc.includes('Imported this session'), 'session import report removed from the Data screen (insights replace it)');
+  assert.ok(!dataSrc.includes('From your last import in this session'), 'session quality card removed from the Data screen (insights replace it)');
+  assert.ok(app.includes('dataset-picker') && app.includes('dataset-refresh') && app.includes('dataset-split:'), 'dataset insight actions wired');
+  assert.ok(stringsSrc.includes('insights:') && stringsSrc.includes('checkDetails'), 'dataset insight copy lives in strings.js');
+  assert.ok(stylesSrc.includes('.insight-grid') && stylesSrc.includes('.kpi-strip') && stylesSrc.includes('.check-item'), 'dataset insight styles present');
+  assert.ok(stylesSrc.includes('flex: 1 1 auto; min-height: 0; overflow: auto') && /\.insight-panel \{[^}]*display: flex/.test(stylesSrc), 'preview rows fill the insight panel outline (no dead space)');
+  // Startup gate: the frontend shows a boot screen until the local service
+  // answers, instead of firing requests at a still-starting backend.
+  assert.ok(html.includes('id="boot-screen"'), 'boot screen is static HTML, visible from first paint');
+  assert.ok(app.includes('bootGate') && app.includes('ensureHealth'), 'app.js gates the first render on local service health');
+  assert.ok(app.includes('STRINGS.boot'), 'boot copy comes from strings.js');
+  assert.ok(stylesSrc.includes('.boot-screen'), 'boot screen styles present');
+  assert.ok(stringsSrc.includes("title: 'Starting TuningSea'"), 'boot copy lives in strings.js');
+  // Projects machine card: open by default, hideable with the toggle (R-065)
+  const machineSrc = fs.readFileSync(path.join(ui, 'machine.js'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.join(ui, 'settings.js'), 'utf8');
+  assert.ok(machineSrc.includes('expanded = true, collapsible = true'), 'machine card opens expanded with a hide toggle by default');
+  assert.ok(machineSrc.includes("expanded ? '▾ Hide details' : '▸ Show details'"), 'toggle reads Hide/Show details in both states');
+  assert.ok(machineSrc.includes('!detailsBody.hidden'), 'readiness re-render keeps the open/closed state');
+  assert.ok(settingsSrc.includes('preflight, true, false)'), 'Settings machine card stays expanded without a toggle');
   assert.ok(screensSrc.includes('dhw-dither') && screensSrc.includes('dhw-sea-mask') && screensSrc.includes('heroWaveArt'), 'dither-wave hero art wired');
   assert.ok(stylesSrc.includes('.dh-wave-art') && stylesSrc.includes('dh-wave-tide'), 'dither-wave hero styles present');
+  // Waves shader hero background: classic-script WebGL port (no React/ES
+  // modules/bundler), mounted on the Projects hero over the SVG fallback.
+  const shaderSrc = fs.readFileSync(path.join(ui, 'shader.js'), 'utf8');
+  assert.ok(shaderSrc.includes('window.TS.shader') && shaderSrc.includes('gl.drawArrays'), 'shader.js exposes a classic-script mount');
+  assert.ok(!shaderSrc.includes('export ') && !shaderSrc.includes('import ') && !shaderSrc.includes('React'), 'shader.js stays a classic script (no modules/JSX/React)');
+  assert.ok(html.indexOf('src="shader.js"') !== -1 && html.indexOf('src="shader.js"') < html.indexOf('src="screens.js"'), 'shader.js loads before screens.js');
+  assert.ok(screensSrc.includes('TS.shader.mount') && screensSrc.includes('class="hero-shader"'), 'Projects hero mounts the waves shader canvas');
+  assert.ok(shaderSrc.includes('reduce-motion'), 'shader honours the reduce-motion preference (static frame)');
+  assert.ok(stylesSrc.includes('.hero-shader'), 'hero shader canvas styles present');
+  const pkgSrc = JSON.parse(fs.readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
+  assert.ok(pkgSrc.scripts.check.includes('ui/shader.js'), 'check script covers shader.js');
+  // Theme switch (classic-script port of the shadcn ThemeToggle): a pill
+  // switch in Settings' Appearance row, wired to the existing theme state.
+  assert.ok(settingsSrc.includes('class="theme-switch') && settingsSrc.includes('data-action="theme-switch"'), 'Settings renders the theme switch');
+  assert.ok(settingsSrc.includes('role="switch"') && settingsSrc.includes('aria-checked'), 'theme switch is an accessible switch');
+  assert.ok(app.includes("action === 'theme-switch'"), 'theme switch action is handled');
+  assert.ok(stylesSrc.includes('.theme-switch'), 'theme switch styles present');
+  assert.ok(!settingsSrc.includes('lucide-react') && !settingsSrc.includes('className'), 'theme switch uses our stack, not React/Tailwind');
+  assert.ok(stringsSrc.includes('toLight:') && stringsSrc.includes('toDark:'), 'theme switch labels live in strings.js');
   assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),
@@ -141,6 +207,8 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   );
   assert.ok(preload.includes('setPowerSave'), 'preload exposes power-save control');
   assert.ok(preload.includes('/v1/system/datasets/import'), 'preload exposes dataset import');
+  assert.ok(preload.includes('datasetStats') && preload.includes('/v1/system/datasets/stats'), 'preload exposes saved datasets + stats');
+  assert.ok(apiSrc.includes('datasetStats('), 'dataset stats fetched through the bridge');
   assert.ok(preload.includes('/v1/system/runtime'), 'preload exposes the runtime installer');
   assert.ok(app.includes('runtime-install'), '4-bit install button is wired in the UI');
   assert.ok(apiSrc.includes('desktop.getSettings()'), 'settings loaded through the bridge');
@@ -150,6 +218,9 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   // main enforces a route allowlist; preload has no generic request() escape hatch
   const mainSrc = fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8');
   assert.ok(mainSrc.includes('IPC_ROUTES'), 'main has an IPC route allowlist');
+  assert.ok(mainSrc.includes("['GET /v1/system/datasets'") && mainSrc.includes("['POST /v1/system/datasets/stats'"), 'main allowlist includes dataset list + stats');
+  assert.ok(/waitForBackend\(timeoutMs = 120000\)/.test(mainSrc), 'main queues startup requests through the slow cold start');
+  assert.ok(mainSrc.includes('restartAttempts >= MAX_BACKEND_RESTARTS'), 'main fails fast only when the backend is gone for good');
   assert.ok(mainSrc.includes('api route not allowed'), 'non-allowlisted routes are rejected');
   assert.ok(mainSrc.includes("font-src 'self'"), 'session CSP allows vendored fonts');
   assert.ok(!/request:\s*\(method/.test(preload), 'no generic request() in preload');
@@ -351,6 +422,8 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
       { path: rtPath, method: 'GET' },
       { path: `${rtPath}/install`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/datasets/import`, method: 'POST', body: '{"path":"x"}' },
+      { path: `${base}/v1/system/datasets`, method: 'GET' },
+      { path: `${base}/v1/system/datasets/stats`, method: 'POST', body: '{"stem":"x"}' },
       { path: `${base}/v1/system/models`, method: 'GET' },
       { path: `${base}/v1/system/models/recommend`, method: 'POST', body: '{}' },
       { path: `${base}/v1/system/models/download`, method: 'POST', body: '{"repo_id":"x"}' },
@@ -601,6 +674,38 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     });
     assert.equal(badImport.status, 422);
     assert.equal((await badImport.json()).error.code, 'file_not_found');
+
+    // dataset insights (R-027/R-073): registry + measured stats over HTTP
+    // (the data directory can be a subfolder after the storage tests above)
+    const settingsProbe = await (await fetch(`${base}/v1/system/settings`, { headers: auth(token) })).json();
+    const vizDir = path.join(settingsProbe.data_directory, 'datasets');
+    fs.mkdirSync(vizDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(vizDir, 'insights-train.jsonl'),
+      [1, 2, 3].map((i) => JSON.stringify({ instruction: `Question ${i}?`, output: `Answer number ${i}.` })).join('\n') + '\n'
+    );
+    const dsList = await fetch(`${base}/v1/system/datasets`, { headers: auth(token) });
+    assert.equal(dsList.status, 200);
+    const dsListBody = await dsList.json();
+    const listed = dsListBody.datasets.find((d) => d.stem === 'insights');
+    assert.ok(listed && listed.examples === 3, `saved dataset listed with real counts: ${JSON.stringify(dsListBody.datasets)}`);
+    const statsRes = await fetch(`${base}/v1/system/datasets/stats`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ stem: 'insights' }),
+    });
+    assert.equal(statsRes.status, 200);
+    const stats = await statsRes.json();
+    assert.equal(stats.examples, 3);
+    assert.ok(Array.isArray(stats.quality.checks) && typeof stats.quality.score === 'number', 'stats carry checks + score');
+    assert.ok(stats.preview.train.length === 3, 'preview rows are clipped rows from the file');
+    const statsBad = await fetch(`${base}/v1/system/datasets/stats`, {
+      method: 'POST',
+      headers: { ...auth(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ stem: '../escape' }),
+    });
+    assert.equal(statsBad.status, 422);
+    assert.equal((await statsBad.json()).error.code, 'invalid_stem');
 
     // models (slice 3): curated catalog, estimated recommendation, allowlist enforced
     const catRes = await fetch(`${base}/v1/system/models`, { headers: auth(token) });

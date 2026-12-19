@@ -202,6 +202,10 @@ def parse_emissions() -> list[Emission]:
     html = _read(UI / "index.html")
     for m in re.finditer(r'data-route="([a-z-]+)"', html):
         emissions.append(Emission(f"route:{m.group(1)}", "ui/index.html", _line_of(html, m.start()), "route"))
+    # Static controls declared in the markup emit actions too (e.g. the boot
+    # screen's retry button); their handlers live in the delegated switch.
+    for m in re.finditer(r'data-action="([^"]+)"', html):
+        emissions.append(Emission(m.group(1), "ui/index.html", _line_of(html, m.start()), "data-action"))
     for special, kind in (("theme-toggle", "special"), ("modal", "special"), ("toast", "shell"), ("view", "shell")):
         needle = f'id="{special}"'
         if needle in html:

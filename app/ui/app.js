@@ -79,6 +79,73 @@ window.TS = window.TS || {};
     return null;
   }
 
+  // --- boot gate: the static boot screen (index.html) stays up until the
+  // local service answers its first health check. No screen fetches before
+  // that, so startup never fires requests at a still-starting backend and
+  // never logs "backend not ready".
+  function bootStrings() {
+    return (window.STRINGS && window.STRINGS.boot) || {};
+  }
+
+  function fillBootCopy() {
+    const B = bootStrings();
+    const set = (sel, text) => { const el = h.$(sel); if (el) el.textContent = text || ''; };
+    set('#boot-title', B.title);
+    set('#boot-body', B.body);
+    set('#boot-error-body', B.errorBody);
+    set('#boot-retry', B.retry);
+  }
+
+  function dismissBoot() {
+    const el = h.$('#boot-screen');
+    if (el) el.remove();
+  }
+
+  function showBootError() {
+    const err = h.$('#boot-error');
+    if (err) err.hidden = false;
+  }
+
+  function finishBoot() {
+    initMode().then((settingsData) => {
+      render();
+      // First launch on this install: ask once where files should live
+      // (default C: folder, or another drive) before anything downloads.
+      // If settings did not load yet (slow backend), re-check instead of
+      // silently skipping the wizard for this launch.
+      if (settingsData) markFirstRunChecked(settingsData);
+      else void checkFirstRunWizard();
+    });
+  }
+
+  async function bootGate() {
+    const err = h.$('#boot-error');
+    if (err) err.hidden = true;
+    if (!api.available()) { dismissBoot(); finishBoot(); return; }
+    let health = null;
+    try { health = await window.TS.machine.ensureHealth(); } catch { health = null; }
+    if (!health) {
+      // A too-new data folder renders its own full-screen message; do not
+      // cover it with the generic startup error.
+      if (!tooNewMessage) showBootError();
+      return;
+    }
+    dismissBoot();
+    finishBoot();
+  }
+
+  async function bootRetry() {
+    const btn = h.$('#boot-retry');
+    if (btn) btn.disabled = true;
+    try {
+      await api.restartBackend();
+      window.TS.machine.invalidateAll();
+      if (window.TS.settings) window.TS.settings.invalidate();
+    } catch { /* stay in the error state */ }
+    if (btn) btn.disabled = false;
+    await bootGate();
+  }
+
   // First-run location wizard: only mark checked after settings actually
   // loaded, so a slow/restarting backend at launch gets a later re-check
   // (backend-exit and manual backend-retry both call checkFirstRunWizard).
@@ -301,11 +368,21 @@ window.TS = window.TS || {};
       return;
     }
     if (action === 'data-import-focus') { window.TS.data.pickFile(); return; }
+    if (action === 'data-import-toggle') { window.TS.data.toggleImport(); return; }
+    if (action === 'dataset-refresh') { window.TS.data.refreshInsights(); return; }
+    if (action.startsWith('dataset-split:')) {
+      window.TS.data.state.previewSplit = action.slice('dataset-split:'.length);
+      render(currentRoute);
+      return;
+    }
     if (e.target.closest('#dropzone')) { window.TS.data.pickFile(); return; }
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
     if (action === 'machine-details-toggle') { window.TS.machine.toggleDetails(actionEl); return; }
-    if (action === 'theme-set-dark') { window.TS.settings.setTheme('dark'); return; }
-    if (action === 'theme-set-light') { window.TS.settings.setTheme('light'); return; }
+    if (action === 'theme-switch') {
+      const light = document.documentElement.dataset.theme === 'light';
+      window.TS.settings.setTheme(light ? 'dark' : 'light');
+      return;
+    }
     if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }
     if (action === 'start-route-guided') { window.TS.settings.setStartRoute('guided'); return; }
     if (action === 'reduce-motion-toggle') { window.TS.settings.setReduceMotion(!window.TS.settings.state.reduceMotion); return; }
@@ -360,12 +437,17 @@ window.TS = window.TS || {};
     }
     if (action === 'runtime-stop') { window.TS.runtime.cancel(); return; }
     if (action === 'backend-retry') { window.TS.machine.retryBackend(); void checkFirstRunWizard(); return; }
+    if (action === 'boot-retry') { void bootRetry(); return; }
 
     const route = e.target.closest('[data-route]')?.dataset.route;
     if (route) navigate(route);
   });
 
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'dataset-picker') {
+      window.TS.data.selectDataset(e.target.value);
+      return;
+    }
     if (e.target.id === 'model-quant') {
       window.TS.models.state.quantization = e.target.value;
       return;
@@ -420,11 +502,13 @@ window.TS = window.TS || {};
     api.onEvent((payload) => {
       if (payload && payload.type === 'backend_too_new') {
         tooNewMessage = payload.message || h.simple().tooNewBody || 'This data was made by a newer TuningSea.';
+        dismissBoot();
         render(currentRoute);
         return;
       }
       if (payload && payload.type === 'backend_exit' && payload.tooNew) {
         tooNewMessage = h.simple().tooNewBody || 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.';
+        dismissBoot();
         render(currentRoute);
         return;
       }
@@ -460,14 +544,7 @@ window.TS = window.TS || {};
         void checkFirstRunWizard();
       }
     });
-    initMode().then((settingsData) => {
-      render();
-      // First launch on this install: ask once where files should live
-      // (default C: folder, or another drive) before anything downloads.
-      // If settings did not load yet (slow backend), re-check instead of
-      // silently skipping the wizard for this launch.
-      if (settingsData) markFirstRunChecked(settingsData);
-      else void checkFirstRunWizard();
-    });
+    fillBootCopy();
+    void bootGate();
   });
 })();

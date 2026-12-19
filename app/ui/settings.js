@@ -121,6 +121,13 @@ window.TS = window.TS || {};
       : '<div class="meta">Using the default location.</div>';
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
     const themeNow = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    // Theme switch (ported from the shadcn ThemeToggle to our stack): one
+    // pill with a sliding knob under the active icon; the Dark/Light
+    // buttons next to it stay as the explicit choice.
+    const themeCopy = (window.STRINGS && window.STRINGS.theme) || {};
+    const sunIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+    const moonIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    const themeSwitch = `<button class="theme-switch${themeNow === 'light' ? ' is-light' : ''}" type="button" data-action="theme-switch" role="switch" aria-checked="${themeNow === 'light'}" aria-label="${h.esc(themeNow === 'light' ? (themeCopy.toDark || 'Switch to dark theme') : (themeCopy.toLight || 'Switch to light theme'))}"><span class="theme-switch-knob" aria-hidden="true"></span><span class="theme-switch-icon theme-switch-icon--moon" aria-hidden="true">${moonIcon}</span><span class="theme-switch-icon theme-switch-icon--sun" aria-hidden="true">${sunIcon}</span></button>`;
     const startRoute = (() => { try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; } })();
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
@@ -136,7 +143,7 @@ window.TS = window.TS || {};
           <div class="label" style="margin-top:14px">Appearance</div>
           <div class="row" style="margin:10px 0">
             <span class="muted">Dark or light theme.</span>
-            <span>${h.button('Dark', 'theme-set-dark', themeNow === 'dark' ? 'small' : 'ghost small')} ${h.button('Light', 'theme-set-light', themeNow === 'light' ? 'small' : 'ghost small')}</span>
+            <span>${themeSwitch}</span>
           </div>
           ${mode === 'simple' ? `<div class="label" style="margin-top:14px">When TuningSea opens</div>
           <div class="row" style="margin:10px 0">
@@ -178,7 +185,7 @@ window.TS = window.TS || {};
           <div style="margin-top:10px">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
           <div class="label" style="margin-top:16px">Diagnostics</div>${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}` : ''}
         </section>
-        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, true) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
+        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, true, false) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>
     </div>`;
   }

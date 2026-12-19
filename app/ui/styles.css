@@ -1144,9 +1144,3 @@ html.reduce-motion .boot-dots i { animation: none; opacity: .7; }
 /* Shader took over: stop the SVG wave's CSS animation underneath (it is
    fully covered by the opaque canvas). No-WebGL mounts never add this. */
 .hero-wordmark-card.shader-on .dh-wave-art { display: none; }
-
-/* --- 40. Boot-screen aquarium (app/ui/aquarium.js): a 2D canvas fills the
-   fixed boot screen behind the boot card; app.js mounts it while the local
-   service starts and unmounts it when the boot screen dismisses. --- */
-.boot-aquarium { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
-.boot-screen .boot-card { position: relative; z-index: 1; }

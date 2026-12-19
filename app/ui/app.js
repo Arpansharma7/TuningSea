@@ -94,14 +94,9 @@ window.TS = window.TS || {};
     set('#boot-body', B.body);
     set('#boot-error-body', B.errorBody);
     set('#boot-retry', B.retry);
-    // Ascii Aquarium behind the boot card (classic-script port): the canvas
-    // is static markup, so it can mount as soon as the scripts have loaded.
-    const tank = h.$('#boot-aquarium');
-    if (tank && window.TS.aquarium) window.TS.aquarium.mount(tank);
   }
 
   function dismissBoot() {
-    if (window.TS.aquarium) window.TS.aquarium.unmount();
     const el = h.$('#boot-screen');
     if (el) el.remove();
   }

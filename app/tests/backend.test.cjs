@@ -192,18 +192,6 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(stylesSrc.includes('.hero-shader'), 'hero shader canvas styles present');
   const pkgSrc = JSON.parse(fs.readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
   assert.ok(pkgSrc.scripts.check.includes('ui/shader.js'), 'check script covers shader.js');
-  // Boot-screen aquarium (classic-script port of the Ascii Aquarium scene):
-  // drawn on the loading-screen background, torn down when the boot screen
-  // dismisses.
-  const aquariumSrc = fs.readFileSync(path.join(ui, 'aquarium.js'), 'utf8');
-  assert.ok(aquariumSrc.startsWith("'use strict';"), 'aquarium.js is a classic script');
-  assert.ok(aquariumSrc.includes('window.TS.aquarium') && aquariumSrc.includes('requestAnimationFrame'), 'aquarium.js exposes a classic-script mount');
-  assert.ok(!aquariumSrc.includes('React.use') && !aquariumSrc.includes('export default'), 'aquarium.js has no React hooks or module exports');
-  assert.ok(html.indexOf('id="boot-aquarium"') > html.indexOf('id="boot-screen"'), 'boot screen carries the aquarium canvas');
-  assert.ok(html.indexOf('src="aquarium.js"') !== -1 && html.indexOf('src="aquarium.js"') < html.indexOf('src="app.js"'), 'aquarium.js loads before app.js');
-  assert.ok(app.includes('TS.aquarium.mount') && app.includes('TS.aquarium.unmount'), 'app.js mounts the aquarium on boot and unmounts on dismiss');
-  assert.ok(stylesSrc.includes('.boot-aquarium') && stylesSrc.includes('.boot-card'), 'aquarium canvas + boot card layering styles present');
-  assert.ok(pkgSrc.scripts.check.includes('ui/aquarium.js'), 'check script covers aquarium.js');
   assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),

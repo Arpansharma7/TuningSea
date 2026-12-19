@@ -378,8 +378,11 @@ window.TS = window.TS || {};
     if (e.target.closest('#dropzone')) { window.TS.data.pickFile(); return; }
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
     if (action === 'machine-details-toggle') { window.TS.machine.toggleDetails(actionEl); return; }
-    if (action === 'theme-set-dark') { window.TS.settings.setTheme('dark'); return; }
-    if (action === 'theme-set-light') { window.TS.settings.setTheme('light'); return; }
+    if (action === 'theme-switch') {
+      const light = document.documentElement.dataset.theme === 'light';
+      window.TS.settings.setTheme(light ? 'dark' : 'light');
+      return;
+    }
     if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }
     if (action === 'start-route-guided') { window.TS.settings.setStartRoute('guided'); return; }
     if (action === 'reduce-motion-toggle') { window.TS.settings.setReduceMotion(!window.TS.settings.state.reduceMotion); return; }

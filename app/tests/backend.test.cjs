@@ -192,6 +192,14 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(stylesSrc.includes('.hero-shader'), 'hero shader canvas styles present');
   const pkgSrc = JSON.parse(fs.readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
   assert.ok(pkgSrc.scripts.check.includes('ui/shader.js'), 'check script covers shader.js');
+  // Theme switch (classic-script port of the shadcn ThemeToggle): a pill
+  // switch in Settings' Appearance row, wired to the existing theme state.
+  assert.ok(settingsSrc.includes('class="theme-switch') && settingsSrc.includes('data-action="theme-switch"'), 'Settings renders the theme switch');
+  assert.ok(settingsSrc.includes('role="switch"') && settingsSrc.includes('aria-checked'), 'theme switch is an accessible switch');
+  assert.ok(app.includes("action === 'theme-switch'"), 'theme switch action is handled');
+  assert.ok(stylesSrc.includes('.theme-switch'), 'theme switch styles present');
+  assert.ok(!settingsSrc.includes('lucide-react') && !settingsSrc.includes('className'), 'theme switch uses our stack, not React/Tailwind');
+  assert.ok(stringsSrc.includes('toLight:') && stringsSrc.includes('toDark:'), 'theme switch labels live in strings.js');
   assert.ok(apiSrc.includes('desktop.askModel('), 'ask goes through the bridge');
   assert.ok(
     fs.readFileSync(path.join(desktopRoot, 'main.cjs'), 'utf8').includes('powerSaveBlocker'),

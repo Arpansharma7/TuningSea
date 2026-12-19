@@ -1144,3 +1144,17 @@ html.reduce-motion .boot-dots i { animation: none; opacity: .7; }
 /* Shader took over: stop the SVG wave's CSS animation underneath (it is
    fully covered by the opaque canvas). No-WebGL mounts never add this. */
 .hero-wordmark-card.shader-on .dh-wave-art { display: none; }
+
+/* --- 40. Theme switch (Settings > Appearance): the shadcn ThemeToggle
+   ported to our stack as a two-icon pill. The knob sits under the active
+   icon and slides with data-theme; the inactive icon stays faded. --- */
+.theme-switch { position: relative; display: inline-flex; align-items: center; justify-content: space-between; width: 64px; height: 32px; padding: 0 7px; border: 1px solid var(--outline); border-radius: 999px; background: var(--inset); color: var(--fg); cursor: pointer; vertical-align: middle; transition: background-color .3s ease, border-color .3s ease; }
+.theme-switch-knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); transition: transform .3s ease, background-color .3s ease; }
+.theme-switch.is-light .theme-switch-knob { transform: translateX(32px); }
+.theme-switch-icon { position: relative; display: inline-flex; }
+.theme-switch-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.theme-switch-icon--moon { color: var(--fg); }
+.theme-switch-icon--sun { color: var(--mut); }
+.theme-switch.is-light .theme-switch-icon--moon { color: var(--mut); }
+.theme-switch.is-light .theme-switch-icon--sun { color: var(--fg); }
+html.reduce-motion .theme-switch, html.reduce-motion .theme-switch-knob { transition: none; }

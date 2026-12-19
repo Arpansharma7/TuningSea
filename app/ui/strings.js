@@ -266,4 +266,9 @@ window.STRINGS = {
     errorBody: 'TuningSea could not start its local service. Check the app files, then try again.',
     retry: 'Try again',
   },
+  // Theme switch (Settings > Appearance): one pill switch, two icons.
+  theme: {
+    toLight: 'Switch to light theme',
+    toDark: 'Switch to dark theme',
+  },
 };

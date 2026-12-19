@@ -48,6 +48,54 @@ in `docs/ARCHITECTURE.md`.
   R-071; filed as R-072. Note `uv run` currently fails with a Windows
   trampoline error in this environment; `test:python` was run via the
   `.venv` interpreter directly (same environment `uv sync` built).
+- **Dataset insights (2026-12-19, this branch):** the Data screen now lists
+  every saved dataset and draws measured insights from its files
+  (`datasets/analysis.py`, `GET /v1/system/datasets`,
+  `POST /v1/system/datasets/stats`) with no dataset text in the DB or logs.
+  Layout (owner feedback): with a dataset on disk the upload card, session
+  import report and quality side card are gone — the screen is the insights
+  plus one **Upload new set** action that opens the import panel on demand
+  and closes it after a successful upload; first run keeps the inline
+  import card. R-027 is done; R-073 stays `doing` until the owner reviews
+  the design in the running app. Gates re-run green after the change:
+  `npm run check`, ruff, `test:python` 353 passed / 2 deselected,
+  `test:node` 36/36.
+- **Startup gate (2026-12-19, this branch):** startup no longer fires
+  requests at a still-starting backend. `main.cjs` queues `ts:request`
+  through the cold start (120 s wait, fails fast only when the backend is
+  gone for good), and the renderer shows a static **Starting TuningSea**
+  boot screen (`index.html` + `app.js` bootGate) that dismisses on the
+  first healthy health check — verified with a CDP run: boot screen up
+  during the 16.5 s cold start, dismissed on ready, **zero** "backend not
+  ready" renderer errors (previously ~11 per launch). Boot copy lives in
+  `strings.js` (`boot` section). Gates green: `npm run check`,
+  `test:node` 36/36.
+- **Waves shader hero (2026-12-20, this branch):** the Projects hero now
+  draws the generated "Waves" WebGL background, ported to our own stack as
+  classic script `app/ui/shader.js` (no React, no bundler, no new repo):
+  `window.TS.shader.mount(canvas)` fills the hero canvas over the SVG
+  dither-wave art, which stays as the no-WebGL fallback (the mount returns
+  null and no `.shader-on` class is added). Reduce-motion draws one static
+  frame and resumes when the preference is lifted; route changes tear the
+  instance down (detach observer + single-active-instance guard). Verified
+  with a CDP run: 16/16 — live WebGL context, non-uniform pixels (waves
+  drawing), SVG hidden only after takeover, unmount/remount across route
+  changes, shader clock frozen under reduce-motion and resuming after, zero
+  renderer errors. Source-level regression asserts added to the UI
+  source-of-truth test. Gates green: `npm run check`, `test:node` 36/36.
+- **Evaluation + Library page layout (2026-12-20, this branch):** the
+  Evaluation split cards (validation / held-out) now pair at span-6 both
+  before and after a check runs, so the grid row fills evenly instead of
+  jumping from paired to stacked; the long Evaluation explainer text is cut
+  to one short line each. Buttons on both pages use one shared action row
+  (`.action-row` in styles.css section 35): the text (label + note) sits
+  left, the button(s) sit in their own column at the rightmost edge of the
+  box, so buttons line up parallel with each other down the card
+  (.action-row-end right-aligns a lone button under the ask fields). On the
+  Library page the chat and export cards now pair at span-6 under the
+  saved-models list (span-8 cards cannot pair in the 12-column grid and
+  left a void). Source-level regression asserts added to the UI
+  source-of-truth test.
 - **Schema / app version:** SQLite schema **v6**
   (`SCHEMA_VERSION = 6` in `app/ts_backend/storage/db.py`), app `0.1.0`.
 - **Known broken / flaky:** no known broken screens. Coming soon = GGUF/Ollama/Local API, GPU
@@ -70,6 +118,7 @@ in `docs/ARCHITECTURE.md`.
 | R-011 | Land control-chain ratchet on `main` (generator + test + dead-code fixes) | done | PR #12 (`audit/phase0-control-chain`) via PR #13 (in `main`) | `test_control_chain` runs in CI `test:python` on `main` and passes; reverse views empty except documented drift (`exportItem`/`hasToken`/`historyBest`) | AUDIT-04, AUDIT-05, AUDIT-09 |
 | R-042 | TD-11 OOM lower-preset offer UI consumer | done | PR #12 via PR #13 (in `main`) | Failed OOM runs offer a one-click genuinely lighter tier in the training UI; never applied silently | TD-11 (OOM part) |
 | R-046 | De-box tranche 2 (all screens) + keyboard/focus pass | done | PR #14 (`feat/ui-debox-final`, in `main`) | e2e suites pass; committed debox tranche-2 before/after set (all screens) | R-004 |
+| R-027 | Saved-datasets list backend | done | `fix/ui-geometry-audit` (delivered with R-073) | Datasets registry/list endpoint exists (`GET /v1/system/datasets`); Data screen renders real saved files in a new section | TD-11 (TD-05 plumbing removed in cleanup Part B), R-073 |
 
 ## Open — seeds
 
@@ -91,7 +140,6 @@ in `docs/ARCHITECTURE.md`.
 | R-024 | Local API export format | todo | unassigned | Library Local API button goes live behind an explicit local-only design | TD-11 family |
 | R-025 | Privacy toggles backend (local-only, telemetry, recovery points, temperature) | todo | unassigned | Validated settings keys + handlers wired one at a time behind the existing toggles; no fake values | TD-17 |
 | R-026 | GPU usage / temperature rows | todo | unassigned | `collect_gpu` measures real values via nvidia-smi; rows show them or stay Coming soon — never faked | TD-18 |
-| R-027 | Saved-datasets list backend | todo | unassigned | Datasets registry/list endpoint exists; Data screen renders real saved files in a new section (the Sample table was removed in R-049) | TD-11 (TD-05 plumbing removed in cleanup Part B) |
 | R-028 | Consolidate stale tranche-2 branches; verify divergent integration WIP | blocked | owner (deletion approval) | Tranche 2 landed via PR #14 (R-046). Owner verifies `integration/recovery-20261214` (13 files differ from `main`, incl. storage code — possibly TD-20 WIP) is kept/merged separately, then stale iterations (`origin/feat/ui-debox` `722978d`, local `feat/ui-debox` `d4521b0` chain) and merged `feat/ui-debox-final` refs are deleted only with owner approval | R-046, R-045 |
 | R-029 | Repo cleanup execution (dead code, stale docs/screenshots/scripts/deps) | doing | `chore/cleanup-part-b` (owner-approved 2026-12-14; owner merges) | One commit per category, gates green after each, runtime manifest checks unchanged. Done 2026-12-15: 4 stale docs deleted; 53 screenshots deleted (3.79 MB saved); exportItem/hasToken/historyBest chains removed (ratchet clean); sample-data plumbing removed (TD-05 fixed); duplicate license key fixed; lockfiles no longer shipped (TD-10 fixed, packaged gates pass). No branches/worktrees deleted | TD-05, TD-10, R-011 |
 | R-072 | `npm run e2e:dev` red at baseline: diagnostics checks, keyboard create/rename, duplicate `e2e-drill` seed | todo | unassigned (found during R-071, 2026-12-16) | Reproduced at pristine HEAD `80b49ca` with R-071 stashed, identical failure set to the branch: `FAIL diagnostics panel lives in Advanced settings`, `FAIL diagnostics bundle saved from UI` (panel renders only in Advanced mode; mode switch appears not to paint in time), `FAIL project created from the keyboard`, `FAIL project renamed` (both later render — wait budget too short or event timing), then `seedRun()` crashes the suite with `UNIQUE constraint failed: projects.name` (called at lines 427 and 506 with no delete-first). Fix so `e2e:dev` is green again and keep it a PR gate; until then treat its failures as pre-existing per this row | R-071 |
@@ -145,3 +193,4 @@ in `docs/ARCHITECTURE.md`.
 | R-062 | Projects grid reshape (span-8 list + machine spanning rows); Projects/Runs paint-first latency | doing | `fix/ui-geometry-audit` (owner merges) | Your projects matches Next-step width with Your computer spanning both rows (details pinned bottom, no boxed void); Projects and Runs paint immediately from cached state and fill localized (machine card, next-step card, form selects, estimate) instead of blocking on catalog/download/projects loads; gates green | R-058, R-061 |
 | R-054 | Elegant project-detail actions, middle hero-wave offset, Next-step timeline, active-nav hover fix | doing | `fix/ui-geometry-audit` (owner merges) | Project detail shows one primary action + More menu (Rename/Archive/Delete) set apart from the list head; hero wave uses a centred offset viewBox between the old top-strip and full-flood positions; Next-step card shows the top project's labelled timeline; active nav item keeps visible colours on hover in both themes; gates green | R-051, R-052, R-053 |
 | R-055 | Runs page exclusive modes: ongoing run OR new-run form, never both | doing | `fix/ui-geometry-audit` (owner merges) | While a run is going on the page shows only that run (+details/log) with a top New run button; confirming the save/pause dialog switches the whole page to the form alone (Back to run returns); starting/resuming a run hides the form again. When nothing is going on the form is primary with no top button (a clicked terminal run still opens in run view). Gates green | R-051, R-053, R-054 |
+| R-073 | Dataset insights: comprehensive per-dataset visualization on the Data screen | doing | `fix/ui-geometry-audit` (owner reviews the design in the app) | `GET /v1/system/datasets` + `POST /v1/system/datasets/stats` (service `ts_backend/datasets/analysis.py`) feed a Data-screen section with split donut, length/token histograms, vocabulary bars, character composition, quality checks + 0-100 health score, question/answer scatter, outliers and per-split previews; bounded (row cap, clipped text), no dataset text in DB or logs. Layout: once a dataset exists the upload UI + session report collapse behind a single **Upload new set** action (panel opens on demand, closes after upload); first run keeps the inline import card. Python + Node tests green | R-027, `test_dataset_analysis.py` |

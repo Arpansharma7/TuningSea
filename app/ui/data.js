@@ -1,7 +1,9 @@
 'use strict';
-/* data.js — dataset import (slice 2) on the original Data screen markup.
- * Real import API only: the file list/quality shown are the result of the
- * last import in this session, never invented rows.
+/* data.js — dataset import (slice 2) + dataset insights (R-027/R-073) on the
+ * original Data screen markup. Real import API only: the file list/quality
+ * shown are the result of the last import in this session, never invented
+ * rows. The insights section lists every dataset saved on this computer and
+ * draws measured statistics from the backend (no fake numbers).
  */
 window.TS = window.TS || {};
 
@@ -12,12 +14,308 @@ window.TS = window.TS || {};
   const state = {
     result: null,  // last successful import payload
     error: null,   // { code } of the last failed import
+    datasets: [],  // saved datasets { stem, splits, examples, bytes }
+    datasetsLoaded: false,
+    datasetsLoading: false,
+    datasetsError: false,
+    selectedStem: '',
+    stats: null,   // measured insights for selectedStem
+    statsLoading: false,
+    statsError: false,
+    previewSplit: 'train',
+    showImport: false,  // compact Data screen: upload panel open on demand
   };
+
+  let statsSeq = 0;
 
   function datasetStem() {
     return state.result ? String(state.result.file_name || '').replace(/\.[^.]+$/, '') : '';
   }
 
+  function insights() {
+    return (window.STRINGS && window.STRINGS.insights) || {};
+  }
+
+  function line(template, vars) {
+    return Object.entries(vars || {}).reduce(
+      (acc, [key, value]) => acc.split(`{${key}}`).join(String(value)),
+      String(template || ''),
+    );
+  }
+
+  function fmt(value) {
+    return Number(value || 0).toLocaleString('en-US');
+  }
+
+  function pct(value) {
+    return `${Number(value || 0).toFixed(1).replace(/\.0$/, '')}%`;
+  }
+
+  function bytesLabel(value) {
+    const n = Number(value) || 0;
+    if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+    if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+    if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+    return `${n} B`;
+  }
+
+  function splitLabel(name) {
+    const V = insights();
+    if (name === 'train') return V.splitTrain || '';
+    if (name === 'validation') return V.splitValidation || '';
+    if (name === 'held_out') return V.splitHeldOut || '';
+    return V.splitAll || '';
+  }
+
+  function charLabel(id) {
+    const V = insights();
+    return ({ letters: V.charLetters, digits: V.charDigits, punctuation: V.charPunctuation, spaces: V.charSpaces })[id] || V.charOther || '';
+  }
+
+  function checkStatusLabel(status) {
+    const V = insights();
+    if (status === 'pass') return V.checkPass || '';
+    if (status === 'warn') return V.checkWarn || '';
+    if (status === 'fail') return V.checkFail || '';
+    return V.checkInfo || '';
+  }
+
+  const SPLIT_COLORS = { train: 'var(--sea)', validation: 'var(--accent)', held_out: 'var(--warning)', all: 'var(--text-muted)' };
+
+  // --- small SVG builders (no chart library; CSP keeps everything local) ---
+  function donutSvg(splits) {
+    const V = insights();
+    const total = splits.reduce((sum, s) => sum + s.examples, 0) || 1;
+    const radius = 42;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+    const arcs = splits.map((s) => {
+      const part = (s.examples / total) * circumference;
+      const seg = `<circle cx="60" cy="60" r="${radius}" fill="none" stroke="${SPLIT_COLORS[s.name] || 'var(--text-muted)'}" stroke-width="14" stroke-dasharray="${part.toFixed(2)} ${(circumference - part).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 60 60)"><title>${h.esc(splitLabel(s.name))}: ${fmt(s.examples)}</title></circle>`;
+      offset += part;
+      return seg;
+    }).join('');
+    return `<div class="donut-wrap"><svg class="viz-svg donut" viewBox="0 0 120 120" role="img" aria-label="${h.esc(V.splitTitle || '')}">
+      <circle cx="60" cy="60" r="${radius}" fill="none" stroke="var(--surface-sunken)" stroke-width="14"></circle>${arcs}
+      <text x="60" y="57" text-anchor="middle" class="donut-num">${fmt(total)}</text>
+      <text x="60" y="72" text-anchor="middle" class="donut-cap">${h.esc(V.kpiExamples || '')}</text>
+    </svg><div class="legend-col">${splits.map((s) => `<span class="legend-item"><i class="legend-dot" style="background:${SPLIT_COLORS[s.name] || 'var(--text-muted)'}"></i>${h.esc(splitLabel(s.name))} <strong>${fmt(s.examples)}</strong> <span class="muted">${pct(s.pct)}</span></span>`).join('')}</div></div>`;
+  }
+
+  function histoSvg(histogram) {
+    const W = 320;
+    const H = 128;
+    const padBottom = 20;
+    const max = Math.max(1, ...histogram.map((b) => b.count));
+    const barWidth = W / histogram.length;
+    const bars = histogram.map((bucket, i) => {
+      const height = Math.round((bucket.count / max) * (H - padBottom - 8));
+      return `<rect class="hist-bar" x="${(i * barWidth + 0.5).toFixed(1)}" y="${H - padBottom - height}" width="${Math.max(1, barWidth - 1.5).toFixed(1)}" height="${height}" rx="2"><title>${h.esc(bucket.label)}: ${fmt(bucket.count)}</title></rect>`;
+    }).join('');
+    const marks = [0, Math.floor(histogram.length / 2), histogram.length - 1].map((i) => `<text class="axis-label" x="${(i * barWidth + barWidth / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${h.esc(histogram[i].label)}</text>`).join('');
+    return `<svg class="viz-svg histo" viewBox="0 0 ${W} ${H}" role="img" aria-label="Length histogram">${bars}${marks}</svg>`;
+  }
+
+  function scatterSvg(points) {
+    const V = insights();
+    const W = 320;
+    const H = 150;
+    const pad = 26;
+    const maxQ = Math.max(1, ...points.map((p) => p.question));
+    const maxA = Math.max(1, ...points.map((p) => p.answer));
+    const dots = points.map((p) => {
+      const x = pad + (p.question / maxQ) * (W - pad - 8);
+      const y = H - pad - (p.answer / maxA) * (H - pad - 10);
+      return `<circle class="scatter-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5"><title>${p.question} / ${p.answer}</title></circle>`;
+    }).join('');
+    return `<svg class="viz-svg scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="${h.esc(V.scatterTitle || '')}">
+      <line class="axis-line" x1="${pad}" y1="${H - pad}" x2="${W - 8}" y2="${H - pad}"></line>
+      <line class="axis-line" x1="${pad}" y1="8" x2="${pad}" y2="${H - pad}"></line>
+      ${dots}
+      <text class="axis-label" x="${W - 8}" y="${H - 6}" text-anchor="end">${h.esc(V.scatterX || '')}</text>
+      <text class="axis-label" x="4" y="14">${h.esc(V.scatterY || '')}</text>
+    </svg>`;
+  }
+
+  function charBarHtml(classes) {
+    const segments = classes.filter((c) => c.count > 0).map((c) => `<span class="char-seg char-${c.id}" style="width:${c.pct}%" title="${h.esc(charLabel(c.id))}: ${pct(c.pct)}"></span>`).join('');
+    const legend = classes.map((c) => `<span class="legend-item"><i class="legend-dot char-${c.id}"></i>${h.esc(charLabel(c.id))} <span class="muted">${pct(c.pct)}</span></span>`).join('');
+    return `<div class="char-bar">${segments || '<span class="char-seg char-other" style="width:100%"></span>'}</div><div class="legend-row">${legend}</div>`;
+  }
+
+  function wordsHtml(words) {
+    const V = insights();
+    if (!words.length) return `<p class="muted">${h.esc(V.wordsEmpty || '')}</p>`;
+    const max = Math.max(...words.map((w) => w.count));
+    return `<div class="word-list">${words.map((w) => `<div class="word-row"><span class="word">${h.esc(w.word)}</span><span class="word-bar"><i style="width:${Math.round((w.count / max) * 100)}%"></i></span><span class="word-count">${fmt(w.count)}</span></div>`).join('')}</div>`;
+  }
+
+  function checksHtml(quality) {
+    const V = insights();
+    const details = V.checkDetails || {};
+    const items = (quality.checks || []).map((check) => `<li class="check-item check-${check.status}">
+      <span class="check-dot" aria-hidden="true"></span>
+      <span class="check-label">${h.esc(details[check.id] || check.id)}</span>
+      <span class="check-count">${check.count ? fmt(check.count) : ''}</span>
+      <span class="check-status">${h.esc(checkStatusLabel(check.status))}</span>
+    </li>`).join('');
+    return `<ul class="check-list">${items}</ul>`;
+  }
+
+  function kpiHtml(stats) {
+    const V = insights();
+    const health = Number(stats.quality.score) || 0;
+    const healthClass = health >= 80 ? 'good' : health >= 55 ? 'fair' : 'poor';
+    const healthWord = health >= 80 ? V.healthGood : health >= 55 ? V.healthFair : V.healthPoor;
+    const kpi = (label, value, extra = '') => `<div class="kpi"><span class="kpi-value">${h.esc(value)}</span><span class="kpi-label">${h.esc(label)}</span>${extra}</div>`;
+    return `<div class="kpi-strip">
+      ${kpi(V.kpiExamples || '', fmt(stats.examples))}
+      ${kpi(V.kpiQuestionWords || '', fmt(stats.vocabulary.avg_question_words))}
+      ${kpi(V.kpiAnswerWords || '', fmt(stats.vocabulary.avg_answer_words))}
+      ${kpi(V.kpiUniqueWords || '', fmt(stats.vocabulary.unique_words))}
+      <div class="kpi kpi-health kpi-${healthClass}"><span class="kpi-value">${health}</span><span class="kpi-label">${h.esc(V.kpiHealth || '')}</span>${h.meter(health, false, V.kpiHealth || 'Health')}<span class="kpi-note">${h.esc(healthWord || '')} · ${h.esc(V.healthHint || '')}</span></div>
+    </div>`;
+  }
+
+  function panel(title, inner, extraClass = '') {
+    return `<div class="insight-panel ${extraClass}"><h3>${h.esc(title || '')}</h3>${inner}</div>`;
+  }
+
+  function previewHtml(stats) {
+    const V = insights();
+    const names = Object.keys(stats.preview || {});
+    if (!names.length) return `<p class="muted">${h.esc(V.previewEmpty || '')}</p>`;
+    const active = names.includes(state.previewSplit) ? state.previewSplit : names[0];
+    const tabs = names.map((name) => `<button class="example-tab ${name === active ? 'active' : ''}" data-action="dataset-split:${h.esc(name)}" type="button">${h.esc(splitLabel(name))}</button>`).join('');
+    const rows = (stats.preview[active] || []).map((row) => `<div class="example-row">
+      <div class="example-q"><span class="qa-tag">${h.esc(V.questionShort || 'Q')}</span>${h.esc(row.question)}</div>
+      <div class="example-a"><span class="qa-tag">${h.esc(V.answerShort || 'A')}</span>${h.esc(row.answer)}</div>
+    </div>`).join('') || `<p class="muted">${h.esc(V.previewEmpty || '')}</p>`;
+    return `<div class="example-tabs" role="tablist">${tabs}</div><div class="example-rows">${rows}</div>`;
+  }
+
+  function outlierHtml(rows) {
+    if (!rows || !rows.length) return '';
+    return rows.map((row) => `<div class="outlier-row"><span class="qa-tag">${h.esc(row.split === 'train' ? splitLabel('train') : splitLabel(row.split))}</span><div class="example-q">${h.esc(row.question)}</div><div class="example-a">${h.esc(row.answer)}</div><span class="muted">${fmt(row.question_chars)} / ${fmt(row.answer_chars)}</span></div>`).join('');
+  }
+
+  function notesHtml(stats) {
+    const V = insights();
+    const notes = [];
+    if (stats.sampled) notes.push(line(V.sampledNote, { n: fmt(stats.examples) }));
+    if (stats.invalid_lines) notes.push(line(V.invalidNote, { n: fmt(stats.invalid_lines) }));
+    if (stats.files && stats.files.length) notes.push(line(V.filesNote, { n: stats.files.length, size: bytesLabel(stats.files.reduce((sum, f) => sum + f.bytes, 0)) }));
+    return notes.map((n) => `<span>${h.esc(n)}</span>`).join('');
+  }
+
+  function statsHtml(stats) {
+    const V = insights();
+    return `${kpiHtml(stats)}
+      <div class="insight-grid">
+        ${panel(V.splitTitle, donutSvg(stats.splits) + `<p class="meta">${h.esc(V.splitNote || '')}</p>`)}
+        ${panel(V.lengthTitle, `
+          <div class="length-block"><div class="stat-line"><strong>${h.esc(V.lengthQuestion || '')}</strong><span class="muted">${fmt(stats.lengths.question.min)}–${fmt(stats.lengths.question.max)} · ${h.esc(V.median)} ${fmt(stats.lengths.question.median)} · p90 ${fmt(stats.lengths.question.p90)}</span></div>${histoSvg(stats.lengths.question.histogram)}</div>
+          <div class="length-block"><div class="stat-line"><strong>${h.esc(V.lengthAnswer || '')}</strong><span class="muted">${fmt(stats.lengths.answer.min)}–${fmt(stats.lengths.answer.max)} · ${h.esc(V.median)} ${fmt(stats.lengths.answer.median)} · p90 ${fmt(stats.lengths.answer.p90)}</span></div>${histoSvg(stats.lengths.answer.histogram)}</div>`)}
+        ${panel(V.scatterTitle, `<p class="meta">${h.esc(V.scatterNote || '')}</p>${scatterSvg(stats.scatter.points)}`)}
+        ${panel(V.tokensTitle, `<p class="meta">${h.esc(V.tokensNote || '')}</p><div class="stat-line"><strong>${h.esc(V.tokensPerExample || '')}</strong><span class="muted">${h.esc(V.median)} ${fmt(stats.lengths.tokens.median)} · max ${fmt(stats.lengths.tokens.max)}</span></div>${histoSvg(stats.lengths.tokens.histogram)}`)}
+        ${panel(V.charsTitle, charBarHtml(stats.characters.classes))}
+        ${panel(V.wordsTitle, `<p class="meta">${h.esc(V.wordsNote || '')}</p>${wordsHtml(stats.vocabulary.top_words)}`)}
+        ${panel(V.checksTitle, checksHtml(stats.quality))}
+        ${panel(V.previewTitle, `<p class="meta">${h.esc(V.previewNote || '')}</p>${previewHtml(stats)}`)}
+        ${panel(V.outliersTitle, `<div class="outlier-group"><h4>${h.esc(V.outlierShortest || '')}</h4>${outlierHtml(stats.outliers.shortest)}</div>
+          <div class="outlier-group"><h4>${h.esc(V.outlierLongest || '')}</h4>${outlierHtml(stats.outliers.longest)}</div>
+          <div class="outlier-group"><h4>${h.esc(V.outlierLongestAnswer || '')}</h4>${outlierHtml(stats.outliers.longest_answer)}</div>`)}
+      </div>
+      <div class="insight-notes">${notesHtml(stats)}</div>`;
+  }
+
+  function pickerHtml() {
+    const V = insights();
+    if (!state.datasets.length) return '';
+    const options = state.datasets.map((d) => `<option value="${h.esc(d.stem)}" ${d.stem === state.selectedStem ? 'selected' : ''}>${h.esc(d.stem)} · ${fmt(d.examples)}</option>`).join('');
+    return `<label class="insight-picker"><span class="label">${h.esc(V.picker || '')}</span><select id="dataset-picker">${options}</select></label>`;
+  }
+
+  function insightsHtml() {
+    if (!api.available()) return '';
+    const V = insights();
+    const head = `<div class="card-head insight-head"><div><div class="label">${h.esc(V.title || '')}</div><h2>${h.esc(V.subtitle || '')}</h2></div><div class="insight-tools">${pickerHtml()}${h.button(V.refresh || '', 'dataset-refresh', 'ghost small', state.datasetsLoading || state.statsLoading)}</div></div>`;
+    let body = '';
+    if (state.datasetsError) {
+      body = `<div class="error-card" role="alert"><p>${h.esc(V.listFailed || '')}</p>${h.button(V.refresh || '', 'dataset-refresh')}</div>`;
+    } else if (!state.datasetsLoaded) {
+      body = `<p class="insight-loading">${h.dotMatrix('wave', V.loading || 'Loading')}${h.esc(V.loading || '')}</p>`;
+    } else if (!state.datasets.length) {
+      body = h.emptyState(V.noDatasets || '', V.noDatasetsBody || '');
+    } else if (state.statsError) {
+      body = `<div class="error-card" role="alert"><p>${h.esc(V.loadFailed || '')}</p>${h.button(V.refresh || '', 'dataset-refresh')}</div>`;
+    } else if (state.statsLoading || !state.stats) {
+      body = `<p class="insight-loading">${h.dotMatrix('wave', V.loading || 'Loading')}${h.esc(V.loading || '')}</p>`;
+    } else {
+      body = statsHtml(state.stats);
+    }
+    return `<section class="card span-12 dataset-insights" id="dataset-insights">${head}${body}</section>`;
+  }
+
+  // --- saved datasets: list + one dataset's stats ---------------------
+  async function loadStats(stem) {
+    const seq = ++statsSeq;
+    state.statsLoading = true;
+    state.statsError = false;
+    try {
+      const res = await api.datasetStats(stem);
+      if (seq !== statsSeq) return;
+      if (api.ok(res)) state.stats = res.data;
+      else { state.stats = null; state.statsError = true; }
+    } catch {
+      if (seq === statsSeq) { state.stats = null; state.statsError = true; }
+    } finally {
+      if (seq === statsSeq) state.statsLoading = false;
+    }
+  }
+
+  async function refreshDatasets(preferred) {
+    if (!api.available() || state.datasetsLoading) return;
+    state.datasetsLoading = true;
+    state.datasetsError = false;
+    try {
+      const res = await api.datasets();
+      if (api.ok(res)) {
+        state.datasets = res.data.datasets || [];
+        state.datasetsLoaded = true;
+        const active = window.TS.projects && typeof window.TS.projects.activeProject === 'function' ? window.TS.projects.activeProject() : null;
+        const wanted = preferred || state.selectedStem || (active && active.dataset_stem) || '';
+        state.selectedStem = state.datasets.some((d) => d.stem === wanted) ? wanted : (state.datasets[0] ? state.datasets[0].stem : '');
+        if (state.selectedStem) await loadStats(state.selectedStem);
+      } else {
+        state.datasetsError = true;
+      }
+    } catch {
+      state.datasetsError = true;
+    } finally {
+      state.datasetsLoading = false;
+    }
+    if (window.TS.shell) window.TS.shell.render();
+  }
+
+  async function selectDataset(stem) {
+    if (!stem || stem === state.selectedStem) return;
+    state.selectedStem = stem;
+    state.stats = null;
+    state.previewSplit = 'train';
+    await loadStats(stem);
+    if (window.TS.shell) window.TS.shell.render();
+  }
+
+  function refreshInsights() {
+    statsSeq += 1;  // discard any in-flight stats response
+    state.datasetsLoaded = false;
+    state.datasetsError = false;
+    state.stats = null;
+    if (window.TS.shell) window.TS.shell.render();
+  }
+
+  // --- import ---------------------------------------------------------
   function errorHtml() {
     if (!state.error) return '';
     const S = h.simple();
@@ -31,7 +329,6 @@ window.TS = window.TS || {};
     if (!state.result) return '';
     const S = h.simple();
     const r = state.result;
-    const line = (tpl, vars) => Object.entries(vars).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), tpl);
     return `<div class="found-box" role="status">
       <p><strong>${h.esc(line(S.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong></p>
       <p>${h.esc(line(S.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
@@ -73,8 +370,20 @@ window.TS = window.TS || {};
     state.error = null;
     try {
       const res = await api.importDataset(path);
-      if (api.ok(res)) { state.result = res.data; afterImport(res.data); }
-      else { state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' }; }
+      if (api.ok(res)) {
+        state.result = res.data;
+        afterImport(res.data);
+        // The new dataset becomes the measured one in the insights section.
+        state.selectedStem = datasetStem();
+        state.datasetsLoaded = false;
+        state.datasetsError = false;
+        state.stats = null;
+        state.previewSplit = 'train';
+        // Uploaded: the panel closes and the insights take the screen.
+        state.showImport = false;
+      } else {
+        state.error = { code: (res.data && res.data.error && res.data.error.code) || 'invalid_file' };
+      }
     } catch { state.error = { code: 'invalid_file' }; }
     finally { importing = false; }
     if (window.TS.shell) window.TS.shell.render();
@@ -92,42 +401,56 @@ window.TS = window.TS || {};
     runImport(path);
   }
 
-  // Original Data screen (page-head + grid cards), real import behind it.
-  function renderScreen() {
-    const view = h.$('#view');
-    if (!view) return;
-    const r = state.result;
-    const usablePct = r && r.total_examples ? Math.round((r.usable / r.total_examples) * 100) : 0;
-    const preview = r && r.preview && r.preview.length
-      ? `<div class="label">Preview</div>${r.preview.map((p) => `<div class="project-row"><div><div class="item-title">${h.esc(p.question)}</div></div><div class="muted">${h.esc(p.answer)}</div><span></span><span></span></div>`).join('')}`
-      : h.emptyState('No preview yet', 'Import a file and the cleaned examples appear here.');
-    const summary = r ? `<div class="card-head"><div><div class="label">Imported</div><h2>${h.esc(r.file_name)}</h2></div><span class="pill">${h.esc(r.usable)} ready</span></div>
-      <div class="metric"><div class="row"><span>Examples found</span><span>${h.esc(r.total_examples)}</span></div></div>
-      <div class="metric"><div class="row"><span>Problems</span><span>${h.esc(r.problems)} (empty ${h.esc(r.empty_skipped)} · duplicates removed ${h.esc(r.duplicates_removed)} · conflicting ${h.esc(r.conflicting)})</span></div></div>
-      <div class="metric"><div class="row"><span>Columns</span><span>${h.esc(r.columns.question)} → ${h.esc(r.columns.answer)}</span></div></div>
-      <div class="metric"><div class="row"><span>Splits</span><span>train ${h.esc(r.splits.train)} · validation ${h.esc(r.splits.validation)} · held-out ${h.esc(r.splits.held_out)}</span></div></div>
-      <div class="meta">Split rule: ${h.esc(r.split_rule)}</div>
-      ${r.small_data ? '<div class="meta"><strong>Too few examples; results may be poor.</strong></div>' : ''}
-      <div class="meta">Duplicate questions with different answers: the first answer wins; later ones are skipped and counted above.${r.conflict_example ? ` Example — kept: “${h.esc(r.conflict_example.kept_answer)}”; skipped: “${h.esc(r.conflict_example.skipped_answer)}” (question: ${h.esc(r.conflict_example.question)}).` : ''}</div>
-      <div class="metric"><div class="row"><span>Encoding</span><span>${h.esc(r.encoding)}</span></div></div>
-      <div class="meta">Saved to ${h.esc(r.output_path)} · registered in ${h.esc(r.info_path)}. Your original file is untouched.</div>` : '';
-    view.innerHTML = `<div class="page">
-      ${h.pageHead('Training data', 'Data', 'Add examples, then import. Files are checked before changes are applied.', h.button('Import data', 'data-import-focus'))}
-      <div class="grid">
-        <section class="card span-8">
-          <div class="card-head"><div><div class="label">Datasets</div><h2>Import a file</h2></div>${r ? '<span class="pill">Imported this session</span>' : '<span class="pill">None imported yet</span>'}</div>
+  // The import card: dropzone + guidance. First run shows it inline; once a
+  // dataset exists it only appears from the "Upload new set" action.
+  function importCardHtml(spanClass, firstRun) {
+    return `<section class="card ${spanClass}">
+          <div class="card-head"><div><div class="label">Datasets</div><h2>Import a file</h2></div>${firstRun ? '<span class="pill">None imported yet</span>' : ''}</div>
           ${importControlsHtml()}
           ${errorHtml()}
           <details class="details"><summary>How your file is handled</summary><div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div></details>
-          ${summary}
-        </section>
-        <section class="card">
+        </section>`;
+  }
+
+  function toggleImport() {
+    state.showImport = !state.showImport;
+    if (window.TS.shell) window.TS.shell.render();
+    if (state.showImport) {
+      const zone = h.$('#dropzone');
+      if (zone) zone.focus();
+    }
+  }
+
+  // Original Data screen (page-head + grid cards), real import behind it.
+  // With a dataset on disk the screen is the insights plus one "Upload new
+  // set" action; the import card only appears when that action is pressed
+  // and hides again after a successful upload (R-073).
+  function renderScreen() {
+    const view = h.$('#view');
+    if (!view) return;
+    if (api.available() && !state.datasetsLoaded && !state.datasetsLoading && !state.datasetsError) {
+      void refreshDatasets();
+    }
+    const V = insights();
+    const loaded = state.datasetsLoaded || state.datasetsError;
+    const compact = Boolean(state.result) || state.datasets.length > 0;
+    const showInsights = compact || !loaded || state.datasetsError;
+    const action = compact
+      ? h.button(state.showImport ? (V.uploadHide || 'Hide upload') : (V.uploadNew || 'Upload new set'), 'data-import-toggle')
+      : loaded ? h.button('Import data', 'data-import-focus') : '';
+    const importCard = compact
+      ? (state.showImport ? importCardHtml('span-12', false) : '')
+      : (loaded ? importCardHtml('span-8', true) : '');
+    const qualityCard = compact ? '' : `<section class="card">
           <div class="label">Data quality</div>
-          ${r ? `<div class="big">${h.esc(r.usable)} ready</div><p class="muted">From your last import in this session.</p>
-          <div class="metric"><div class="row"><span>Usable examples</span><span>${usablePct}%</span></div>${h.meter(usablePct, false, `Usable examples: ${usablePct}%`)}</div>
-          <div class="metric"><div class="row"><span>Problems fixed or skipped</span><span>${h.esc(r.problems)}</span></div></div>` : `<p class="muted">Import a file to see real quality checks for it.</p>`}
-        </section>
-        <section class="card span-12">${preview}</section>
+          <p class="muted">Import a file to see real quality checks for it.</p>
+        </section>`;
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Training data', 'Data', 'Add examples, then import. Files are checked before changes are applied.', action)}
+      <div class="grid">
+        ${importCard}
+        ${qualityCard}
+        ${showInsights ? insightsHtml() : ''}
       </div>
     </div>`;
     h.finishRender(view);
@@ -137,8 +460,6 @@ window.TS = window.TS || {};
   function guidedStepHtml() {
     const S = h.simple();
     return `<section class="card span-12">
-      <div class="label">${h.esc((S.steps || [])[1] || 'Add data')}</div>
-      <h1>${h.esc(S.dataTitle || '')}</h1>
       <p class="muted">${h.esc(S.dataBody || '')}</p>
       ${importControlsHtml()}
       ${errorHtml()}
@@ -148,7 +469,8 @@ window.TS = window.TS || {};
 
   window.TS.data = {
     state, datasetStem, errorHtml, summaryHtml, importControlsHtml,
-    runImport, pickFile, handleDroppedFile,
+    runImport, pickFile, handleDroppedFile, toggleImport,
     renderScreen, guidedStepHtml,
+    refreshDatasets, selectDataset, refreshInsights,
   };
 })();

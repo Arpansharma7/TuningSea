@@ -637,7 +637,7 @@ window.TS = window.TS || {};
     await loadEstimate(downloadedRepo, window.TS.data.datasetStem(), tierForEstimate);
     const running = state.job && RUNNING.includes(state.job.status);
     const canStart = downloadedRepo && window.TS.data.state.result && !running && !(state.job && state.job.status === 'completed');
-    return `<section class="card span-12"><div class="label">${h.esc((S.steps || [])[3] || 'Train')}</div><h1>${h.esc(S.trainHeading || 'Train your model')}</h1>
+    return `<section class="card span-12">
     <div id="train-panel">${panelHtml()}</div>
     <div id="train-error"></div>
     ${window.TS.models.state.download && window.TS.models.state.download.state === 'downloading' ? `<div id="model-panel">${window.TS.models.panelHtml()}</div>` : ''}

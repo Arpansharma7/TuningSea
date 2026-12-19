@@ -190,6 +190,7 @@ window.TS = window.TS || {};
       <div class="grid">
         <section class="card span-12 hero-panel hero-wordmark-card${window.TS.history && window.TS.history.state.total > 0 ? ' hero-collapsed' : ''}">
           ${heroWaveArt}
+          <canvas class="hero-shader" aria-hidden="true"></canvas>
           <div class="chrome-word wordmark">Tuning Sea</div>
         </section>
         ${nextStepCardHtml(ns)}
@@ -203,6 +204,14 @@ window.TS = window.TS || {};
       </div>
     </div>`;
     h.finishRender(view);
+    // Waves shader background (classic-script WebGL port): paints over the
+    // SVG wave art; when WebGL is unavailable the mount returns null and the
+    // SVG stays visible as the fallback.
+    const heroCanvas = view.querySelector('.hero-shader');
+    if (heroCanvas && window.TS.shader && window.TS.shader.mount(heroCanvas)) {
+      const heroCard = heroCanvas.closest('.hero-wordmark-card');
+      if (heroCard) heroCard.classList.add('shader-on');
+    }
     // Background fills (localized swaps): hardware into the machine
     // card, then download status + jobs + projects into Next step.
     (async () => {

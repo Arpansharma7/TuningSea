@@ -37,7 +37,7 @@ Theme is the only `localStorage` item. Exactly one scrollable element
 |---|---|
 | `app.py` | FastAPI transport, auth/Host/Origin checks, error envelopes |
 | `system/` | hardware + Machine Sense tiers, settings, runtime install, storage ops/move, subprocess env |
-| `datasets/` | import (original untouched), cleaning accounting, deterministic splits, example/template |
+| `datasets/` | import (original untouched), cleaning accounting, deterministic splits, saved-dataset registry + measured insights |
 | `models/` | catalog (`catalog.json`), recommendation, HF download with consent/progress/cancel |
 | `training/` | presets (goal->preset validated), jobs state machine, estimate, tiny-stage runners |
 | `evaluation/` | ask base-vs-tuned (transformers/peft subprocess), similarity + structure scoring, held-out scored exactly once |
@@ -77,7 +77,7 @@ complete `app/runtime/` (CTL-PKG-01). `app/NOTICE.txt` and
 | Guided: try | Ask base-vs-tuned vs newest completed run in active project | — | `evaluation.js`; `test_evaluation.py` |
 | Guided: save | Saved path/size, adapter export + status | GGUF/Ollama/Local API (Library) | `library.js`; `test_exports.py` |
 | Projects | Real projects (create/rename/archive/delete, detail), runs history + detail, diagnostics save | — | `projects.js`, `history.js`; `test_projects.py`, `test_projects_binding.py`, `test_projects_migration.py` |
-| Data | Dropzone/path import, template, real summary/preview | Saved-datasets list backend not built yet (R-049 removed the Sample table; R-027) | `data.js`; `test_import_data.py` |
+| Data | Dropzone/path import (inline on first run, otherwise behind one **Upload new set** action), saved-dataset registry + measured insights (length spread, vocabulary, quality score, previews) | — | `data.js`; `test_import_data.py`, `test_dataset_analysis.py` |
 | Models | Catalog, fit estimate, quantization select, download panel | — | `models.js`; `test_models.py` |
 | Runs | Start form, current job, loss chart, log, pause/stop/resume, one-click lighter preset after OOM | **GPU usage, GPU temperature** (TD-18) | `training.js` (OOM offer); `test_training.py` |
 | Evaluation | Ask both models the same question (side-by-side answers), automatic validation + held-out score cards | — | `evaluation.js`; `test_evaluation.py` |

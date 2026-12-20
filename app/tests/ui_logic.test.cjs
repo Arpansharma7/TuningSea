@@ -178,6 +178,21 @@ test('AUDIT-01: poll continues through stopping until failed', async () => {
   assert.equal(snapshots[2].pending, 0, 'failed stops polling');
 });
 
+test('HARDEN: history detail never shows internal error codes to the user', () => {
+  const loaded = loadUiModule('history.js', { api: { available: () => true } });
+  const html = loaded.TS.history.renderRunDetailHtml(fakeJob('failed', {
+    has_checkpoint: true,
+    resumable: false,
+    error_code: 'out_of_memory',
+    error_plain: 'Training ran out of graphics memory. Your saved progress is safe.',
+    error_detail: 'RuntimeError: CUDA out of memory',
+  }));
+  assert.match(html, /Training ran out of graphics memory/);
+  assert.doesNotMatch(html, /out_of_memory/);
+  assert.doesNotMatch(html, /<strong>out_of_memory/);
+  assert.match(html, /Technical details/);
+});
+
 test('AUDIT-01: history detail for a stopping run offers no resume/start/open actions', () => {
   const loaded = loadUiModule('history.js', { api: { available: () => true } });
   const html = loaded.TS.history.renderRunDetailHtml(fakeJob('stopping', { has_checkpoint: true, resumable: false }));

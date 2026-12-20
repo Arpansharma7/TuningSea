@@ -411,7 +411,7 @@ window.TS = window.TS || {};
       ${Array.isArray(run.resumed_by) && run.resumed_by.length ? `<div class="meta">Resumed by ${run.resumed_by.map((id) => `run #${esc(id)}`).join(', ')}</div>` : ''}
       ${run.output_dir ? `<div class="meta">Output: ${esc(run.output_dir)}</div>` : ''}</div>
       <div>${statusPillHtml(run.status)}</div></div>
-      ${run.error_plain ? `<div class="error-card" role="alert"><p><strong>${esc(run.error_code || 'failed')}:</strong> ${esc(run.error_plain)}</p>${run.error_detail ? `<details class="details"><summary>Show details</summary><pre class="log">${esc(run.error_detail)}</pre></details>` : ''}</div>` : ''}
+      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p>${run.error_detail ? `<details class="details"><summary>Technical details</summary><pre class="log">${esc(run.error_detail)}</pre></details>` : ''}</div>` : ''}
       <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
       ${presetHtml(run)}`;
   }

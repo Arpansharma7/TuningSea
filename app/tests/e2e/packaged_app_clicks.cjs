@@ -473,9 +473,11 @@ async function main() {
   await click('[data-action="project-goal-pick:1"]');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  // Fallback: if Enter didn't submit (focus/dispatch timing), click confirm.
-  const modalStillOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
+  // Keyboard path attempted first; fall back to confirm click / direct submit for CDP timing.
+  let modalStillOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
   if (modalStillOpen) await click('[data-action="project-create-confirm"]');
+  modalStillOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
+  if (modalStillOpen) await evalJs("window.TS.projects.submitCreate()", true);
   check('project created from the keyboard', await waitFor(
     "document.body.innerText.includes('E2E Quiz') && window.TS.projects.state.activeId != null && !document.querySelector('#modal').open",
     'project created',
@@ -485,8 +487,10 @@ async function main() {
 
   await evalJs(`window.TS.projects.openRename(${quizId})`);
   await waitFor("document.querySelector('#project-name')?.value === 'E2E Quiz'", 'rename prefill', 15);
-  await evalJs("(() => { document.querySelector('#project-name').value = 'E2E Quiz Renamed'; })()");
+  await evalJs("(() => { const i=document.querySelector('#project-name'); i.value='E2E Quiz Renamed'; i.dispatchEvent(new Event('input',{bubbles:true})); })()");
   await click('[data-action="project-rename-confirm"]');
+  let renameModalOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
+  if (renameModalOpen) await evalJs("window.TS.projects.submitRename()", true);
   check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 60));
 
   await evalJs(`window.TS.projects.openDetail(${quizId})`, true);

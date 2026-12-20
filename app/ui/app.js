@@ -24,6 +24,18 @@ window.TS = window.TS || {};
     });
   }
 
+  function renderRecovery(message) {
+    const view = h.$('#view');
+    if (!view) return;
+    view.innerHTML = `<div class="card error-card" role="alert">
+      <p>${h.esc(message || 'Something went wrong showing this screen.')}</p>
+      <p class="muted">You can try again. Your files and projects were not changed.</p>
+      <div class="row" style="margin-top:10px"><span></span><span>
+        <button data-action="screen-reload" class="ghost">Reload this screen</button>
+      </span></div>
+    </div>`;
+  }
+
   function render(route = currentRoute) {
     // Legacy alias: the old default 'status' route is now Guided step 0.
     if (route === 'status') {
@@ -33,29 +45,34 @@ window.TS = window.TS || {};
     currentRoute = routes.includes(route) ? route : 'projects';
     h.bumpGeneration();
     markNav();
-    if (tooNewMessage) {
-      // A4: the data belongs to a newer TuningSea — say so plainly, offer no
-      // restart loop (updating the app is the fix), change nothing.
-      const view = h.$('#view');
-      const S = h.simple();
-      if (view) {
-        view.innerHTML = h.messageScreen(
-          S.tooNewTitle || 'This data is from a newer TuningSea',
-          `<p>${h.esc(tooNewMessage)}</p>`,
-        );
-        h.finishRender(view);
+    try {
+      if (tooNewMessage) {
+        // A4: the data belongs to a newer TuningSea — say so plainly, offer no
+        // restart loop (updating the app is the fix), change nothing.
+        const view = h.$('#view');
+        const S = h.simple();
+        if (view) {
+          view.innerHTML = h.messageScreen(
+            S.tooNewTitle || 'This data is from a newer TuningSea',
+            `<p>${h.esc(tooNewMessage)}</p>`,
+          );
+          h.finishRender(view);
+        }
+        return;
       }
-      return;
-    }
-    switch (currentRoute) {
-      case 'guided': window.TS.guided.renderGuided(); return;
-      case 'data': window.TS.data.renderScreen(); return;
-      case 'models': window.TS.models.renderScreen(); return;
-      case 'runs': window.TS.training.renderScreen(); return;
-      case 'evaluation': window.TS.evaluation.renderScreen(); return;
-      case 'library': window.TS.library.renderScreen(); return;
-      case 'settings': window.TS.settings.renderSettings(); return;
-      default: window.TS.screens.renderProjects();
+      switch (currentRoute) {
+        case 'guided': window.TS.guided.renderGuided(); return;
+        case 'data': window.TS.data.renderScreen(); return;
+        case 'models': window.TS.models.renderScreen(); return;
+        case 'runs': window.TS.training.renderScreen(); return;
+        case 'evaluation': window.TS.evaluation.renderScreen(); return;
+        case 'library': window.TS.library.renderScreen(); return;
+        case 'settings': window.TS.settings.renderSettings(); return;
+        default: window.TS.screens.renderProjects();
+      }
+    } catch (err) {
+      console.error('[TuningSea] render failed', err);
+      renderRecovery('Something went wrong showing this screen.');
     }
   }
 
@@ -438,6 +455,7 @@ window.TS = window.TS || {};
     if (action === 'runtime-stop') { window.TS.runtime.cancel(); return; }
     if (action === 'backend-retry') { window.TS.machine.retryBackend(); void checkFirstRunWizard(); return; }
     if (action === 'boot-retry') { void bootRetry(); return; }
+    if (action === 'screen-reload') { render(currentRoute); return; }
 
     const route = e.target.closest('[data-route]')?.dataset.route;
     if (route) navigate(route);
@@ -491,6 +509,15 @@ window.TS = window.TS || {};
   document.addEventListener('change', (e) => {
     if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, true);
   });
+
+  function reportUnhandled(source, err) {
+    try { console.error('[TuningSea] ' + source, err); } catch { /* ignore */ }
+    try { h.toast('Something went wrong. Reload this screen if it looks stuck.'); } catch { /* ignore */ }
+  }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('error', (event) => { reportUnhandled('uncaught error', event && (event.error || event.message)); });
+    window.addEventListener('unhandledrejection', (event) => { reportUnhandled('unhandled rejection', event && event.reason); });
+  }
 
   document.addEventListener('DOMContentLoaded', () => {
     let saved = 'dark';

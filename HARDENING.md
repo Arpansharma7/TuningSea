@@ -1,0 +1,116 @@
+# HARDENING.md — TuningSea Studio production-hardening pass
+
+Owner: staff-engineer takeover pass (this session). Re-read this file when
+context gets long. Evidence only — every claim names the command that
+produced it.
+
+## Ground truth
+
+- Branch: `harden/production-pass` based on `origin/main` @ `c92451e`
+  (PR #21 merged `fix/ui-geometry-audit`). Working tree clean at start.
+- Stack: Electron 38 (classic scripts, no bundler/ESM) → preload
+  `app/preload.cjs` → FastAPI on 127.0.0.1 (`app/ts_backend/`) → SQLite.
+  Heavy work in subprocess runners. Python 3.13 via `app/.venv`.
+- Size: UI 5,953 lines / 17 classic JS files; backend 10,370 lines Python;
+  tests 8,812 lines (measured 2026-12-20 via PowerShell LOC script).
+
+## Environment quirks (this machine)
+
+- `uv run` fails: `uv trampoline failed to canonicalize script path`.
+  Workaround (same venv `uv sync` built): run
+  `app\.venv\Scripts\python.exe -m pytest ...` from `app/`.
+  `uv run ruff` works. (Matches ROADMAP note; not root-caused here.)
+
+## Phase 0 baseline (measured 2026-12-20, `origin/main` @ c92451e)
+
+| Gate | Command | Result |
+|---|---|---|
+| Syntax check | `npm run check` | PASS (22 files) |
+| Python lint | `uv run ruff check ts_backend tests/python` | PASS (`All checks passed!`) |
+| Python tests | `.venv\Scripts\python.exe -m pytest -q -m "not slow"` | **353 passed, 2 deselected**, 68.9 s, 14 warnings (torch jit deprecation) |
+| Node tests | `node --test tests/backend.test.cjs tests/uninstall_cleanup.test.cjs tests/ui_logic.test.cjs` | **36/36 pass**, 74.5 s |
+| Typecheck | — | **does not exist** for JS (only `node --check`); Python: pyright not wired (TD-09 remainder) |
+| Backend cold start | start `python -m ts_backend`, poll `TS_READY` | **11.54 s** first run / **14.63 s** second (range 11.5–14.6 s) |
+| GET /v1/system/health | 30 samples via `urllib` (Python client) | p50 **17.4 ms**, p95 25.0 ms (min 1.8) |
+| Key-route p50/p95 (30 samples each, Bearer auth) | `latency_baseline.py` | health 17.4/25.0 · settings 18.4/29.3 · projects 19.5/34.6 · **history/runs 69.0/91.1** · models 5.6/27.4 · datasets 49.9/65.8 (ms) |
+| Auth negatives | same run | no token → 401, bad token → 401, bad Host → 400 ✓ |
+| Backend RSS at idle | `Get-Process` | reported 4.1 MB working set — implausibly low, measurement suspect (re-verify) |
+| e2e:dev | `npm run e2e:dev` (2026-12-20, @ c92451e) | **27 PASS / 4 FAIL + suite crash** — reproduces R-072 exactly: `diagnostics panel lives in Advanced settings`, `diagnostics bundle saved from UI`, `project created from the keyboard`, `project renamed` (all `timeout`), then `seedRun()` `UNIQUE constraint failed: projects.name` on `e2e-drill` aborts the run. App boots/navigates (27 passes). Log: `C:\Users\arpan\AppData\Local\Temp\opencode\e2e_dev_baseline.log` |
+
+Not yet measured: bundle/installer size, renderer startup time, p50/p95 of
+key UI flows, memory over a long session.
+
+## Known debt inherited (not mine, tracked in docs/)
+
+- R-072: `npm run e2e:dev` red at baseline (diagnostics panel, keyboard
+  create/rename timeouts, duplicate `e2e-drill` seed UNIQUE crash).
+- TD-06 (P1): training-proc/export-registry concurrency.
+- TD-08 (P1): recovery/reconcile tests.
+- TD-03/04/07/09/12/13/14/15/16/17/18/20: see `docs/TECHNICAL_DEBT.md`.
+
+## Phase 1 audit (manual, evidence-based)
+
+**Honest scope note:** the six parallel read-only subagent audits requested by
+the mission all failed to start (`Free usage limit reached` for every lens:
+correctness, state/null-safety, security, performance, reliability/observability,
+maintainability). I performed a focused manual audit instead (grep/read of the
+highest-risk surfaces: auth middleware, route/allowlist, subprocess env,
+storage containment, renderer render/error paths, error display). This is
+real evidence but **not** equivalent coverage to six full-lens passes.
+
+### Findings (ranked by impact × likelihood / effort)
+
+| ID | Sev | Status | Evidence | Proposed / actual fix |
+|---|---|---|---|---|
+| F-001 | high | **fixed** | `app/ui/history.js` rendered `run.error_code` to the user (`<strong>${esc(run.error_code||'failed')}:</strong>`) — violates product rule “No error codes, exception names, or internal IDs are ever shown to users”. Confirmed by grep + source read. | Removed error-code display; show only `error_plain`. Test added: `ui_logic.test.cjs` “HARDEN: history detail never shows internal error codes to the user”. |
+| F-002 | high | **fixed** | `app/ui/app.js` had no `window.onerror` / `unhandledrejection` handler and `render()` had no try/catch (grep confirmed). An uncaught render/handler error could leave a broken/blank screen with no recovery (violates no-dead-end/no-blank-screen requirement). | Added guarded global `error`+`unhandledrejection` handlers (toast + console.error, no internal detail shown) and wrapped `render()` in try/catch that renders a recoverable card with “Reload this screen”. Feature-detected so the vm-based ui_logic loader still works. |
+| F-003 | medium | open | `app/ui/history.js` shows `run.error_detail` verbatim inside a “Technical details” disclosure. Can contain exception names/stack fragments → tension with the no-exception-names rule. | Needs product decision: redact/sanitize server-side vs keep for local support. Residual risk documented; not guessed at. |
+| F-004 | medium | open (pre-existing) | `npm run e2e:dev` baseline **27 PASS / 4 FAIL + crash**, reproduces R-072 exactly (see baseline table). | Tracked as R-072; fix requires stabilising diagnostics-mode timing + keyboard waits + deduping `e2e-drill` seed. Not patched in this pass (would mix with hardening). |
+| F-005 | medium | open | No renderer schema/type validation of backend payloads (classic JS). Many renders assume shapes (`state.job.*`, `run.*`). A malformed/missing field can throw; F-002 now contains the blast radius but does not make illegal states unrepresentable. | Structural follow-up: typed response parsing/guards per screen (Phase 4 work), or TS migration. Containment reduces severity. |
+| F-006 | medium | open | No request-body size limit / rate limiting on FastAPI (localhost-only single-user desktop mitigates; still unbounded JSON parse). | Add a modest body-size limit middleware; low risk given localhost + auth. |
+| F-007 | low | open | Python typecheck (pyright) not wired; JS has no types (TD-09). `node --check` is syntax-only. | Wire pyright basic + consider JSDoc/checkJs incrementally. |
+| F-008 | low | open | `uv run` trampoline broken on this machine; workaround used. | Environment issue; confirm on a clean machine before changing tooling. |
+| F-009 | info | verified ok | Auth middleware (`app/ts_backend/security/auth.py`) enforces Bearer+hmac+Host+Origin; health is the only unauthenticated path; bad token/host rejected (measured 401/401/400). Subprocess env strips `TS_*`/`PYTHON*` and tokens (`app/ts_backend/system/subprocess_env.py`). Storage paths containment-checked (`is_relative_to`). CSP `connect-src 'none'` matches in `index.html` and `main.cjs`. | No change. |
+| F-010 | info | verified ok | No other renderer location renders `error_code` to users (grep: only `training.js` compares it for logic). | No change. |
+
+## Phase 2–7 status (this session)
+
+- Phase 2 (bug-fix protocol): applied to F-001/F-002 (reproduced by inspection/grep evidence, fixed at cause, regression test for F-001, node/python gates re-run). Did not sweep into a broader refactor.
+- Phase 3 (lateral moves): used “containment over whack-a-mole” for F-002 (global handler) rather than sprinkling try/catch per handler.
+- Phase 4 (no-null/state machine): **not completed**. Only containment backstop added (F-002). The full state-machine/parse-don’t-trust/monkey/fuzz program remains open and is the largest honest gap.
+- Phase 5 (performance): baseline measured (routes p50/p95, cold start). No optimization changes made (no hot-path proof). History/runs p95 ~91 ms and cold start 11.5–14.6 s are the top measured costs to investigate next.
+- Phase 6 (production-readiness gate): partially evidenced (auth/CSP/env validation present). No CI/workflow changes.
+- Phase 7 (adversarial review): **not run** (subagent quota blocked). Self-review only — treat as unreviewed.
+
+## Changes made (this branch)
+
+1. `app/ui/history.js` — stop rendering internal `run.error_code` to users; keep human `error_plain`; relabel disclosure “Technical details”. (F-001)
+2. `app/ui/app.js` — add guarded global `error`/`unhandledrejection` handlers and a `render()` try/catch recovery card with a “Reload this screen” action. (F-002)
+3. `app/tests/ui_logic.test.cjs` — added `HARDEN: history detail never shows internal error codes to the user`.
+4. `HARDENING.md` — this record.
+
+## Gates after changes (evidence)
+
+| Gate | Result |
+|---|---|
+| `node --check` app/ui/app.js + history.js | PASS |
+| `npm run check` | PASS |
+| `uv run ruff check ts_backend tests/python` | PASS |
+| `node --test tests/ui_logic.test.cjs` | 25 pass / 0 fail (includes new HARDEN test) |
+| `node --test tests/backend.test.cjs tests/uninstall_cleanup.test.cjs tests/ui_logic.test.cjs` | **36 pass / 0 fail**, 35.8 s |
+| `.venv\Scripts\python.exe -m pytest -q -m "not slow"` | **353 passed, 2 deselected**, 63.8 s, 14 warnings (torch jit deprecation, pre-existing) |
+
+## Residual risks / what a human should review
+
+- F-003: raw `error_detail` may surface exception names (product decision needed).
+- F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states.
+- R-072 e2e:dev is red at baseline (reproduced) — fix separately.
+- TD-06/TD-08 (P1) concurrency/recovery debt untouched.
+- Phase 4/5/6/7 of the mission are incomplete (see above). This pass is a safe, evidence-backed **start**, not a certification.
+- No destructive actions taken; no deps changed; no CI changed.
+
+## Honest summary
+
+**Confident:** baseline is real and green on the stated gates; F-001 is a genuine product-rule violation and is fixed with a regression test; F-002 meaningfully reduces blank-screen/dead-end risk from uncaught render errors; auth/CSP/subprocess-env/path-containment checks looked sound on inspection; no secrets/tokens exposed.
+
+**Not confident / incomplete:** the full 6-lens audit could not run (quota); no state-machine refactor, no fuzz/property/monkey runs, no performance optimization, no independent adversarial review. The largest remaining risk is untyped renderer state + broad backend-shape assumptions (F-005) and the pre-existing e2e instability (R-072).

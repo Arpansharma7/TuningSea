@@ -411,7 +411,7 @@ window.TS = window.TS || {};
       ${Array.isArray(run.resumed_by) && run.resumed_by.length ? `<div class="meta">Resumed by ${run.resumed_by.map((id) => `run #${esc(id)}`).join(', ')}</div>` : ''}
       ${run.output_dir ? `<div class="meta">Output: ${esc(run.output_dir)}</div>` : ''}</div>
       <div>${statusPillHtml(run.status)}</div></div>
-      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p>${run.error_detail ? `<details class="details"><summary>Technical details</summary><pre class="log">${esc(run.error_detail)}</pre></details>` : ''}</div>` : ''}
+      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p><p class="muted">If you need help, save a diagnostics bundle from Settings.</p>${run.error_detail ? `<div class="row" style="margin-top:8px"><span></span><span>${h.button('Copy technical details', 'history-copy-error', 'ghost small')}</span></div>` : ''}</div>` : ''}
       <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
       ${presetHtml(run)}`;
   }
@@ -496,6 +496,29 @@ window.TS = window.TS || {};
     }
   }
 
+  async function copyErrorDetail() {
+    const detail = state.detail && state.detail.error_detail ? String(state.detail.error_detail) : '';
+    if (!detail) { h.toast('No technical details to copy.'); return; }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(detail);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = detail;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'absolute';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      h.toast('Technical details copied.');
+    } catch {
+      h.toast('Could not copy technical details.');
+    }
+  }
+
   window.TS.history = {
     state,
     loadProjects, loadRuns, loadAll, loadDetail,
@@ -503,7 +526,7 @@ window.TS = window.TS || {};
     diagnosticsPanelHtml, saveDiagnostics,
     refresh,
     closeDetail, prepResume, resumeRun, startAgain,
-    openInLibrary, openInEvaluation,
+    openInLibrary, openInEvaluation, copyErrorDetail,
     isResumable,
   };
 })();

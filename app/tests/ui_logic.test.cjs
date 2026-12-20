@@ -77,16 +77,23 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
       shell: { render: () => {}, currentRoute: () => 'runs', navigate: () => {} },
       ...extraTs,
     },
+    addEventListener: (type, cb) => { (handlers['window:' + type] = handlers['window:' + type] || []).push(cb); },
+    removeEventListener: () => {},
+    location: { href: '' },
+    scrollTo: () => {},
   };
   const sandbox = {
     window: windowObj,
     document: {
       addEventListener: (type, cb) => { handlers[type] = cb; },
-      documentElement: { dataset: {} },
+      documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+      getElementById: () => null,
+      querySelector: () => null,
     },
     console,
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
+    localStorage: { getItem: () => null, setItem: () => {} },
   };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(UI, file), 'utf8'), sandbox, { filename: file });
@@ -178,7 +185,7 @@ test('AUDIT-01: poll continues through stopping until failed', async () => {
   assert.equal(snapshots[2].pending, 0, 'failed stops polling');
 });
 
-test('HARDEN: history detail never shows internal error codes to the user', () => {
+test('HARDEN: history detail never shows internal error codes or raw exception details to the user', () => {
   const loaded = loadUiModule('history.js', { api: { available: () => true } });
   const html = loaded.TS.history.renderRunDetailHtml(fakeJob('failed', {
     has_checkpoint: true,
@@ -188,9 +195,63 @@ test('HARDEN: history detail never shows internal error codes to the user', () =
     error_detail: 'RuntimeError: CUDA out of memory',
   }));
   assert.match(html, /Training ran out of graphics memory/);
+  assert.match(html, /save a diagnostics bundle from Settings/);
+  assert.match(html, /data-action="history-copy-error"/);
+  assert.match(html, /Copy technical details/);
   assert.doesNotMatch(html, /out_of_memory/);
-  assert.doesNotMatch(html, /<strong>out_of_memory/);
-  assert.match(html, /Technical details/);
+  assert.doesNotMatch(html, /RuntimeError/);
+  assert.doesNotMatch(html, /CUDA out of memory/);
+  assert.doesNotMatch(html, /<pre/);
+});
+
+test('HARDEN: render() crash shows recovery and Reload this screen restores working screen', () => {
+  const view = { innerHTML: '' };
+  const toasts = [];
+  const elements = { '#view': view };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    onEvent: () => null,
+    getSettings: async () => ({ status: 200, data: { mode: 'simple' } }),
+    restartBackend: async () => ({ status: 200 }),
+  };
+  let shouldThrow = true;
+  const extraTs = {
+    screens: { renderProjects: () => { if (shouldThrow) throw new Error('boom'); view.innerHTML = '<div id="projects-ok">ok</div>'; } },
+    guided: { state: { step: 'computer' }, renderGuided: () => {}, entryStep: () => 'computer' },
+    data: { renderScreen: () => {} },
+    models: { renderScreen: () => {} },
+    training: { renderScreen: () => {}, state: { job: null, jobs: [] } },
+    evaluation: { renderScreen: () => {} },
+    library: { renderScreen: () => {} },
+    settings: { renderSettings: () => {}, invalidate: () => {}, maybeShowFirstRun: () => {}, cacheFrom: (d) => d },
+    machine: { invalidateAll: () => {}, retryBackend: async () => ({ status: 200 }), state: { hardware: null }, ensureHealth: async () => ({}) },
+  };
+  const loaded = loadUiModule('app.js', { api, elements, extraTs });
+  const shell = loaded.TS.shell;
+  loaded.TS.h.toast = (msg) => { toasts.push(String(msg)); };
+
+  // (i) render throws -> recovery card shown, no throw escapes, no re-throw loop
+  assert.doesNotThrow(() => shell.render('projects'));
+  assert.match(view.innerHTML, /Something went wrong showing this screen/);
+  assert.match(view.innerHTML, /data-action="screen-reload"/);
+  assert.match(view.innerHTML, /Reload this screen/);
+
+  // (ii) reset offending state, then use the Reload action -> working screen
+  shouldThrow = false;
+  const click = loaded.handlers['click'];
+  assert.equal(typeof click, 'function', 'click handler registered');
+  assert.doesNotThrow(() => click({
+    target: {
+      closest: (sel) => {
+        if (sel === '[data-action]') return { dataset: { action: 'screen-reload' } };
+        if (sel === '[data-route]') return null;
+        return null;
+      },
+    },
+  }));
+  assert.match(view.innerHTML, /projects-ok/);
+  assert.doesNotMatch(view.innerHTML, /Something went wrong showing this screen/);
 });
 
 test('AUDIT-01: history detail for a stopping run offers no resume/start/open actions', () => {

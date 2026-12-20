@@ -244,6 +244,7 @@ window.TS = window.TS || {};
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
     if (action === 'history-retry') { window.TS.history.refresh(); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
+    if (action === 'history-copy-error') { window.TS.history.copyErrorDetail(); return; }
     if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
     if (action.startsWith('history-start-again:')) { window.TS.history.startAgain(action.slice('history-start-again:'.length)); return; }
     if (action.startsWith('history-open-library:')) {
@@ -514,10 +515,8 @@ window.TS = window.TS || {};
     try { console.error('[TuningSea] ' + source, err); } catch { /* ignore */ }
     try { h.toast('Something went wrong. Reload this screen if it looks stuck.'); } catch { /* ignore */ }
   }
-  if (typeof window.addEventListener === 'function') {
-    window.addEventListener('error', (event) => { reportUnhandled('uncaught error', event && (event.error || event.message)); });
-    window.addEventListener('unhandledrejection', (event) => { reportUnhandled('unhandled rejection', event && event.reason); });
-  }
+  window.addEventListener('error', (event) => { reportUnhandled('uncaught error', event && (event.error || event.message)); });
+  window.addEventListener('unhandledrejection', (event) => { reportUnhandled('unhandled rejection', event && event.reason); });
 
   document.addEventListener('DOMContentLoaded', () => {
     let saved = 'dark';

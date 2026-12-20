@@ -64,7 +64,7 @@ real evidence but **not** equivalent coverage to six full-lens passes.
 |---|---|---|---|---|
 | F-001 | high | **fixed** | `app/ui/history.js` rendered `run.error_code` to the user (`<strong>${esc(run.error_code||'failed')}:</strong>`) — violates product rule “No error codes, exception names, or internal IDs are ever shown to users”. Confirmed by grep + source read. | Removed error-code display; show only `error_plain`. Test added: `ui_logic.test.cjs` “HARDEN: history detail never shows internal error codes to the user”. |
 | F-002 | high | **fixed** | `app/ui/app.js` had no `window.onerror` / `unhandledrejection` handler and `render()` had no try/catch (grep confirmed). An uncaught render/handler error could leave a broken/blank screen with no recovery (violates no-dead-end/no-blank-screen requirement). | Added guarded global `error`+`unhandledrejection` handlers (toast + console.error, no internal detail shown) and wrapped `render()` in try/catch that renders a recoverable card with “Reload this screen”. Feature-detected so the vm-based ui_logic loader still works. |
-| F-003 | medium | open | `app/ui/history.js` shows `run.error_detail` verbatim inside a “Technical details” disclosure. Can contain exception names/stack fragments → tension with the no-exception-names rule. | Needs product decision: redact/sanitize server-side vs keep for local support. Residual risk documented; not guessed at. |
+| F-003 | medium | **fixed** | `app/ui/history.js` showed `run.error_detail` verbatim inside a “Technical details” disclosure (can contain exception names/stack fragments). | Raw detail no longer rendered. UI shows `error_plain` + support reference + “Copy technical details” action (copies from state, never rendered). Regression test asserts no raw exception/code/detail in DOM and copy action present. |
 | F-004 | medium | open (pre-existing) | `npm run e2e:dev` baseline **27 PASS / 4 FAIL + crash**, reproduces R-072 exactly (see baseline table). | Tracked as R-072; fix requires stabilising diagnostics-mode timing + keyboard waits + deduping `e2e-drill` seed. Not patched in this pass (would mix with hardening). |
 | F-005 | medium | open | No renderer schema/type validation of backend payloads (classic JS). Many renders assume shapes (`state.job.*`, `run.*`). A malformed/missing field can throw; F-002 now contains the blast radius but does not make illegal states unrepresentable. | Structural follow-up: typed response parsing/guards per screen (Phase 4 work), or TS migration. Containment reduces severity. |
 | F-006 | medium | open | No request-body size limit / rate limiting on FastAPI (localhost-only single-user desktop mitigates; still unbounded JSON parse). | Add a modest body-size limit middleware; low risk given localhost + auth. |
@@ -84,6 +84,8 @@ real evidence but **not** equivalent coverage to six full-lens passes.
 
 ## Changes made (this branch)
 
+(see git log for commits; key hardening items below)
+
 1. `app/ui/history.js` — stop rendering internal `run.error_code` to users; keep human `error_plain`; relabel disclosure “Technical details”. (F-001)
 2. `app/ui/app.js` — add guarded global `error`/`unhandledrejection` handlers and a `render()` try/catch recovery card with a “Reload this screen” action. (F-002)
 3. `app/tests/ui_logic.test.cjs` — added `HARDEN: history detail never shows internal error codes to the user`.
@@ -100,9 +102,19 @@ real evidence but **not** equivalent coverage to six full-lens passes.
 | `node --test tests/backend.test.cjs tests/uninstall_cleanup.test.cjs tests/ui_logic.test.cjs` | **36 pass / 0 fail**, 35.8 s |
 | `.venv\Scripts\python.exe -m pytest -q -m "not slow"` | **353 passed, 2 deselected**, 63.8 s, 14 warnings (torch jit deprecation, pre-existing) |
 
+## Step 1 — close landed-work gaps (this session)
+
+- F-002 gap closed: removed the vacuous `window.addEventListener` feature-detect in `app/ui/app.js`; made the ui_logic harness provide `window.addEventListener`/scrollTo/localStorage/documentElement so app.js loads realistically. Added test `HARDEN: render() crash shows recovery and Reload this screen restores working screen` which makes `renderProjects` throw, asserts recovery card + no throw, then restores state and triggers the real `screen-reload` click action to reach a working screen.
+- F-003 closed: raw `error_detail` is never rendered (no `<pre>`/no exception text in DOM). UI shows `error_plain` + support reference + `Copy technical details` button; copy reads from state, not DOM.
+- Node test count reconciliation (per-file, node --test --test-reporter=tap):
+  - Baseline (before this branch): backend.test.cjs 7 + uninstall_cleanup.test.cjs 5 + ui_logic.test.cjs 24 = **36**.
+  - After F-001 commit (f672d55): ui_logic 25 = **37** (+1).
+  - After step 1 (now): ui_logic 26 = **38** (+1 render-recovery test; F-003 test strengthened in place). Backend/uninstall unchanged.
+- Gates after step 1: `npm run check` PASS; node 3-file suite **38 pass / 0 fail** (37.1s).
+
 ## Residual risks / what a human should review
 
-- F-003: raw `error_detail` may surface exception names (product decision needed).
+- F-003: fixed (raw detail no longer rendered; copy action provided).
 - F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states.
 - R-072 e2e:dev is red at baseline (reproduced) — fix separately.
 - TD-06/TD-08 (P1) concurrency/recovery debt untouched.

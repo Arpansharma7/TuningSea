@@ -498,9 +498,12 @@ window.TS = window.TS || {};
       window.TS.data.pickFile();
       return;
     }
-    if (e.key === 'Enter' && e.target.closest && e.target.closest('#project-name')) {
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#modal')) {
       const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
-      if (submit) submit.click();
+      if (submit && String((e.target.tagName || '')).toLowerCase() !== 'textarea') {
+        e.preventDefault();
+        submit.click();
+      }
     }
   });
 

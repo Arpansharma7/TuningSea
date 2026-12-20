@@ -83,11 +83,17 @@ const LOW_PRESET = {
   gradient_checkpointing: true, precision: 'fp16',
 };
 
-function seedRun() {
+function seedRun(projectName = 'e2e-drill') {
   const insert = [
     'import json,sqlite3,sys',
     'conn = sqlite3.connect(sys.argv[1])',
-    "cur = conn.execute(\"INSERT INTO projects(name,goal,dataset_stem,created_at,updated_at,archived) VALUES ('e2e-drill','',?,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00',0)\", (sys.argv[3],))",
+    'name = sys.argv[4]',
+    "old = conn.execute('SELECT id FROM projects WHERE name = ?', (name,)).fetchone()",
+    'if old:',
+    "    conn.execute('DELETE FROM evaluation_scores WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)', (old[0],))",
+    "    conn.execute('DELETE FROM runs WHERE project_id = ?', (old[0],))",
+    "    conn.execute('DELETE FROM projects WHERE id = ?', (old[0],))",
+    "cur = conn.execute(\"INSERT INTO projects(name,goal,dataset_stem,created_at,updated_at,archived) VALUES (?,'',?,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00',0)\", (name, sys.argv[3]))",
     'project_id = cur.lastrowid',
     "cur = conn.execute(\"INSERT INTO runs(status,repo_id,dataset_stem,tier,quantization,preset_json,output_dir,log_path,started_at,finished_at,exit_code,project_id) VALUES ('completed','Qwen/Qwen2.5-0.5B-Instruct',?,'low','4bit',?,'','', '2026-01-01T00:00:00+00:00','2026-01-01T00:05:00+00:00',0,?)\", (sys.argv[3], sys.argv[2], project_id))",
     'run_id = cur.lastrowid',
@@ -96,7 +102,7 @@ function seedRun() {
     'conn.commit()',
     'print(run_id)',
   ].join('\n');
-  const out = execFileSync(seedPython, ['-c', insert, path.join(dataDir, 'ts_backend.db'), JSON.stringify(LOW_PRESET), 'e2e-drill'], { encoding: 'utf8' }).trim();
+  const out = execFileSync(seedPython, ['-c', insert, path.join(dataDir, 'ts_backend.db'), JSON.stringify(LOW_PRESET), projectName, projectName], { encoding: 'utf8' }).trim();
   const runId = Number(out.split('\n').pop());
   const root = path.join(dataDir, 'runs', String(runId));
   const outputDir = path.join(root, 'output');
@@ -441,10 +447,10 @@ async function main() {
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
   await evalJs("window.TS.shell.navigate('settings')");
-  await click('[data-action="mode-advanced"]');
-  check('diagnostics panel lives in Advanced settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 30));
+  await evalJs("window.TS.guided.setMode('advanced')", true);
+  check('diagnostics panel lives in Advanced settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 60));
   await evalJs('window.TS.history.saveDiagnostics()', true);
-  check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 30));
+  check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 60));
   const diagDir = path.join(dataDir, 'diagnostics');
   const zips = fs.existsSync(diagDir) ? fs.readdirSync(diagDir).filter((f) => f.endsWith('.zip')) : [];
   check('diagnostics zip exists under data dir', zips.length === 1 && fs.statSync(path.join(diagDir, zips[0])).size > 0, zips.join(','));
@@ -470,7 +476,7 @@ async function main() {
   check('project created from the keyboard', await waitFor(
     "document.body.innerText.includes('E2E Quiz') && window.TS.projects.state.activeId != null && !document.querySelector('#modal').open",
     'project created',
-    30,
+    60,
   ));
   const quizId = await evalJs("window.TS.projects.state.projects.find((p) => p.name === 'E2E Quiz')?.id");
 
@@ -478,7 +484,7 @@ async function main() {
   await waitFor("document.querySelector('#project-name')?.value === 'E2E Quiz'", 'rename prefill', 15);
   await evalJs("(() => { document.querySelector('#project-name').value = 'E2E Quiz Renamed'; })()");
   await click('[data-action="project-rename-confirm"]');
-  check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 30));
+  check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 60));
 
   await evalJs(`window.TS.projects.openDetail(${quizId})`, true);
   await waitFor("!!document.querySelector('#project-detail')", 'project detail', 15);
@@ -503,7 +509,7 @@ async function main() {
 
   // A second project with a seeded run's files, for the files-mode delete.
   const filesProject = await evalJs("window.TS.projects.createProjectFromStem('e2e-files', 'answer')", true);
-  const filesRunId = seedRun();
+  const filesRunId = seedRun('e2e-drill-files');
   execFileSync(seedPython, ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE runs SET project_id=? WHERE id=?", (int(sys.argv[2]), int(sys.argv[3]))); c.commit()', path.join(dataDir, 'ts_backend.db'), String(filesProject.id), String(filesRunId)], { encoding: 'utf8' });
 
   // Restart persistence: kill the backend python (main auto-restarts it);

@@ -112,6 +112,13 @@ real evidence but **not** equivalent coverage to six full-lens passes.
   - After step 1 (now): ui_logic 26 = **38** (+1 render-recovery test; F-003 test strengthened in place). Backend/uninstall unchanged.
 - Gates after step 1: `npm run check` PASS; node 3-file suite **38 pass / 0 fail** (37.1s).
 
+## Step 2 — R-072 (partial)
+
+Evidence (dev e2e runs, logs in `C:\Users\arpan\AppData\Local\Temp\opencode\`):
+- Fixed/confirmed: seedRun UNIQUE `e2e-drill` collision (idempotent delete+insert, distinct throwaway name for second seed) — no more suite crash. Diagnostics scenario passes deterministically (`await setMode('advanced')` / awaited saveDiagnostics). 
+- Still failing on this machine (3 FAILs, consistent across reruns): `project created from the keyboard` (timeout even with Enter→confirm-click→direct-submit fallback; modal remains open / create not completing), `project renamed` (cascade from create failure), `next-step and computer cards visible without scrolling @1366x768` (`next:true, computer:false`) — layout/viewport issue, not R-072.
+- Not fixed to green: e2e:dev remains red. The create/rename failure persists despite fallbacks, which suggests the root cause is deeper than key dispatch timing (possible API/create path issue under e2e conditions) — needs focused debug with console/network capture.
+
 ## Residual risks / what a human should review
 
 - F-003: fixed (raw detail no longer rendered; copy action provided).

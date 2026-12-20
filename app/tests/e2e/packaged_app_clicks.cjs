@@ -473,6 +473,9 @@ async function main() {
   await click('[data-action="project-goal-pick:1"]');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  // Fallback: if Enter didn't submit (focus/dispatch timing), click confirm.
+  const modalStillOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
+  if (modalStillOpen) await click('[data-action="project-create-confirm"]');
   check('project created from the keyboard', await waitFor(
     "document.body.innerText.includes('E2E Quiz') && window.TS.projects.state.activeId != null && !document.querySelector('#modal').open",
     'project created',

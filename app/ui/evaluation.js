@@ -13,6 +13,7 @@ window.TS = window.TS || {};
   const state = {
     result: null,      // last ask result {base_answer, tuned_answer, prompt}
     scores: {},        // split -> score payload (for selectedRunId only)
+    runsError: false,  // last runs load failed (never shown as "no runs yet")
     busy: false,
     error: '',
     prompt: '',
@@ -44,8 +45,14 @@ window.TS = window.TS || {};
     try {
       const res = await api.trainingJobs(projectId == null ? undefined : projectId);
       const jobs = (res.data && res.data.jobs) || [];
+      if (!api.ok(res)) {
+        state.runsError = true; // failed load, not "no trained model yet"
+        return null;
+      }
+      state.runsError = false;
       return jobs.find((j) => j.status === 'completed') || null;
     } catch {
+      state.runsError = true;
       return null;
     }
   }
@@ -188,7 +195,9 @@ window.TS = window.TS || {};
         ${metricToggleHtml()}
         ${scoreCardHtml('validation', 'Validation examples', 'Examples your model did not train on, with known answers. You can check it again at any time.', 'Check validation examples')}
         ${scoreCardHtml('held_out', 'Held-out examples', 'The final kept-back set. This runs once only; the saved result is shown afterwards.', 'Run held-out check (once)')}`
-        : `<section class="card span-12">${h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`}
+        : `<section class="card span-12">${state.runsError
+          ? h.loadErrorCard('Your training runs could not be loaded.')
+          : h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`}
       </div>
     </div>`;
     h.finishRender(view);

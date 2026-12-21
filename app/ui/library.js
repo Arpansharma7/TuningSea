@@ -13,6 +13,7 @@ window.TS = window.TS || {};
 
   const state = {
     items: [],
+    itemsError: false,     // last items load failed (never shown as "empty")
     exports: [],
     loaded: false,
     selectedRunId: null,
@@ -83,15 +84,20 @@ window.TS = window.TS || {};
       if (api.ok(res) && res.data) {
         state.items = res.data.items || [];
         state.loaded = true;
+        state.itemsError = false;
         if (!state.items.some((i) => i.run_id === state.selectedRunId)) {
           const first = state.items.find((i) => i.adapter && i.adapter.usable) || state.items[0];
           state.selectedRunId = first ? first.run_id : null;
           state.chatResult = null;
         }
+      } else {
+        state.itemsError = true; // failed load, not an empty library
       }
+    } catch { state.itemsError = true; }
+    try {
       const exp = await api.exports();
       if (api.ok(exp) && exp.data) state.exports = exp.data.exports || [];
-    } catch { /* panels explain */ }
+    } catch { /* the export panel explains itself; items are independent */ }
     return state.items;
   }
 
@@ -253,7 +259,9 @@ window.TS = window.TS || {};
       <div class="grid">
         <section class="card span-12">
           <div class="card-head"><div><div class="label">Saved versions</div><h2>${state.items.length} saved model${state.items.length === 1 ? '' : 's'}</h2></div><span class="pill">Stored locally</span></div>
-          ${state.items.length ? rows : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here.')}
+          ${state.items.length ? rows : (state.itemsError
+            ? h.loadErrorCard('Your saved models could not be loaded.')
+            : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here.'))}
         </section>
         ${item && item.adapter && item.adapter.usable ? chatPanelHtml(item) : ''}
         ${item && item.adapter && item.adapter.usable ? exportCardHtml(item) : ''}

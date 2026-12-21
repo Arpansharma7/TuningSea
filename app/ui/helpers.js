@@ -117,6 +117,16 @@ window.TS = window.TS || {};
     return `<div class="empty-state"><div><h3>${esc(title)}</h3><p>${esc(copy)}</p>${actionHtml}</div></div>`;
   }
 
+  // Load-failure card (Phase 4c): a screen whose data failed to load renders
+  // this with a retry instead of the empty state. "Empty" means the user
+  // genuinely has nothing; "failed" means we could not find out — conflating
+  // them hides an outage behind misleading empty-state copy. screen-reload
+  // re-runs the screen, and each screen retries only when its cache is
+  // unset, so the button really refetches.
+  function loadErrorCard(copy) {
+    return `<div class="error-card" role="alert"><p>${esc(copy)}</p>${button('Try again', 'screen-reload', 'small')}</div>`;
+  }
+
   function chart(values, options = {}) {
     const max = Math.max(...values), min = Math.min(...values);
     const points = values.map((v, i) => ({ x: 34 + i / (values.length - 1) * 548, y: 160 - (v - min) / (max - min || 1) * 125, v }));
@@ -158,7 +168,7 @@ window.TS = window.TS || {};
     $, $$, esc, gb, simple,
     applyTheme, tickClock, syncPageTools, toast, openModal, closeModal,
     pageHead, button, meter, info, statusText, statusClass,
-    emptyState, chart, messageScreen,
+    emptyState, loadErrorCard, chart, messageScreen,
     comingSoonButton, dotMatrix,
     bumpGeneration, isStale, finishRender,
     GB,

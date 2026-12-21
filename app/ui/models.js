@@ -11,6 +11,7 @@ window.TS = window.TS || {};
 
   const state = {
     catalog: null,          // last catalog payload (array)
+    catalogError: false,    // last catalog load failed (never shown as "empty")
     recommendation: null,   // models/recommend payload
     download: null,         // download status payload
     consent: false,         // guided step: consent panel showing
@@ -47,8 +48,13 @@ window.TS = window.TS || {};
     if (state.catalog) return state.catalog;
     try {
       const res = await api.models();
-      if (api.ok(res) && res.data) state.catalog = res.data.models || [];
-    } catch { /* rows stay empty with the note on screen */ }
+      if (api.ok(res) && res.data) {
+        state.catalog = res.data.models || [];
+        state.catalogError = false;
+      } else {
+        state.catalogError = true; // failed load, not an empty catalog
+      }
+    } catch { state.catalogError = true; }
     return state.catalog || [];
   }
 
@@ -255,7 +261,9 @@ window.TS = window.TS || {};
             </select></div>
           <div class="meta">The download always fetches the original weights; quantization is applied when training loads the model. 8-bit and full precision need much more graphics memory than the estimates above.</div>
           <div id="model-panel">${panelHtml()}</div>
-          ${rows || '<p class="muted">No models available right now.</p>'}
+          ${rows || (state.catalogError
+            ? h.loadErrorCard('The model list could not be loaded.')
+            : '<p class="muted">No models available right now.</p>')}
           <div class="meta">Downloads are resumable and verified against the catalog. Gated models need a Hugging Face token (Settings → Hugging Face token), stored in the OS secure store and never logged.</div>
         </section>
         ${recommended}

@@ -40,7 +40,8 @@ function makeH(elements) {
     meter: () => '<meter></meter>',
     chart: () => '<chart></chart>',
     info: (label) => String(label || ''),
-    emptyState: (title) => `<div>${escText(title)}</div>`,
+    emptyState: (title, copy, actionHtml = '') => `<div class="empty-state"><div><h3>${escText(title)}</h3><p>${escText(copy || '')}</p>${actionHtml || ''}</div></div>`,
+    loadErrorCard: (copy) => `<div class="error-card" role="alert"><p>${escText(copy || '')}</p><button class="button small" data-action="screen-reload" type="button">Try again</button></div>`,
     pageHead: (a, b, c) => `<h1>${escText(b || a)}</h1>`,
     bumpGeneration: () => 1,
     isStale: () => false,
@@ -713,6 +714,7 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
     trainingJobs: async () => ({
       status: 200,
       data: { jobs: [fakeJob('stopping'), fakeJob('failed'), fakeJob('completed', { id: 9 })] },
@@ -838,4 +840,107 @@ test('CTL-BE-03: a stopped local service shows a persistent, actionable banner',
 
   assert.equal(m.setPhase('ready', 'health'), true);
   assert.equal(findBanner(), undefined, 'ready clears the banner');
+});
+
+// --- Phase 4c: a failed load is never disguised as empty data ---------------
+// "Empty" means the user genuinely has nothing; "failed" means we could not
+// find out. Conflating them hides outages behind misleading empty-state copy.
+
+test('HARDEN: a failed model catalog load shows a retry, not an empty catalog', async () => {
+  const view = fakeDomNode('div');
+  const loaded = loadUiModule('models.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      models: async () => { throw new Error('network down'); },
+      modelDownloadStatus: async () => { throw new Error('network down'); },
+      recommendModels: async () => { throw new Error('network down'); },
+    },
+    elements: { '#view': view },
+    extraTs: { machine: { state: { hardware: null }, ensureHardware: async () => null } },
+  });
+  await loaded.TS.models.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /error-card/, 'a failed load renders as an error');
+  assert.match(html, /data-action="screen-reload"/, 'and offers a retry');
+  assert.ok(!html.includes('No models available right now'), 'failure is not disguised as an empty catalog');
+});
+
+test('HARDEN: a failed catalog load clears its error once a load succeeds', async () => {
+  let fail = true;
+  const loaded = loadUiModule('models.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      models: async () => (fail ? (() => { throw new Error('down'); })() : { status: 200, data: { models: [{ id: 'm', display_name: 'M', params_b: 7, size_bytes: 1, est_4bit_gb: 1, license: 'x', template: 't' }] } }),
+    },
+    extraTs: { machine: { state: { hardware: null }, ensureHardware: async () => null } },
+  });
+  await loaded.TS.models.ensureCatalog();
+  assert.equal(loaded.TS.models.state.catalogError, true, 'failure is recorded');
+  fail = false;
+  await loaded.TS.models.ensureCatalog();
+  assert.equal(loaded.TS.models.state.catalogError, false, 'a later success clears it');
+});
+
+test('HARDEN: a failed library load never blames the user with empty-state guidance', async () => {
+  const view = fakeDomNode('div');
+  const loaded = loadUiModule('library.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      library: async () => { throw new Error('network down'); },
+      exports: async () => ({ status: 200, data: { exports: [] } }),
+    },
+    elements: { '#view': view },
+  });
+  await loaded.TS.library.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /error-card/, 'a failed load renders as an error');
+  assert.match(html, /data-action="screen-reload"/, 'and offers a retry');
+  assert.ok(!html.includes('Finish a training run first'), 'failure never gives empty-state guidance');
+});
+
+test('HARDEN: a failed runs load never tells the user to finish a training run', async () => {
+  const view = fakeDomNode('div');
+  const loaded = loadUiModule('evaluation.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      trainingJobs: async () => { throw new Error('network down'); },
+      trainingJob: async () => { throw new Error('network down'); },
+      evaluationScores: async () => { throw new Error('network down'); },
+    },
+    elements: { '#view': view },
+  });
+  await loaded.TS.evaluation.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /error-card/, 'a failed load renders as an error');
+  assert.match(html, /data-action="screen-reload"/, 'and offers a retry');
+  assert.ok(!html.includes('Finish a training run first'), 'failure never gives empty-state guidance');
+  assert.equal(loaded.TS.evaluation.state.runsError, true, 'the failure is recorded');
+
+  // A resolved failure envelope (the 4b shape) counts as failure too.
+  const view2 = fakeDomNode('div');
+  const loaded2 = loadUiModule('evaluation.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      trainingJobs: async () => ({ status: 500, data: { ok: false, error: { code: 'x', message: 'down' } } }),
+      trainingJob: async () => ({ status: 500, data: { ok: false, error: { code: 'x', message: 'down' } } }),
+    },
+    elements: { '#view': view2 },
+  });
+  await loaded2.TS.evaluation.renderScreen();
+  assert.match(view2.innerHTML, /error-card/, 'a non-200 envelope renders as an error too');
+  assert.ok(!view2.innerHTML.includes('Finish a training run first'), 'and still never blames the user');
+});
+
+test('HARDEN: the real loadErrorCard in helpers.js is alert + retry + escaped', () => {
+  const src = fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8');
+  const m = src.match(/function loadErrorCard\(copy\) \{[\s\S]*?\n  \}/);
+  assert.ok(m, 'helpers.js defines loadErrorCard');
+  assert.match(m[0], /role="alert"/, 'announced to assistive tech');
+  assert.match(m[0], /screen-reload/, 'offers the generic retry');
+  assert.match(m[0], /\$\{esc\(copy\)\}/, 'user-visible copy is escaped');
 });

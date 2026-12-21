@@ -6,7 +6,7 @@
 
 **Train an AI model on your own data. On your own PC. No terminal.**
 
-TuningSea Studio is a Windows desktop app that guides you from a spreadsheet of examples to a fine-tuned language model. Everything runs locally, so your data never leaves your machine.
+TuningSea Studio is a Windows desktop app that guides you in fine-tuning a language model. Everything runs locally, so your data never leaves your machine.
 
 [Download](#download) · [How it works](#how-it-works) · [Features](#features) · [FAQ](#faq) · [For developers](#for-developers)
 
@@ -38,14 +38,6 @@ TuningSea replaces that with one installer and a guided flow:
 | 5 | **Compare** | Ask the original and the tuned model the same question and see the difference, with scores on held-out examples. |
 | 6 | **Save** | Export the result as an adapter or a merged model. |
 
-<p align="center">
-  <img src="docs/images/guided-data.png" alt="Adding examples" width="48%" />
-  <img src="docs/images/guided-train.png" alt="Training progress" width="48%" />
-</p>
-<p align="center">
-  <img src="docs/images/compare.png" alt="Comparing the original and tuned model" width="48%" />
-  <img src="docs/images/library.png" alt="Library of saved models" width="48%" />
-</p>
 
 ## Features
 
@@ -59,7 +51,7 @@ Hardware-aware presets. A stronger GPU gets higher-quality settings, a smaller o
 Each project keeps one goal, one dataset and all of its runs, evaluations and exports together.
 
 **Reliable training**
-LoRA and QLoRA fine-tuning built on [LlamaFactory](https://github.com/hiyouga/LlamaFactory). Pause, resume from a saved checkpoint, and recover after a crash or restart.
+LoRA and QLoRA fine-tuning that you can Pause, resume from a saved checkpoint, and recover after a crash or restart.
 
 **Evaluation**
 Base model versus tuned model, similarity scoring, and an optional structured-output check (valid JSON with the required fields).
@@ -72,11 +64,7 @@ One installer. The heavy GPU components download on first launch, with resumable
 
 ## Download
 
-> **Status: early access.** TuningSea Studio is under active development. Expect rough edges, and please report them.
-
-1. Go to the [Releases](https://github.com/Arpansharma7/TuningSea/releases) page and download `TuningSea-Studio-Setup.exe`.
-2. Run it. The installer is not code-signed yet, so Windows SmartScreen will warn you. Choose **More info**, then **Run anyway**.
-3. Open TuningSea Studio and follow the guided setup. The first launch downloads several GB of GPU components. You can pause and resume.
+***Early access about to start***
 
 ### Requirements
 
@@ -84,11 +72,9 @@ One installer. The heavy GPU components download on first launch, with resumable
 |---|---|
 | OS | Windows 11, 64-bit |
 | GPU | NVIDIA graphics card with up to date drivers (needed for training) |
-| Memory | 8 GB RAM recommended |
+| Memory | 8 GB or more RAM recommended |
 | Disk | Several GB free for components, plus space for models |
 | Internet | Needed for first-time setup and model downloads. Training and use work offline afterwards. |
-
-More graphics memory means larger models and faster runs. As a reference point, fine-tuning Qwen2.5-0.5B on 300 examples took about 2 minutes 15 seconds on a laptop RTX 2050 with 4 GB of graphics memory. Settings for other hardware are estimates until they are measured.
 
 ## FAQ
 

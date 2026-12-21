@@ -139,8 +139,21 @@ async def _enforce_envelope(response: Response) -> Response:
                     "ok": False,
                     "error": {"code": "request_failed", "message": "The request could not be completed."},
                 }
-            elif payload.get("ok") is not False:
-                payload = {**payload, "ok": False}
+            elif payload.get("ok") is not False or set(payload) - {"ok", "error"}:
+                # A failure body is exactly {ok, error}: stray top-level
+                # fields (FastAPI's detail, ...) are dropped here the same
+                # way the main-process chokepoint drops them.
+                payload = {"ok": False, "error": error}
+        elif payload.get("ok") is False:
+            # A success status carrying a failure flag is a producer bug:
+            # the same fault the main-process chokepoint downgrades, so
+            # both nets agree on the repair.
+            logger.warning("success status with failure body", extra={"extra": {"status": status}})
+            status = 500
+            payload = {
+                "ok": False,
+                "error": {"code": "bad_response", "message": "The local service returned an unreadable response."},
+            }
         elif payload.get("ok") is not True:
             payload = {**payload, "ok": True}
     else:

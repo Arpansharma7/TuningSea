@@ -94,3 +94,62 @@ def test_enforced_response_keeps_headers_and_background() -> None:
     enforced = enforce(original)
     assert enforced.headers.get("x-thing") == "kept"
     assert enforced.headers.get("content-length") == str(len(enforced.body))
+
+
+def test_failure_body_carries_only_ok_and_error() -> None:
+    # A failure with stray top-level fields (FastAPI's detail, debug keys)
+    # is rebuilt to exactly {ok, error} - the same shape the main-process
+    # chokepoint produces, so neither net can leak internals.
+    original = JSONResponse(
+        status_code=404,
+        content={"detail": "no such run", "error": {"code": "x", "message": "Gone."}, "debug": "trace"},
+    )
+    enforced = enforce(original)
+    payload = payload_of(enforced)
+    assert set(payload) == {"ok", "error"}
+    assert payload["ok"] is False
+    assert payload["error"] == {"code": "x", "message": "Gone."}
+
+
+def test_success_status_with_failure_body_is_a_fault() -> None:
+    # 200 + ok:false is a contradiction; both nets repair it to a 500
+    # failure instead of disagreeing about what the body means.
+    original = JSONResponse(status_code=200, content={"ok": False, "error": {"message": "nope"}})
+    enforced = enforce(original)
+    assert enforced.status_code == 500
+    payload = payload_of(enforced)
+    assert payload["ok"] is False
+    assert payload["error"]["message"]
+
+
+def test_fuzz_enforce_envelope_keeps_the_contract() -> None:
+    import random
+
+    rng = random.Random(20261221)
+    statuses = [200, 201, 204, 301, 400, 401, 403, 404, 413, 422, 429, 500, 502, 503, 504, 599]
+    fixed = [
+        b"", b"null", b"true", b"42", b'"str"', b"[]", b"[1,2]", b"{}",
+        b'{"ok":true}', b'{"ok":false}', b'{"error":{}}',
+        b'{"error":{"message":"m"}}', b'{"detail":"x"}', b'{"detail":[1,2]}',
+        b'{"ok":false,"error":{"message":"m","code":"c"},"detail":"leak"}',
+        b'{"ok":true,"projects":[]}', b"<html>proxy</html>", b"not json",
+        b'{"ok":false,"error":{"message":"m","blockers":[{"a":"b"}]}}',
+        "unicode \u2713 \U0001f600".encode(), b'{"ok": ', b"{}{}",
+        b'{"ok":true,"error":{"message":"m"}}',
+    ]
+    for i in range(400):
+        status = rng.choice(statuses)
+        if rng.random() < 0.3:
+            body = bytes(rng.randrange(256) for _ in range(rng.randrange(0, 40)))
+        else:
+            body = rng.choice(fixed)
+        out = enforce(Response(content=body, media_type="application/json", status_code=status))
+        payload = payload_of(out)
+        assert isinstance(payload.get("ok"), bool), f"case {i}: ok is a boolean"
+        if out.status_code < 400:
+            assert payload["ok"] is True, f"case {i}: success status carries ok:true"
+        if payload["ok"] is False:
+            error = payload["error"]
+            assert isinstance(error, dict), f"case {i}: failure has an error object"
+            assert isinstance(error.get("message"), str) and error["message"], f"case {i}: readable message"
+            assert set(payload) <= {"ok", "error"}, f"case {i}: failure carries only ok+error, got {set(payload)}"

@@ -148,6 +148,14 @@ window.TS = window.TS || {};
     return true;
   }
 
+  // The initial phase was set directly, not via setPhase, so arm it here
+  // like any other armed phase: a boot that never answers must still reach
+  // 'failed' on the deadline instead of hanging forever (found by CTL-BE-04).
+  if (ARMED_PHASES.includes(state.lifecycle.phase)) {
+    scheduleWatchdog();
+    if (state.lifecycle.phase === 'restarting') schedulePoll();
+  }
+
   async function ensureHealth() {
     if (state.health) return state.health;
     const res = await api.health();

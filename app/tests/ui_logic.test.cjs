@@ -944,3 +944,56 @@ test('HARDEN: the real loadErrorCard in helpers.js is alert + retry + escaped', 
   assert.match(m[0], /screen-reload/, 'offers the generic retry');
   assert.match(m[0], /\$\{esc\(copy\)\}/, 'user-visible copy is escaped');
 });
+
+// --- Phase 4d: state x event proofs for the backend lifecycle machine ---
+
+const LC_PHASES = ['starting', 'ready', 'restarting', 'failed'];
+const LC_LEGAL = {
+  starting: ['ready', 'failed', 'restarting'],
+  ready: ['restarting', 'failed'],
+  restarting: ['ready', 'failed'],
+  failed: ['restarting', 'ready'],
+};
+
+function lcInvariants(loaded, m, label) {
+  const phase = m.state.lifecycle.phase;
+  assert.ok(LC_PHASES.includes(phase), `${label}: phase stays a known state (got ${phase})`);
+  const armed = phase === 'starting' || phase === 'restarting';
+  assert.equal(loaded.pendingTimers().length > 0, armed, `${label}: timers armed iff phase is armed (${phase})`);
+  assert.equal(m.state.lifecycle.deadline > 0, armed, `${label}: deadline set iff armed (${phase})`);
+  const banner = loaded.doc.body.children.find((c) => c.id === 'backend-lifecycle');
+  const wantBanner = phase === 'restarting' || phase === 'failed';
+  assert.equal(Boolean(banner), wantBanner, `${label}: banner iff restarting/failed (${phase})`);
+  if (banner) assert.equal(banner.attrs.role, 'alert', `${label}: banner is announced`);
+}
+
+test('CTL-BE-04: every phase x event pair follows the transition table exactly', () => {
+  for (const from of LC_PHASES) {
+    for (const to of LC_PHASES) {
+      const loaded = loadUiModule('machine.js', { api: machineApi() });
+      const m = loaded.TS.machine;
+      if (from !== 'starting') assert.equal(m.setPhase(from, 'setup'), true, `can reach ${from}`);
+      const legal = to !== from && LC_LEGAL[from].includes(to);
+      const ok = m.setPhase(to, 'matrix');
+      assert.equal(ok, legal, `${from} -> ${to}: verdict`);
+      assert.equal(m.state.lifecycle.phase, legal ? to : from, `${from} -> ${to}: phase follows the verdict`);
+      lcInvariants(loaded, m, `${from} -> ${to}`);
+    }
+  }
+});
+
+test('CTL-BE-05: 500 random transition attempts preserve every lifecycle invariant', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const m = loaded.TS.machine;
+  let seed = 123456789;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed; };
+  for (let i = 0; i < 500; i += 1) {
+    const to = LC_PHASES[rnd() % LC_PHASES.length];
+    const before = m.state.lifecycle.phase;
+    const legal = to !== before && LC_LEGAL[before].includes(to);
+    const ok = m.setPhase(to, 'monkey');
+    assert.equal(ok, legal, `step ${i}: ${before} -> ${to}`);
+    assert.equal(m.state.lifecycle.phase, ok ? to : before, `step ${i}: phase follows the verdict`);
+    lcInvariants(loaded, m, `step ${i}`);
+  }
+});

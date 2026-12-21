@@ -94,3 +94,44 @@ test('CTL-ENV-11: an array body is never handed to a screen', () => {
   assert.equal(out.status, 500);
   assert.equal(out.data.ok, false);
 });
+
+test('CTL-ENV-12: fuzz - normalizeEnvelope never throws and always honors the contract', () => {
+  let seed = 20261221;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed; };
+  const statuses = [200, 201, 204, 301, 400, 401, 403, 404, 413, 422, 429, 500, 502, 503, 504, 599];
+  const fixed = [
+    '', 'null', 'true', '42', '"str"', '[]', '[1,2]', '{}',
+    '{"ok":true}', '{"ok":false}', '{"error":{}}',
+    '{"error":{"message":"m"}}', '{"detail":"x"}', '{"detail":[1,2]}',
+    '{"ok":false,"error":{"message":"m","code":"c"},"detail":"leak"}',
+    '{"ok":true,"projects":[]}', '<html>proxy</html>', 'not json',
+    '{"ok":false,"error":{"message":"m","blockers":[{"a":"b"}]}}',
+    'unicode \u2713 \u{1F600}', '{"ok": ', '{}{}',
+    '{"ok":true,"error":{"message":"m"}}',
+  ];
+  const junk = '{}[]",:nulltrudefxy0129 <>/?\\';
+  for (let i = 0; i < 1000; i++) {
+    const status = statuses[rnd() % statuses.length];
+    let body;
+    if (rnd() % 10 < 3) {
+      const n = rnd() % 40;
+      body = '';
+      for (let k = 0; k < n; k += 1) body += junk[rnd() % junk.length];
+    } else {
+      body = fixed[rnd() % fixed.length];
+    }
+    const out = normalizeEnvelope(status, body); // must never throw
+    assert.ok(Number.isInteger(out.status), `case ${i}: integer status`);
+    assert.equal(typeof out.data, 'object', `case ${i}: data is an object`);
+    assert.ok(out.data && !Array.isArray(out.data), `case ${i}: data is not an array/null`);
+    assert.equal(typeof out.data.ok, 'boolean', `case ${i}: ok is a boolean`);
+    if (out.status < 400) assert.equal(out.data.ok, true, `case ${i}: success status carries ok:true`);
+    if (out.data.ok === false) {
+      const err = out.data.error;
+      assert.ok(err && typeof err === 'object', `case ${i}: failure has an error object`);
+      assert.ok(typeof err.message === 'string' && err.message.length > 0, `case ${i}: readable message`);
+      assert.ok(!('detail' in out.data), `case ${i}: detail never survives`);
+      assert.ok(Object.keys(out.data).every((k) => k === 'ok' || k === 'error'), `case ${i}: failure carries only ok+error`);
+    }
+  }
+});

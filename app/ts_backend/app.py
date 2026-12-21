@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from .datasets.analysis import analyze_dataset, list_datasets
@@ -93,7 +94,65 @@ def _error(
     error: dict[str, Any] = {"code": code, "message": message}
     if blockers:
         error["blockers"] = blockers
-    return JSONResponse(status_code=status, content={"error": error})
+    return JSONResponse(status_code=status, content={"ok": False, "error": error})
+
+
+def _rebuild(response: Response, status: int, payload: dict[str, Any]) -> JSONResponse:
+    """Same response, new body: headers preserved (content-length recomputed)."""
+    headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+    return JSONResponse(status_code=status, content=payload, headers=headers, background=response.background)
+
+
+async def _enforce_envelope(response: Response) -> Response:
+    """Response-shape check (Phase 4b): every JSON body is an object that
+    carries `ok`; failures carry a plain-language `error.message`.
+
+    This is the backend's side of the contract the renderer's chokepoint
+    relies on (see app/response_envelope.cjs). A handler that returns a
+    scalar, `null` or a bare `{"detail": ...}` is repaired here and logged -
+    never passed on to a screen that would dereference a missing shape.
+    """
+    if not response.headers.get("content-type", "").startswith("application/json"):
+        return response
+    # call_next yields a streaming response; drain it once (an exhausted
+    # iterator must not be handed back, so a streamed response is rebuilt).
+    streamed = False
+    body = getattr(response, "body", None) or b""
+    if not body and hasattr(response, "body_iterator"):
+        streamed = True
+        chunks: list[bytes] = []
+        async for chunk in response.body_iterator:
+            chunks.append(chunk)
+        body = b"".join(chunks)
+    status = response.status_code
+    try:
+        original: Any = json.loads(body)
+    except ValueError:
+        original = None
+    payload = original
+    if isinstance(payload, dict):
+        if status >= 400:
+            error = payload.get("error")
+            if not (isinstance(error, dict) and isinstance(error.get("message"), str)):
+                logger.warning("error response without an envelope", extra={"extra": {"status": status}})
+                payload = {
+                    "ok": False,
+                    "error": {"code": "request_failed", "message": "The request could not be completed."},
+                }
+            elif payload.get("ok") is not False:
+                payload = {**payload, "ok": False}
+        elif payload.get("ok") is not True:
+            payload = {**payload, "ok": True}
+    else:
+        logger.warning("non-object JSON response", extra={"extra": {"status": status}})
+        status = status if status >= 400 else 500
+        payload = {
+            "ok": False,
+            "error": {"code": "bad_response", "message": "The local service returned an unreadable response."},
+        }
+    if not streamed and payload == original and status == response.status_code:
+        return response
+    return _rebuild(response, status, payload)
 
 
 async def _json_object(request: Request) -> dict[str, Any] | JSONResponse:
@@ -165,7 +224,7 @@ def create_app(
             if not token_ok(auth, launch_token()):
                 return _error(401, "unauthorized", "Missing or invalid token.")
         try:
-            return await call_next(request)
+            return await _enforce_envelope(await call_next(request))
         except Exception:  # noqa: BLE001 - never leak stack traces
             logger.exception("unhandled error", extra={"extra": {"path": path}})
             return _error(500, "internal_error", "Something went wrong. Details are in local logs.")

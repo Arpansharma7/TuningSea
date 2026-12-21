@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { readDataLocation, collectRemoveTargets, removeEverything } = require('./uninstall_cleanup.cjs');
+const { normalizeEnvelope } = require('./response_envelope.cjs');
 
 const isWin = process.platform === 'win32';
 const desktopRoot = __dirname;
@@ -413,9 +414,9 @@ ipcMain.handle('ts:request', async (event, payload) => {
   if (Number.isFinite(declaredLength) && declaredLength > 5_000_000) throw new Error('backend response too large');
   const text = await resp.text();
   if (text.length > 5_000_000) throw new Error('backend response too large');
-  let parsed;
-  try { parsed = JSON.parse(text); } catch { parsed = text; }
-  return { status: resp.status, data: parsed };
+  // Chokepoint (Phase 4b): every {status, data} the renderer sees is
+  // normalized here — screens only ever get ok:true/ok:false envelopes.
+  return normalizeEnvelope(resp.status, text);
 });
 
 // Renderer "Restart local backend" action (after auto-restarts are exhausted):

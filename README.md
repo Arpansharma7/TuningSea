@@ -1,124 +1,154 @@
-# TuningSea
+<div align="center">
 
-TuningSea is a local-first desktop workspace for preparing data, choosing a model,
-running fine-tuning jobs, comparing results, and managing saved models in one place.
+<img src="docs/images/logo.png" alt="TuningSea Studio" width="96" />
 
-This repository is an early working prototype: the Electron shell, the local API,
-the Guided path (computer check → add data → pick goal → train → try it → save),
-and the Advanced screens (Projects, Data, Models, Runs, Evaluation, Library,
-Settings) are wired end to end with real backend data. Projects are real
-entities (schema v5) that bind Guided work to a named goal/dataset and group
-its runs and exports; Library offers tuned-only chat and adapter/merged
-exports, and Settings saves privacy-safe diagnostics bundles. Start with
-`AGENTS.md` (rules and commands), `docs/ARCHITECTURE.md` (as built, screen
-status, contract IDs), and `docs/ROADMAP.md` (task list + current state);
-`docs/DESIGN.md` keeps decisions and history only.
+# TuningSea Studio
 
-## Requirements
+**Train an AI model on your own data. On your own PC. No terminal.**
 
-- Node.js 22 or newer
-- [uv](https://docs.astral.sh/uv/) (Python package and environment manager)
-- Python 3.11+ as a floor; the verified interpreter is **CPython 3.13.15**, which
-  `uv sync` downloads automatically if it is not installed
-- An NVIDIA GPU with CUDA for training: the verified stack is `torch 2.11.0+cu128`
-  (a CPU-only build also resolves, but training is GPU-targeted)
+TuningSea Studio is a Windows desktop app that guides you from a spreadsheet of examples to a fine-tuned language model. Everything runs locally, so your data never leaves your machine.
 
-## Setup
+[Download](#download) · [How it works](#how-it-works) · [Features](#features) · [FAQ](#faq) · [For developers](#for-developers)
 
-```powershell
-cd app
-uv sync --locked --python 3.13.15   # creates app\.venv from uv.lock
-npm ci
-```
+<img src="docs/images/hero.png" alt="TuningSea Studio" width="860" />
 
-`app\pyproject.toml` + `app\uv.lock` pin every dependency. LlamaFactory — the
-training engine — is pinned by **git commit**, never a version string or a local
-path, and is never modified.
+</div>
 
-## Run the desktop app
+---
 
-```powershell
-cd app
-npm start
-```
+## Why TuningSea
 
-The app starts a local API bound to `127.0.0.1` in a separate process and opens the
-Status screen. The renderer never sees the auth token: Electron main proxies every
-request over IPC.
+Fine-tuning a language model today means installing Python, matching CUDA and library versions, writing config files and reading training logs. Most people who have good data never get past the setup.
 
-## Tests
+TuningSea replaces that with one installer and a guided flow:
 
-```powershell
-cd app
-npm test            # Node integration suite + Python unit suite (uv run pytest)
-npm run test:node   # Node only: boots the real backend, exercises the HTTP API
-npm run test:python # Python only: datasets/models/training/evaluation/exports/history units
-npm run lint:python # ruff over ts_backend + tests/python
-npm run check       # node --check on the Electron/UI sources
-```
+- **Your data stays with you.** Training, testing and export all happen on your computer. There is no account, no telemetry and no upload.
+- **Made for non-technical people.** Plain language throughout. No error codes, no jargon in the guided path.
+- **Fits your hardware.** The app measures your graphics card and memory, then picks safe settings. If your machine can't run a job, it says so before you start, not after an hour.
+- **Honest results.** Your tuned model is compared with the original on examples it has never seen, and the final test set is scored only once.
+
+## How it works
+
+| | Step | What happens |
+|---|---|---|
+| 1 | **Check your computer** | Detects your GPU and memory and tells you what to expect. |
+| 2 | **Add your examples** | Import a CSV, JSON, JSONL or Excel file with a question column and an answer column. TuningSea cleans duplicates and splits the data for you. |
+| 3 | **Pick a goal and a model** | Answer questions, match a style, extract fields or summarise. The recommended model downloads with progress you can pause. |
+| 4 | **Train** | Live progress and time left. Pause, resume or stop at any point without losing work. |
+| 5 | **Compare** | Ask the original and the tuned model the same question and see the difference, with scores on held-out examples. |
+| 6 | **Save** | Export the result as an adapter or a merged model. |
+
+<p align="center">
+  <img src="docs/images/guided-data.png" alt="Adding examples" width="48%" />
+  <img src="docs/images/guided-train.png" alt="Training progress" width="48%" />
+</p>
+<p align="center">
+  <img src="docs/images/compare.png" alt="Comparing the original and tuned model" width="48%" />
+  <img src="docs/images/library.png" alt="Library of saved models" width="48%" />
+</p>
+
+## Features
+
+**Guided and Advanced**
+A step-by-step path for everyone, and full controls (models, presets, quantization, run history) for people who want them. Both use the same projects and data.
+
+**Machine Sense**
+Hardware-aware presets. A stronger GPU gets higher-quality settings, a smaller one gets lighter settings, and an unsupported machine gets a clear explanation.
+
+**Projects**
+Each project keeps one goal, one dataset and all of its runs, evaluations and exports together.
+
+**Reliable training**
+LoRA and QLoRA fine-tuning built on [LlamaFactory](https://github.com/hiyouga/LlamaFactory). Pause, resume from a saved checkpoint, and recover after a crash or restart.
+
+**Evaluation**
+Base model versus tuned model, similarity scoring, and an optional structured-output check (valid JSON with the required fields).
+
+**Storage you control**
+See what uses disk space, move your data to another drive, delete individual models, runs and exports, and choose whether uninstalling keeps or removes your models.
+
+**Easy install**
+One installer. The heavy GPU components download on first launch, with resumable and verified downloads.
+
+## Download
+
+> **Status: early access.** TuningSea Studio is under active development. Expect rough edges, and please report them.
+
+1. Go to the [Releases](https://github.com/Arpansharma7/TuningSea/releases) page and download `TuningSea-Studio-Setup.exe`.
+2. Run it. The installer is not code-signed yet, so Windows SmartScreen will warn you. Choose **More info**, then **Run anyway**.
+3. Open TuningSea Studio and follow the guided setup. The first launch downloads several GB of GPU components. You can pause and resume.
+
+### Requirements
+
+| | |
+|---|---|
+| OS | Windows 11, 64-bit |
+| GPU | NVIDIA graphics card with up to date drivers (needed for training) |
+| Memory | 8 GB RAM recommended |
+| Disk | Several GB free for components, plus space for models |
+| Internet | Needed for first-time setup and model downloads. Training and use work offline afterwards. |
+
+More graphics memory means larger models and faster runs. As a reference point, fine-tuning Qwen2.5-0.5B on 300 examples took about 2 minutes 15 seconds on a laptop RTX 2050 with 4 GB of graphics memory. Settings for other hardware are estimates until they are measured.
+
+## FAQ
+
+**Does my data leave my computer?**
+No. Training, testing and export run locally. The only network use is downloading components and models you choose, and optionally a Hugging Face token for gated models, which is stored with Windows encryption.
+
+**Which models can I tune?**
+Qwen2.5 Instruct (0.5B, 1.5B, 3B, 7B) and Mistral-7B-Instruct-v0.3. What fits depends on your graphics memory, and the app tells you before you start.
+
+**What data format do I need?**
+A CSV, JSON, JSONL or Excel file with two columns: `question` and `answer` (`instruction` and `output` also work). A template and an example dataset are built in.
+
+**Can I train without an NVIDIA GPU?**
+Not yet. You can still explore the app and prepare data.
+
+**Is there a Mac or Linux version?**
+Not currently. Windows only.
+
+**What does it cost?**
+It is free and open source under Apache-2.0.
+
+## Roadmap
+
+Planned work includes GGUF, Ollama and local API export, GPU usage and temperature readouts, saved-dataset management, installer code signing and broader hardware measurements. Details are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## For developers
 
-The frontend is the spec: every original screen/option stays visible until
-its backend exists and is connected end to end — mocks stay marked **Sample**,
-unbuilt actions stay disabled **Coming soon**, and nothing fakes success.
-See the screen-status table and as-built summary in
-`docs/ARCHITECTURE.md`, the one task list in `docs/ROADMAP.md`, and the one
-debt list in `docs/TECHNICAL_DEBT.md`.
+TuningSea Studio is an Electron app with a local FastAPI backend, SQLite storage and training jobs that run in separate processes. The training engine is LlamaFactory, pinned to a specific commit and never modified.
 
-Before committing, run all four gates and paste the real output into your PR
-notes (CI runs the same gates on Windows, see `.github/workflows/ci.yml`):
-`npm run check`, `npm run lint:python`,
-`npm run test:node`, `npm run test:python`. Small logical commits; separate
-refactors from behavior changes. To add a backend route: handler in
-`ts_backend/app.py` → service in its feature package → `IPC_ROUTES` entry +
-per-route query rule in `main.cjs` → named preload helper → `ui/api.js` →
-Python + Node HTTP tests. Main-only endpoints (shutdown, HF-token push)
-follow the existing direct-fetch pattern and stay out of the allowlist.
-Never expose the launch/HF tokens to the renderer; heavy work belongs in
-subprocesses via `runner_env` with `trust_remote_code=False`.
-
-## Build the Windows installer
-
-```powershell
-cd app
-powershell -ExecutionPolicy Bypass -File scripts\build_runtime.ps1
-npm run make
+```
+Renderer (UI) -> preload -> Electron main (allowlist, token) -> FastAPI -> services -> SQLite + files
+                                                                         \-> training / evaluation / export subprocesses
 ```
 
-Installers are written to `app\out\make` (`out\` is generated and git-ignored).
+Requirements: Node.js 22+, [uv](https://docs.astral.sh/uv/), Python 3.13.15 (managed by uv), and an NVIDIA GPU for training.
 
-The installer bundles an embeddable CPython 3.13.15, the light backend
-dependencies, and LlamaFactory itself (146.4 MB setup measured 2026-12-14).
-The heavy training runtime (torch/torchvision/torchaudio, bitsandbytes,
-transformers/peft/trl/datasets/accelerate and their closure) downloads on
-first use into the app data folder — about 2.9 GB for the CUDA build,
-266 MB for CPU-only — after showing its size and asking. An offline installer
-variant (the same wheels inside the setup, roughly 3.0 GB CUDA / 0.4 GB CPU)
-is described in `docs/DESIGN.md` but not built yet. Packaging fails loudly
-until `scripts\build_runtime.ps1` has assembled a complete `app\runtime\`.
-`npm start` from a `uv sync`-ed `app\` always works for development.
+```bash
+cd app
+npm install
+uv sync --locked --python 3.13.15
+npm start
+```
 
+Checks:
 
-## Python environment notes
+```bash
+npm run check          # syntax and static checks
+npm run test:node      # Node tests
+npm run test:python    # backend tests
+npm run lint:python
+npm run e2e:dev        # end-to-end tests against the dev build
+npm run e2e:packaged   # end-to-end tests against the installer build
+```
 
-- The backend interpreter is `app\.venv` (created from the lockfile). Override with
-  the `TS_PYTHON` environment variable if needed.
-- `python -m ts_backend` starts the API; no manual steps beyond `uv sync`.
+Start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Other documents: [DESIGN](docs/DESIGN.md), [ROADMAP](docs/ROADMAP.md), [TECHNICAL_DEBT](docs/TECHNICAL_DEBT.md), [UI_SPEC](docs/UI_SPEC.md).
 
-## Layout
+## Contributing
 
-- `app/` — Electron main, preload, UI source (`app/ui/`), Python backend
-  (`app/ts_backend/`), tests (`app/tests/`)
-- `AGENTS.md` — entry point: architecture map, product/engineering rules,
-  verified commands, working agreement
-- `docs/ARCHITECTURE.md` — as-built reference (screen status, CTL contracts)
-- `docs/DESIGN.md` — decisions and history only
-- `docs/ROADMAP.md` — the single task list (R-xxx) + current-state block
-- `docs/TECHNICAL_DEBT.md` — the one prioritized debt register (TD-xx)
-- `docs/UI_SPEC.md` / `docs/UI_AUDIT.md` — frontend spec / Phase-0 audit
+Issues and pull requests are welcome. Please read [AGENTS.md](AGENTS.md) first, because it lists the project's rules and the commands that must pass.
 
-Legacy pre-cleanup generations are kept outside this repo at
-`D:\07_development\TuningSea-archive\` (and remain recoverable from git history).
+## License
 
-TuningSea is a work in progress. Feedback and ideas are welcome.
+Apache-2.0. See [LICENSE](LICENSE). Third-party licenses are listed in `app/NOTICE.txt`. TuningSea Studio uses [LlamaFactory](https://github.com/hiyouga/LlamaFactory) (Apache-2.0).

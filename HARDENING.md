@@ -77,7 +77,7 @@ real evidence but **not** equivalent coverage to six full-lens passes.
 
 - Phase 2 (bug-fix protocol): applied to F-001/F-002 (reproduced by inspection/grep evidence, fixed at cause, regression test for F-001, node/python gates re-run). Did not sweep into a broader refactor.
 - Phase 3 (lateral moves): used “containment over whack-a-mole” for F-002 (global handler) rather than sprinkling try/catch per handler.
-- Phase 4 (no-null/state machine): **not completed**. Only containment backstop added (F-002). The full state-machine/parse-don’t-trust/monkey/fuzz program remains open and is the largest honest gap.
+- Phase 4 (no-null/state machine): **in progress**. 4a (backend lifecycle machine: starting/ready/restarting/failed, deadline, persistent banner) and 4b (response envelope chokepoint both sides + `// @ts-check`) committed; 4c (per-screen state machines) and 4d (state×event/fuzz/monkey proofs) remain. F-002 containment still in place underneath.
 - Phase 5 (performance): baseline measured (routes p50/p95, cold start). No optimization changes made (no hot-path proof). History/runs p95 ~91 ms and cold start 11.5–14.6 s are the top measured costs to investigate next.
 - Phase 6 (production-readiness gate): partially evidenced (auth/CSP/env validation present). No CI/workflow changes.
 - Phase 7 (adversarial review): **not run** (subagent quota blocked). Self-review only — treat as unreviewed.
@@ -137,13 +137,35 @@ Evidence logs: `e2e_diag.log`, `e2e_a1.log`, `e2e_a2.log`, `e2e_a3.log` in `C:\U
 - `.venv\Scripts\python.exe -m pytest -q -m "not slow"`: **353 passed, 2 deselected**
 - `npm run e2e:dev`: **RESULT ALL PASS — 69 PASS / 0 FAIL** (baseline: 27 PASS / 4 FAIL + seedRun crash); zero `timeout` lines.
 
+## Step 4a — backend lifecycle machine (`c67b464`)
+
+One explicit state in `app/ui/machine.js` instead of scattered flags: `starting → ready → restarting → ready`, with `failed` as the recoverable stop.
+
+- **Validated transitions only** (`LEGAL_PHASES`): an illegal one (e.g. `ready → starting`) is ignored + `console.warn`ed, never applied. `starting → restarting` is legal (user can hit Retry during boot).
+- **Deadline on every armed phase** (`LIFECYCLE_TIMEOUT_MS` 45 s): watchdog trips `failed/timeout` instead of hanging; timers are disarmed on every transition (no leaks).
+- **`restarting` polls health** (1 s): nothing claims `ready` while the service is down; cached health is cleared during restart. On recovery: `invalidateAll()` + re-render (the exit path cleared every screen's state).
+- **Persistent banner** (`#backend-lifecycle`, role=alert) for `failed`/`restarting` — a transient toast would be gone before the user reads it. Carries the real recovery action (`backend-retry`). Boot screen keeps owning startup failures (banner hidden while boot overlay is up); no bridge → no banner (nothing to restart).
+- Wired through `bootGate` (failure → `failed/boot`, success → `ready/boot`), `bootRetry` (`restarting/boot-retry`), `backend_exit` event (`restarting` if `willRestart`, else `failed` — `tooNew` keeps its own full-screen message and stays out of the machine), and `retryBackend` (sets `restarting`, catch → `failed/restart-error` + re-enable button — fixes the stuck-disabled "Restarting…" button).
+- Copy in `strings.js` `backendState` (outside the Simple jargon-scan section; wording has no jargon anyway). CSS: section 41 (append-only, after banner).
+- Tests: `CTL-BE-01` (legal/illegal transitions), `CTL-BE-02` (deadline trips → `failed/timeout`, timers disarmed, recovery via health poll → `ready/health`), `CTL-BE-03` (banner appears on `failed` with action + role=alert, shows Restarting, clears on `ready`). Harness gained a minimal DOM (`fakeDomNode`, `document.createElement/body`, `doc` in return).
+
+## Step 4b — response envelope chokepoint (`5b08d78`)
+
+Contract: 2xx → `{ok: true, ...}`; ≥400 → `{ok: false, error: {code, message}}` with a plain-language message; anything else (scalar/null/array/unparseable) → failure envelope, 2xx downgraded to 500 so garbage can never read as success.
+
+- **Net 1 — backend** (`app/ts_backend/app.py`): `_enforce_envelope` async middleware drains the (streaming) response, repairs shape at the source, preserves headers/background, recomputes content-length. `_error()` now emits `ok: false`. Failure rebuilds keep **only the `error` object** — FastAPI `detail` (which can carry internals) never survives. 8 tests in `test_response_envelope.py`.
+- **Net 2 — main process** (`app/response_envelope.cjs`, `// @ts-check`): `normalizeEnvelope(status, text)` at the single `ts:request` return; second net for proxy/HTML/scalar bodies and for any error missing a message (HTTP status → plain-language map, `HTTP_MESSAGES`). Existing `error.code`/`blockers` preserved. 11 tests `CTL-ENV-01..11` in `tests/response_envelope.test.cjs` (added to `test:node`).
+- **Renderer** (`app/ui/api.js`, `// @ts-check` + `Envelope` typedef): `api.ok()` now requires `res.data.ok === true` — screens trust only normalized successes. Audited: all 26 `api.ok()` call sites go through `ts:request`; the 6 main-process shortcuts (`restartBackend`, `battery`, `saveToken`, `setPowerSave`, `chooseDataFolder`, `openStorageFolder`) are never passed to `api.ok()` (verified by grep + reading each caller).
+- Verified: every route in app.py returns a dict/`_error`/parsed-object (no bare lists); no HTTP streaming endpoints (service-level `yield`s only); `tsc --checkJs --strict` clean on response_envelope.cjs, `tsc --checkJs` clean on api.js (tsc 5.6.3 via `npx -p typescript@5.6.3`, no package.json/lock change).
+- **Gates:** `pytest361 passed, 2 deselected` (353 + 8) · `test:node 54 pass / 0 fail` (43 + 11) · `lint:python` PASS · `check` PASS · `e2e:dev RESULT ALL PASS` (real app through the new chokepoint).
+
 
 
 - F-003: fixed (raw detail no longer rendered; copy action provided).
-- F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states.
+- F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states. (Partially narrowed: 4a constrains the backend lifecycle state, 4b constrains every cross-process payload shape — per-screen states remain open until 4c.)
 - R-072 e2e:dev: **green as of step 3** (69/0); the baseline red was `seedRun` + the create/rename dead end + the pre-R-062 box check. Keep it green.
 - TD-06/TD-08 (P1) concurrency/recovery debt untouched.
-- Phase 4/5/6/7 of the mission are incomplete (see above). This pass is a safe, evidence-backed **start**, not a certification.
+- Phase 4/5/6/7: 4a+4b done, 4c/4d open; Phase 5/6/7 untouched. This pass is a safe, evidence-backed **start**, not a certification.
 - No destructive actions taken; no deps changed; no CI changed.
 
 ## Honest summary

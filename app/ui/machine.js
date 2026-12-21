@@ -26,6 +26,128 @@ window.TS = window.TS || {};
     state.health = null;
   }
 
+  // --- backend lifecycle machine ----------------------------------------
+  // One explicit state for the local service instead of scattered flags:
+  //   starting -> ready -> restarting -> ready, with failed as the
+  //   recoverable stop. Transitions are validated (an illegal one is
+  //   ignored and logged, never applied), every armed phase carries a
+  //   deadline, and 'restarting' polls health so nothing can claim 'ready'
+  //   while the service is still down.
+  const LIFECYCLE_TIMEOUT_MS = 45000;
+  const LIFECYCLE_POLL_MS = 1000;
+  const LEGAL_PHASES = {
+    starting: ['ready', 'failed', 'restarting'],
+    ready: ['restarting', 'failed'],
+    restarting: ['ready', 'failed'],
+    failed: ['restarting', 'ready'],
+  };
+  const ARMED_PHASES = ['starting', 'restarting'];
+
+  state.lifecycle = {
+    phase: 'starting',
+    since: Date.now(),
+    reason: '',
+    deadline: Date.now() + LIFECYCLE_TIMEOUT_MS,
+  };
+
+  let watchdogTimer = null;
+  let pollTimer = null;
+  let bannerEl = null;
+
+  function disarmTimers() {
+    if (watchdogTimer != null) { clearTimeout(watchdogTimer); watchdogTimer = null; }
+    if (pollTimer != null) { clearTimeout(pollTimer); pollTimer = null; }
+  }
+
+  function scheduleWatchdog() {
+    if (watchdogTimer != null) clearTimeout(watchdogTimer);
+    const remaining = Math.max(0, state.lifecycle.deadline - Date.now());
+    watchdogTimer = setTimeout(() => {
+      watchdogTimer = null;
+      if (checkDeadline()) return;
+      scheduleWatchdog();
+    }, remaining + 25);
+  }
+
+  function schedulePoll() {
+    if (pollTimer != null) clearTimeout(pollTimer);
+    // Returning the promise keeps the tick awaitable (tests drive timers
+    // directly); in the page it simply runs the check.
+    pollTimer = setTimeout(() => { pollTimer = null; return pollHealth(); }, LIFECYCLE_POLL_MS);
+  }
+
+  // True when an armed phase ran past its deadline; moves it to 'failed'.
+  function checkDeadline(now = Date.now()) {
+    const lc = state.lifecycle;
+    if (!ARMED_PHASES.includes(lc.phase)) return false;
+    if (!lc.deadline || now < lc.deadline) return false;
+    return setPhase('failed', 'timeout');
+  }
+
+  async function pollHealth() {
+    if (state.lifecycle.phase !== 'restarting') return;
+    state.health = null; // never trust a cached answer while restarting
+    let health = null;
+    try { health = await ensureHealth(); } catch { health = null; }
+    if (state.lifecycle.phase !== 'restarting') return;
+    if (health) {
+      setPhase('ready', 'health');
+      // The exit path cleared every screen's state: refill from scratch.
+      invalidateAll();
+      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    } else {
+      schedulePoll();
+    }
+  }
+
+  // Persistent, actionable notice for a service that is restarting or
+  // stopped. The boot screen owns startup failures (it has its own retry)
+  // and a build without the preload bridge has no restart to offer, so
+  // neither shows this banner.
+  function syncBanner() {
+    const phase = state.lifecycle.phase;
+    const body = document.body;
+    const bootVisible = typeof document.getElementById === 'function' && document.getElementById('boot-screen');
+    const drop = () => { if (bannerEl) { bannerEl.remove(); bannerEl = null; } };
+    if (!body || !api.available() || bootVisible
+      || (phase !== 'failed' && phase !== 'restarting')) { drop(); return; }
+    if (!bannerEl) {
+      bannerEl = document.createElement('div');
+      bannerEl.id = 'backend-lifecycle';
+      bannerEl.className = 'ts-banner';
+      bannerEl.setAttribute('role', 'alert');
+      body.appendChild(bannerEl);
+    }
+    const S = (window.STRINGS && window.STRINGS.backendState) || {};
+    bannerEl.innerHTML = phase === 'restarting'
+      ? `<span>${h.esc(S.restarting || 'Restarting the local service\u2026')}</span>`
+      : `<span>${h.esc(S.failed || 'The local service stopped. Your work is saved on this computer.')}</span>`
+        + h.button(S.retry || 'Restart local service', 'backend-retry', 'small');
+  }
+
+  function setPhase(next, reason) {
+    const current = state.lifecycle.phase;
+    if (next === current) return false;
+    if (!(LEGAL_PHASES[current] || []).includes(next)) {
+      console.warn(`[machine] ignored illegal backend lifecycle transition ${current} -> ${next}`);
+      return false;
+    }
+    const now = Date.now();
+    state.lifecycle = {
+      phase: next,
+      since: now,
+      reason: reason || '',
+      deadline: ARMED_PHASES.includes(next) ? now + LIFECYCLE_TIMEOUT_MS : 0,
+    };
+    disarmTimers();
+    if (ARMED_PHASES.includes(next)) {
+      scheduleWatchdog();
+      if (next === 'restarting') schedulePoll();
+    }
+    syncBanner();
+    return true;
+  }
+
   async function ensureHealth() {
     if (state.health) return state.health;
     const res = await api.health();
@@ -176,13 +298,16 @@ window.TS = window.TS || {};
   async function retryBackend() {
     if (!api.available()) return;
     const btn = h.$('[data-action="backend-retry"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Restarting…'; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Restarting\u2026'; }
+    setPhase('restarting', 'manual');
     try {
       await api.restartBackend();
       invalidateAll();
+      setPhase('ready', 'manual-restart'); // a poll may already have got there
       if (window.TS.settings) window.TS.settings.invalidate();
-      if (window.TS.shell) window.TS.shell.render();
+      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
     } catch (err) {
+      setPhase('failed', 'restart-error');
       h.toast(`Couldn't restart the local backend: ${err && err.message ? err.message : 'unknown error'}`);
       if (btn) { btn.disabled = false; btn.textContent = 'Restart local backend'; }
     }
@@ -192,5 +317,6 @@ window.TS = window.TS || {};
     state, invalidateHardware, invalidateAll,
     ensureHealth, ensureHardware, verdictSentence,
     machineSense, checkingCard, runPreflight, retryBackend, toggleDetails,
+    setPhase, checkDeadline, LIFECYCLE_TIMEOUT_MS,
   };
 })();

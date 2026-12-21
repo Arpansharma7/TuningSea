@@ -50,6 +50,23 @@ function makeH(elements) {
   };
 }
 
+function fakeDomNode(tag) {
+  return {
+    tagName: String(tag).toUpperCase(),
+    id: '', className: '', innerHTML: '', hidden: false,
+    attrs: {}, parent: null, children: [],
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k]; },
+    appendChild(child) { child.parent = this; this.children.push(child); return child; },
+    remove() {
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter((c) => c !== this);
+        this.parent = null;
+      }
+    },
+  };
+}
+
 function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   const timers = [];
   const handlers = {};
@@ -89,6 +106,8 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
     document: {
       addEventListener: (type, cb) => { handlers[type] = cb; },
       documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+      body: fakeDomNode('body'),
+      createElement: (tag) => fakeDomNode(tag),
       getElementById: () => null,
       querySelector: () => null,
     },
@@ -109,7 +128,7 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   function pendingTimers() {
     return timers.filter((t) => !t.cleared && !consumed.has(t.id));
   }
-  return { TS: windowObj.TS, timers, handlers, runNextTimer, pendingTimers, elements };
+  return { TS: windowObj.TS, timers, handlers, runNextTimer, pendingTimers, elements, doc: sandbox.document };
 }
 
 function fakeJob(status, extra = {}) {
@@ -746,4 +765,77 @@ test('CTL-PROJ-01: creating a project shows it even when another project detail 
   assert.equal(projects.state.detailId, null, 'open detail closed after create');
   assert.equal(projects.state.detail, null, 'detail payload cleared after create');
   assert.match(projects.listSectionHtml(), /E2E Quiz/, 'new project is visible in the list');
+});
+
+// --- Phase 4a: backend lifecycle machine (starting/ready/restarting/failed) ---
+
+function machineApi(overrides = {}) {
+  return {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    health: async () => null,
+    ...overrides,
+  };
+}
+
+test('CTL-BE-01: backend lifecycle only takes legal transitions', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const m = loaded.TS.machine;
+  assert.equal(m.state.lifecycle.phase, 'starting');
+  assert.equal(m.setPhase('ready', 'boot'), true);
+  assert.equal(m.setPhase('starting', 'rewind'), false, 'ready -> starting is illegal');
+  assert.equal(m.state.lifecycle.phase, 'ready', 'illegal transition leaves the phase alone');
+  assert.equal(m.setPhase('failed', 'backend-exit'), true);
+  assert.equal(m.setPhase('restarting', 'retry'), true);
+  assert.equal(m.setPhase('starting', 'rewind'), false, 'restarting -> starting is illegal');
+  assert.equal(m.setPhase('ready', 'health'), true);
+  assert.equal(m.setPhase('failed', 'timeout'), true);
+  assert.equal(m.setPhase('ready', 'health'), true, 'failed -> ready once health confirms');
+  assert.equal(m.setPhase('restarting', 'backend-exit'), true);
+  assert.equal(m.setPhase('failed', 'timeout'), true);
+});
+
+test('CTL-BE-02: restarting is bounded by a deadline and recovers when health answers', async () => {
+  let healthy = false;
+  const api = machineApi({ health: async () => (healthy ? { status: 200, data: { status: 'ok' } } : null) });
+  const loaded = loadUiModule('machine.js', { api });
+  const m = loaded.TS.machine;
+
+  assert.equal(m.setPhase('restarting', 'manual'), true);
+  assert.ok(loaded.pendingTimers().length > 0, 'watchdog and health poll are armed');
+
+  // Health never answers: the deadline trips instead of hanging forever.
+  assert.equal(m.checkDeadline(Date.now() + m.LIFECYCLE_TIMEOUT_MS + 1), true, 'deadline trips');
+  assert.equal(m.state.lifecycle.phase, 'failed');
+  assert.equal(m.state.lifecycle.reason, 'timeout');
+  assert.equal(loaded.pendingTimers().length, 0, 'no timers left armed after failure');
+
+  // Recovery: health answers again -> the next poll returns to ready.
+  healthy = true;
+  assert.equal(m.setPhase('restarting', 'retry'), true);
+  await loaded.runNextTimer(); // the health poll
+  assert.equal(m.state.lifecycle.phase, 'ready');
+  assert.equal(m.state.lifecycle.reason, 'health');
+});
+
+test('CTL-BE-03: a stopped local service shows a persistent, actionable banner', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const m = loaded.TS.machine;
+  const doc = loaded.doc;
+  const findBanner = () => doc.body.children.find((c) => c.id === 'backend-lifecycle');
+
+  assert.equal(findBanner(), undefined, 'no banner while starting');
+  assert.equal(m.setPhase('failed', 'backend-exit'), true);
+  let banner = findBanner();
+  assert.ok(banner, 'banner persists after a transient toast would be gone');
+  assert.match(banner.innerHTML, /local service stopped/i);
+  assert.match(banner.innerHTML, /data-action="backend-retry"/, 'offers the real recovery');
+  assert.equal(banner.attrs.role, 'alert');
+
+  assert.equal(m.setPhase('restarting', 'retry'), true);
+  banner = findBanner();
+  assert.ok(banner && /Restarting/i.test(banner.innerHTML), 'restart in progress is visible');
+
+  assert.equal(m.setPhase('ready', 'health'), true);
+  assert.equal(findBanner(), undefined, 'ready clears the banner');
 });

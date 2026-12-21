@@ -1158,3 +1158,20 @@ html.reduce-motion .boot-dots i { animation: none; opacity: .7; }
 .theme-switch.is-light .theme-switch-icon--moon { color: var(--mut); }
 .theme-switch.is-light .theme-switch-icon--sun { color: var(--fg); }
 html.reduce-motion .theme-switch, html.reduce-motion .theme-switch-knob { transition: none; }
+
+/* ============================================================================
+   41. Backend lifecycle banner (Phase 4a): persistent, actionable notice when
+   the local service is restarting or has stopped. Fixed above the app shell
+   (and above the boot screen, which owns startup failures) so it never
+   displaces the screen behind it; disappears the moment the service is ready.
+   ========================================================================== */
+#backend-lifecycle {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  max-width: min(680px, calc(100vw - 32px));
+  box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
+}
+#backend-lifecycle .button { flex: none; }

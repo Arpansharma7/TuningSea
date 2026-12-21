@@ -145,8 +145,10 @@ window.TS = window.TS || {};
       // A too-new data folder renders its own full-screen message; do not
       // cover it with the generic startup error.
       if (!tooNewMessage) showBootError();
+      window.TS.machine.setPhase('failed', 'boot');
       return;
     }
+    window.TS.machine.setPhase('ready', 'boot');
     dismissBoot();
     finishBoot();
   }
@@ -154,6 +156,7 @@ window.TS = window.TS || {};
   async function bootRetry() {
     const btn = h.$('#boot-retry');
     if (btn) btn.disabled = true;
+    window.TS.machine.setPhase('restarting', 'boot-retry');
     try {
       await api.restartBackend();
       window.TS.machine.invalidateAll();
@@ -543,6 +546,9 @@ window.TS = window.TS || {};
       }
       if (payload && payload.type === 'backend_exit') {
         window.TS.machine.invalidateAll();
+        // tooNew keeps its own full-screen message (the restart budget is
+        // spent for good there), so it does not join the lifecycle machine.
+        window.TS.machine.setPhase(payload.willRestart ? 'restarting' : 'failed', 'backend-exit');
         window.TS.settings.invalidate();
         if (window.TS.training) { window.TS.training.state.job = null; window.TS.training.state.jobs = []; }
         if (window.TS.models) { window.TS.models.state.download = null; window.TS.models.state.recommendation = null; }

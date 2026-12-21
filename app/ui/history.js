@@ -274,6 +274,16 @@ window.TS = window.TS || {};
 
   // --- diagnostics ---
 
+  // The Diagnostics panel only renders in Advanced Settings, so a Guided
+  // (Simple) user must be told the extra step instead of being sent to a
+  // section they cannot see. Both modes name the same destination.
+  function diagnosticsHelpText() {
+    const advanced = Boolean(window.TS.guided && window.TS.guided.state.mode === 'advanced');
+    return advanced
+      ? 'If you need help, save a diagnostics bundle from Settings.'
+      : 'If you need help, save a diagnostics bundle from Settings - switch to Advanced there first.';
+  }
+
   function refreshDiagnosticsStatus() {
     const el = h.$('#diagnostics-status');
     if (el) el.textContent = state.diagnostics.message;
@@ -411,7 +421,7 @@ window.TS = window.TS || {};
       ${Array.isArray(run.resumed_by) && run.resumed_by.length ? `<div class="meta">Resumed by ${run.resumed_by.map((id) => `run #${esc(id)}`).join(', ')}</div>` : ''}
       ${run.output_dir ? `<div class="meta">Output: ${esc(run.output_dir)}</div>` : ''}</div>
       <div>${statusPillHtml(run.status)}</div></div>
-      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p><p class="muted">If you need help, save a diagnostics bundle from Settings.</p>${run.error_detail ? `<div class="row" style="margin-top:8px"><span></span><span>${h.button('Copy technical details', 'history-copy-error', 'ghost small')}</span></div>` : ''}</div>` : ''}
+      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p><p class="muted">${esc(diagnosticsHelpText())} <button class="button ghost small" type="button" data-route="settings">Open Settings</button></p>${run.error_detail ? `<div class="row" style="margin-top:8px"><span></span><span>${h.button('Copy technical details', 'history-copy-error', 'ghost small')}</span></div>` : ''}</div>` : ''}
       <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
       ${presetHtml(run)}`;
   }

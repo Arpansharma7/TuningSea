@@ -187,6 +187,32 @@ test('AUDIT-01: poll continues through stopping until failed', async () => {
   assert.equal(snapshots[2].pending, 0, 'failed stops polling');
 });
 
+test('HARDEN: run-error diagnostics help is reachable in Guided (Simple) mode', () => {
+  const run = fakeJob('failed', {
+    has_checkpoint: true,
+    resumable: false,
+    error_plain: 'Training ran out of graphics memory. Your saved progress is safe.',
+    error_detail: 'RuntimeError: CUDA out of memory',
+  });
+  const render = (mode) => {
+    const loaded = loadUiModule('history.js', {
+      api: { available: () => true },
+      extraTs: { guided: { state: { mode } } },
+    });
+    return loaded.TS.history.renderRunDetailHtml(run);
+  };
+  const simple = render('simple');
+  // The Diagnostics panel only renders in Advanced Settings, so Simple mode
+  // must say how to get there and offer the jump - no dead end.
+  assert.match(simple, /save a diagnostics bundle from Settings/, 'names the destination');
+  assert.match(simple, /switch to Advanced/i, 'says the panel needs Advanced mode');
+  assert.match(simple, /data-route="settings"/, 'one click to Settings');
+  const advanced = render('advanced');
+  assert.match(advanced, /save a diagnostics bundle from Settings/);
+  assert.doesNotMatch(advanced, /switch to Advanced/i, 'Advanced mode needs no extra step');
+  assert.match(advanced, /data-route="settings"/);
+});
+
 test('HARDEN: history detail never shows internal error codes or raw exception details to the user', () => {
   const loaded = loadUiModule('history.js', { api: { available: () => true } });
   const html = loaded.TS.history.renderRunDetailHtml(fakeJob('failed', {

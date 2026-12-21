@@ -153,3 +153,41 @@ def test_fuzz_enforce_envelope_keeps_the_contract() -> None:
             assert isinstance(error, dict), f"case {i}: failure has an error object"
             assert isinstance(error.get("message"), str) and error["message"], f"case {i}: readable message"
             assert set(payload) <= {"ok", "error"}, f"case {i}: failure carries only ok+error, got {set(payload)}"
+
+def test_sse_stream_is_not_buffered_or_rewritten() -> None:
+    # Streaming/SSE endpoints must not be drained by the envelope (would
+    # buffer forever / spike memory). Non-JSON content-types are exempt.
+    from starlette.responses import StreamingResponse
+
+    chunks = [b"event: ping\n", b"data: {}\n\n"]
+
+    async def gen():
+        for c in chunks:
+            yield c
+
+    original = StreamingResponse(gen(), media_type="text/event-stream")
+    out = enforce(original)
+    assert out is original, "SSE stream must pass through untouched (not buffered)"
+
+    async def collect(resp):
+        got = []
+        async for part in resp.body_iterator:
+            got.append(part)
+        return got
+
+    out2 = enforce(StreamingResponse(gen(), media_type="text/event-stream"))
+    assert asyncio.run(collect(out2)) == chunks
+
+
+def test_octet_stream_download_is_not_buffered() -> None:
+    # A large binary/zip download must not be buffered into memory/JSON.
+    from starlette.responses import StreamingResponse
+
+    payload = b"x" * (2 * 1024 * 1024)  # 2MB
+
+    async def gen():
+        yield payload
+
+    original = StreamingResponse(gen(), media_type="application/octet-stream")
+    out = enforce(original)
+    assert out is original

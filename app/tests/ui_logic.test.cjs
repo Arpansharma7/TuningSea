@@ -769,6 +769,56 @@ test('CTL-PROJ-01: creating a project shows it even when another project detail 
   assert.match(projects.listSectionHtml(), /E2E Quiz/, 'new project is visible in the list');
 });
 
+test('HARDEN: failed create shows a human message and keeps the typed name', async () => {
+  const elements = {
+    '#project-name': { value: 'My Project', focus() {} },
+    '#project-form-error': { textContent: '' },
+    '#projects-history': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    createProject: async () => ({ status: 500, data: { ok: false, error: { code: 'internal_error', message: 'Something went wrong. Details are in local logs.' } } }),
+  };
+  const extraTs = { shell: { render() {}, currentRoute: () => 'projects', navigate() {} } };
+  const loaded = loadUiModule('projects.js', { api, elements, extraTs });
+  const projects = loaded.TS.projects;
+  projects.state.loaded = true;
+  projects.state.projects = [];
+
+  await projects.submitCreate();
+
+  assert.equal(elements['#project-name'].value, 'My Project', 'typed name is kept');
+  assert.equal(elements['#project-form-error'].textContent, 'Something went wrong. Details are in local logs.');
+  assert.equal(projects.state.projects.length, 0, 'no phantom project added');
+});
+
+test('HARDEN: failed rename shows a human message and keeps the typed name', async () => {
+  const elements = {
+    '#project-name': { value: 'Renamed', focus() {} },
+    '#project-form-error': { textContent: '' },
+    '#projects-history': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    renameProject: async () => ({ status: 500, data: { ok: false, error: { code: 'internal_error', message: 'Could not rename the project. Try again.' } } }),
+  };
+  const extraTs = { shell: { render() {}, currentRoute: () => 'projects', navigate() {} } };
+  const loaded = loadUiModule('projects.js', { api, elements, extraTs });
+  const projects = loaded.TS.projects;
+  projects.state.loaded = true;
+  projects.state.projects = [{ id: 1, name: 'Old', goal: 'answer', archived: false }];
+  projects.state.detailId = 1;
+  projects.state.detail = { id: 1, name: 'Old', goal: 'answer', archived: false };
+
+  await projects.submitRename();
+
+  assert.equal(elements['#project-name'].value, 'Renamed', 'typed name is kept');
+  assert.equal(elements['#project-form-error'].textContent, 'Could not rename the project. Try again.');
+  assert.equal(projects.state.projects[0].name, 'Old', 'project name unchanged on failure');
+});
+
 // --- Phase 4a: backend lifecycle machine (starting/ready/restarting/failed) ---
 
 function machineApi(overrides = {}) {

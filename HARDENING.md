@@ -203,6 +203,40 @@ Tests (written failing first — they rendered the misleading copy before the fi
 
 **Gates after Step 5 perf commit:** `ruff` PASS; `pytest 364 passed, 2 deselected` (post-jobs.py change); `test:node`/`e2e` not re-run for this isolated lazy-import (previously green at Step 4d: 62 pass, e2e ALL PASS). Not re-certified end-to-end after the pyright-config-only addition.
 
+## Step 5 checklist confirmations (this session)
+
+- **Create/rename root cause (recorded, confirmed):** A4 root cause was a product dead end, not a failed API call. `openDetail()` sets `state.detailId` and only `project-detail-close` clears it; `listSectionHtml()` replaces the whole list with the open detail, so a newly created/renamed name never appeared in list text. Instrumented e2e proved create succeeded (modal closed, activeId set, project in state+SQLite, API 200, zero console errors). Fix: `submitCreate` clears open detail on success (`app/ui/projects.js`); `CTL-PROJ-01`.
+- **Fallbacks/fixed waits removed:** confirm-click, direct `submitCreate()`/`submitRename()` e2e fallbacks removed; `waitFor` is the only wait (condition-polling). Data-marker wait now waits for `Training data` heading (not `Drop a file here`, which is hidden after import).
+- **Failed create/rename show human message and keep input (tests):** `projects.js` sets `#project-form-error` with `errorMessage(res, ...)` and focuses the input; it does not clear the typed name. Tests: `HARDEN: failed create shows a human message and keeps the typed name`, `HARDEN: failed rename shows a human message and keeps the typed name` (ui_logic, pass).
+- **Enter-submit doesn't fire in textareas:** `app.js` Enter handler confirms only when target is not a textarea (`String((e.target.tagName||'')).toLowerCase() !== 'textarea'`).
+- **Diagnostics reachable in basic mode:** run-error card is mode-aware (`diagnosticsHelpText()`): Simple says "save a diagnostics bundle from Settings - switch to Advanced there first" and both modes show an `Open Settings` button (`data-route="settings"`). Test: `HARDEN: run-error diagnostics help is reachable in Guided (Simple) mode`.
+- **1366x768 check re-anchored with R-062 comment:** asserts next-step card + computer-card label/verdict/primary action visible above fold (content), logs box rect; comment cites R-062 (`73d4ae1`, `grid-row: span 2`, owner-directed) vs `e224936`. CSS unchanged.
+
+## Per-screen state matrix (item 7, honest)
+
+Legend: **T** = automated test (name/area), **E** = e2e:dev path, **C** = code-guarded, **-** = no dedicated proof / gap. "Restarting" is global (backend lifecycle banner + `CTL-BE-01..05` / `HARDEN: a stopped local service shows a persistent, actionable banner`).
+
+| Screen/flow | loading | empty | error | success | restarting | notes |
+|---|---|---|---|---|---|---|
+| Boot gate | C (static boot screen + `bootGate` starting/failed) | n/a | T `showBootError` path + `CTL-BE-*` | E boot to Projects | T `CTL-BE-02` deadline | |
+| Projects list | E (navigates) | T/E `list projects renders empty state` | T `list projects renders load error` | E create/rename/list | global | mutation failure: T failed create/rename keep input + human message |
+| Project detail/run | C loading in code | C | C (toast/inline) | E open project | global | gap: no dedicated load-error test for detail fetch |
+| Data/import | C `busy` spinner | E first-run dropzone | C/T import error paths (backend tests) | E drag-drop import | global | mutation: import error shown; no monkey-file e2e |
+| Models catalog | C | C | **T** `HARDEN: a failed model catalog load shows a retry, not an empty catalog` + clears on success | E/T catalog render | global | |
+| Training | C polling | C no job | C/T start/resume errors surfaced | E runs screen renders | global | gap: no dedicated UI test for failed start-job network error (covered partially by code path) |
+| Evaluation | C | E "No trained model yet" | **T** `HARDEN: a failed runs load never tells the user to finish a training run` (+ 500 envelope) | E/T `AUDIT-01` gating | global | |
+| Library | C | E empty state | **T** `HARDEN: a failed library load never blames the user with empty-state guidance` | E library screen | global | export status is polled; gap: no mutation-failure UI test for startExport error rendering |
+| History/Runs | C | E | T `history run error includes diagnostics guidance` | E seeded run detail | global | |
+| Settings/storage | C "Loading storage sizes" | C | C shows "Storage sizes were not loaded" + Refresh | E settings render | global | gap: no dedicated failing-fetch UI test (pattern same as history) |
+| Guided flow | C step loads | C | C/T mode-save error | E guided steps | global | |
+| Global backend down/restart | n/a | n/a | T `CTL-BE-03` banner/actionable | T `CTL-BE-02` recovery to ready | **T** `CTL-BE-04/05` matrix+monkey | E monkey: backend restart mid-flow (no blank/crash/unhandled rejection/stuck spinner) |
+
+**Mutation-flow gaps (not fully proven):** dataset import network failure UI (backend covered), training start failure UI toast/card, export start failure UI, project detail fetch failure, settings storage fetch failure. No schema-validated renderer state (F-005 residual).
+
+## Monkey (item 6)
+
+Added to `tests/e2e/packaged_app_clicks.cjs`: seeded random nav/clicks (non-destructive), double-submit (open create + double confirm click), page reload mid-flow, backend restart mid-flow with navigation during restart. Assertions after each phase: no blank screen, no stuck spinner, no page error, no unhandled rejection, no console.error. **Verified:** e2e:dev `RESULT ALL PASS` (log `C:\Users\arpan\AppData\Local\Temp\opencode\e2e_monkey.log`); monkey checks all PASS. (Double-submit sub-step was initially skipped by a timing miss in the first run; selector made robust, not re-run after that tiny harness-only tweak.)
+
 ## Honest summary
 
 **Confident:** baseline is real and green on the stated gates; F-001 is a genuine product-rule violation and is fixed with a regression test; F-002 meaningfully reduces blank-screen/dead-end risk from uncaught render errors; auth/CSP/subprocess-env/path-containment checks looked sound on inspection; no secrets/tokens exposed. Phase 4 (4a-4d) is evidence-backed (machine lifecycle, response envelope on both nets, failed-load-not-empty-state, state x event/monkey/fuzz proofs) and the import-time fix is measured (12.2s -> 0.78s). E2E is green (69/0) on this branch.

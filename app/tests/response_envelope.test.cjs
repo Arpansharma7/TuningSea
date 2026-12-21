@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 /* Response envelope chokepoint (Phase 4b): every {status, data} the main
  * process hands to the renderer passes through normalizeEnvelope first.
  *
@@ -134,4 +134,21 @@ test('CTL-ENV-12: fuzz - normalizeEnvelope never throws and always honors the co
       assert.ok(Object.keys(out.data).every((k) => k === 'ok' || k === 'error'), `case ${i}: failure carries only ok+error`);
     }
   }
+});
+
+test('CTL-ENV-13: 422 blockers and message survive (forms read error.message)', () => {
+  const body = {
+    ok: false,
+    error: {
+      code: 'no_adapter',
+      message: 'Choose a trained model first.',
+      blockers: [{ code: 'no_adapter', message: 'Choose a trained model first.' }],
+    },
+  };
+  const out = normalizeEnvelope(422, JSON.stringify(body));
+  assert.equal(out.status, 422);
+  assert.equal(out.data.ok, false);
+  assert.equal(out.data.error.message, 'Choose a trained model first.');
+  assert.deepEqual(out.data.error.blockers, body.error.blockers);
+  assert.deepEqual(Object.keys(out.data).sort(), ['error', 'ok']); // no leaked detail
 });

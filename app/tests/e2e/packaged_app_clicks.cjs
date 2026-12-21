@@ -686,6 +686,120 @@ async function main() {
     }
   }
 
+  // --- Monkey pass: random nav/clicks, reload mid-flow, double-submit,
+  //     backend restart mid-flow. Fail on console error / blank screen /
+  //     unhandled rejection / stuck spinner. ---------------------------------
+  await evalJs(`(() => {
+    window.__e2e = {errors:[], rejections:[], consoleErrors:[]};
+    window.addEventListener('error', e => window.__e2e.errors.push(String((e && e.message) || e)));
+    window.addEventListener('unhandledrejection', e => window.__e2e.rejections.push(String((e && e.reason && (e.reason.message || e.reason)) || e)));
+    const orig = console.error.bind(console);
+    console.error = (...a) => { window.__e2e.consoleErrors.push(a.map(x => String(x)).join(' ')); orig(...a); };
+    return true;
+  })()`);
+
+  const routes = ['projects','data','models','runs','evaluation','library','settings'];
+  // seeded pseudo-random (LCG) for reproducibility
+  let seed = 20261222;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+  const monkeyOk = async (label) => {
+    const state = await evalJs(`(() => {
+      const view = document.querySelector('#view');
+      const text = (view && view.innerText || '').trim();
+      const html = (view && view.innerHTML || '').trim();
+      const stuck = !!document.querySelector('.dh-matrix, .boot-screen:not([style*="display: none"]) .boot-dots');
+      const err = (window.__e2e && window.__e2e.errors) || [];
+      const rej = (window.__e2e && window.__e2e.rejections) || [];
+      const consoleErrors = (window.__e2e && window.__e2e.consoleErrors) || [];
+      return {hasView: !!view, textLen: text.length, htmlLen: html.length, stuck, err, rej, consoleErrors, url: location.href};
+    })()`);
+    const blank = !state || !state.hasView || (state.htmlLen < 20);
+    const stuck = !!(state && state.stuck && state.textLen < 5);
+    const errors = (state && state.err) || [];
+    const rejs = (state && state.rej) || [];
+    const cerr = (state && state.consoleErrors) || [];
+    check(`monkey no blank screen: ${label}`, !blank, JSON.stringify({blank, htmlLen: state && state.htmlLen, textLen: state && state.textLen}));
+    check(`monkey no stuck spinner: ${label}`, !stuck, JSON.stringify({stuck, textLen: state && state.textLen}));
+    check(`monkey no page error: ${label}`, errors.length === 0, errors.join(' | ').slice(0, 300));
+    check(`monkey no unhandled rejection: ${label}`, rejs.length === 0, rejs.join(' | ').slice(0, 300));
+    check(`monkey no console.error: ${label}`, cerr.length === 0, cerr.join(' | ').slice(0, 300));
+    // clear for next step so failures are attributable
+    await evalJs(`(() => { if (window.__e2e) { window.__e2e.errors=[]; window.__e2e.rejections=[]; window.__e2e.consoleErrors=[]; } return true; })()`);
+  };
+
+  // random navigation + clicks (non-destructive)
+  for (let i = 0; i < 18; i++) {
+    const route = pick(routes);
+    await evalJs(`window.TS.shell.navigate(${JSON.stringify(route)})`);
+    await sleep(250);
+    // click a random safe button if present
+    await evalJs(`(() => {
+      const bad = /delete|remove|reset|stop|cancel|uninstall|format|wipe/i;
+      const btns = [...document.querySelectorAll('button,[data-action]')].filter(b => {
+        if (b.disabled) return false;
+        const a = (b.getAttribute('data-action')||'') + ' ' + (b.textContent||'');
+        if (bad.test(a)) return false;
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+      });
+      if (!btns.length) return false;
+      btns[Math.floor(Math.random()*btns.length)].click();
+      return true;
+    })()`);
+    await sleep(200);
+  }
+  // settle on projects
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'monkey back to projects', 20);
+  await monkeyOk('after random nav/clicks');
+
+  // double-submit: open create, click confirm twice quickly
+  await evalJs(`(() => { document.querySelectorAll('dialog[open]').forEach(d=>{try{d.close()}catch{}}); return true; })()`);
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects') && !!document.querySelector('[data-action=\"project-create\"]')", 'projects for double-submit', 30);
+  await click('[data-action="project-create"]');
+  const modalOpened = await waitFor("!!document.querySelector('#project-name')", 'create modal for double-submit', 15);
+  if (modalOpened) {
+    await evalJs("(() => { const i=document.querySelector('#project-name'); if(i){ i.value='Monkey Double'; i.dispatchEvent(new Event('input',{bubbles:true})); } return true; })()");
+    await evalJs(`(() => { const b = document.querySelector('[data-action="project-create-confirm"]'); if (b) { b.click(); b.click(); } return true; })()`);
+    await sleep(1500);
+  }
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects after double-submit', 20);
+  await monkeyOk('after double-submit');
+  // cleanup monkey project if created
+  await evalJs(`(() => {
+    const b = [...document.querySelectorAll('[data-action]')].find(x => (x.getAttribute('data-action')||'').startsWith('project-delete:') && (x.closest('[data-project-name]')?.getAttribute('data-project-name')||'').includes('Monkey Double'));
+    return !!b;
+  })()`);
+
+  // refresh mid-flow
+  await evalJs("window.TS.shell.navigate('settings')");
+  await sleep(300);
+  await send('Page.reload', { ignoreCache: true });
+  await waitFor("typeof window.TS?.shell?.navigate === 'function' && document.querySelector('h1')", 'reload recovered', 60);
+  await monkeyOk('after refresh mid-flow');
+
+  // backend restart mid-flow
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects before backend restart', 20);
+  await evalJs(`(() => { window.__e2e = {errors:[], rejections:[], consoleErrors:[]}; return true; })()`);
+  // trigger restart (real bridge call) then immediately navigate around
+  await evalJs(`(() => { try { window.tuningSea.restartBackend(); } catch(e) {} return true; })()`);
+  await evalJs("window.TS.shell.navigate('settings')");
+  await sleep(300);
+  await evalJs("window.TS.shell.navigate('projects')");
+  await sleep(300);
+  await evalJs("window.TS.shell.navigate('models')");
+  await sleep(1000);
+  // wait for backend to come back and UI to be usable
+  await waitFor("typeof window.TS?.shell?.navigate === 'function' && document.querySelector('#view')", 'UI alive after backend restart', 60);
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects after backend restart', 60);
+  await monkeyOk('after backend restart mid-flow');
+
   ws.close();
   console.log(failures ? `RESULT ${failures} FAILURES` : 'RESULT ALL PASS');
 }

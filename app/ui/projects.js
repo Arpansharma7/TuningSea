@@ -475,6 +475,11 @@ window.TS = window.TS || {};
       }
       const created = res.data;
       closeDialog();
+      // A created project must be on screen: an open detail replaces the
+      // whole list (listSectionHtml), so it would hide the new project and
+      // leave the user on another project's detail with only a toast.
+      state.detailId = null;
+      state.detail = null;
       await setActiveProject(created.id).catch(() => {});
       state.notice = '';
       h.toast(S().projectCreated || 'Project created.');

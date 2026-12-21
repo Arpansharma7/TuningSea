@@ -33,6 +33,8 @@ function makeH(elements) {
     }),
     $: (selector) => elements[selector] || null,
     $$: () => [],
+    openModal: () => {},
+    closeModal: () => {},
     button: (text, action, type = '', disabled = false) =>
       `<button data-action="${escText(action)}" ${disabled ? 'disabled' : ''}>${escText(text)}</button>`,
     meter: () => '<meter></meter>',
@@ -674,4 +676,48 @@ test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', 
   const loaded = loadUiModule('evaluation.js', { api });
   const run = await loaded.TS.evaluation.completedRun();
   assert.equal(run && run.id, 9);
+});
+
+test('CTL-PROJ-01: creating a project shows it even when another project detail is open', async () => {
+  const elements = {
+    '#project-name': { value: 'E2E Quiz', focus() {} },
+    '#project-form-error': { textContent: '' },
+    '#projects-history': { innerHTML: '' },
+  };
+  const created = {
+    id: 9, name: 'E2E Quiz', goal: 'answer', dataset_stem: null,
+    archived: false, updated_at: '2026-12-21T00:00:00+00:00',
+  };
+  const api = {
+    available: () => true,
+    createProject: async () => ({ status: 200, data: created }),
+    setActiveProject: async () => ({ status: 200, data: { active_project_id: 9 } }),
+    projects: async (seg) => ({
+      status: 200,
+      data: { projects: seg === '1' ? [] : [created], active_project_id: 9 },
+    }),
+  };
+  const extraTs = { shell: { render() {}, currentRoute: () => 'projects', navigate() {} } };
+  const loaded = loadUiModule('projects.js', { api, elements, extraTs });
+  const projects = loaded.TS.projects;
+
+  // A project detail opened earlier in the session is still on screen:
+  // listSectionHtml replaces the whole list with that detail.
+  projects.state.detailId = 1;
+  projects.state.detail = { id: 1, name: 'e2e-drill', archived: false };
+  projects.state.segment = '0';
+  projects.state.loaded = true;
+  projects.state.projects = [{ id: 1, name: 'e2e-drill', goal: 'answer', archived: false }];
+  assert.doesNotMatch(projects.listSectionHtml(), /E2E Quiz/, 'open detail hides the list (setup)');
+
+  let settled = false;
+  const done = projects.submitCreate().then(() => { settled = true; return true; }, () => { settled = true; return false; });
+  for (let i = 0; i < 50 && !settled; i += 1) {
+    await new Promise((r) => setImmediate(r));
+    if (loaded.pendingTimers().length) await loaded.runNextTimer();
+  }
+  assert.equal(await done, true, 'submitCreate succeeded');
+  assert.equal(projects.state.detailId, null, 'open detail closed after create');
+  assert.equal(projects.state.detail, null, 'detail payload cleared after create');
+  assert.match(projects.listSectionHtml(), /E2E Quiz/, 'new project is visible in the list');
 });

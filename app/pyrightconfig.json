@@ -1,0 +1,7 @@
+﻿{
+  "include": ["ts_backend"],
+  "exclude": [".venv", "node_modules", "out", "runtime", "llamafactory"],
+  "typeCheckingMode": "basic",
+  "pythonVersion": "3.13",
+  "reportMissingTypeStubs": false
+}

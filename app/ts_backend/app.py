@@ -118,10 +118,11 @@ async def _enforce_envelope(response: Response) -> Response:
     # iterator must not be handed back, so a streamed response is rebuilt).
     streamed = False
     body = getattr(response, "body", None) or b""
-    if not body and hasattr(response, "body_iterator"):
+    body_iterator = getattr(response, "body_iterator", None)
+    if not body and body_iterator is not None:
         streamed = True
         chunks: list[bytes] = []
-        async for chunk in response.body_iterator:
+        async for chunk in body_iterator:
             chunks.append(chunk)
         body = b"".join(chunks)
     status = response.status_code

@@ -77,7 +77,7 @@ real evidence but **not** equivalent coverage to six full-lens passes.
 
 - Phase 2 (bug-fix protocol): applied to F-001/F-002 (reproduced by inspection/grep evidence, fixed at cause, regression test for F-001, node/python gates re-run). Did not sweep into a broader refactor.
 - Phase 3 (lateral moves): used “containment over whack-a-mole” for F-002 (global handler) rather than sprinkling try/catch per handler.
-- Phase 4 (no-null/state machine): **in progress**. 4a (backend lifecycle machine: starting/ready/restarting/failed, deadline, persistent banner), 4b (response envelope chokepoint both sides + `// @ts-check`) and 4c (failed loads render as errors with retry, never as empty states — models/library/evaluation) committed; 4d (state×event/fuzz/monkey proofs) remains. F-002 containment still in place underneath.
+- Phase 4 (no-null/state machine): **completed**. 4a (backend lifecycle machine: starting/ready/restarting/failed, deadline, persistent banner), 4b (response envelope chokepoint both sides + `// @ts-check`), 4c (failed loads render as errors with retry, never as empty states — models/library/evaluation) and 4d (state×event matrix, 500-step monkey, seeded fuzz on both envelope nets — which found and fixed a real gap: the initial lifecycle phase had a deadline but no watchdog) all committed. F-002 containment still in place underneath.
 - Phase 5 (performance): baseline measured (routes p50/p95, cold start). No optimization changes made (no hot-path proof). History/runs p95 ~91 ms and cold start 11.5–14.6 s are the top measured costs to investigate next.
 - Phase 6 (production-readiness gate): partially evidenced (auth/CSP/env validation present). No CI/workflow changes.
 - Phase 7 (adversarial review): **not run** (subagent quota blocked). Self-review only — treat as unreviewed.
@@ -177,11 +177,21 @@ Tests (written failing first — they rendered the misleading copy before the fi
 
 **Gates:** `check` PASS · `test:node` **59 pass / 0 fail** (+5) · `pytest` **361 passed** · `lint:python` PASS · `e2e:dev` **RESULT ALL PASS**.
 
+## Step 4d — state×event, monkey and fuzz proofs (`786c518`)
+
+- **CTL-BE-04 (state×event matrix):** all 16 phase×event pairs attempted on a freshly built machine, checked against an independent oracle of the transition table — verdict, resulting phase, and three invariants after every attempt (phase stays known; timers + deadline armed iff the phase is armed; banner present iff restarting/failed, role=alert).
+- **CTL-BE-05 (monkey):** 500 seeded-random transition attempts (Park–Miller LCG) with the same invariants after every step. Illegal attempts must leave the phase alone; legal ones must land exactly.
+- **CTL-ENV-12 (fuzz, main-process net):** 1000 seeded cases over status×body (fixed hostile bodies + random junk from a JSON-ish charset): never throws; integer status; `data` a plain object; `ok` a boolean; 2xx always `ok:true`; failures carry only `ok`+`error` with a non-empty readable message; `detail` never survives.
+- **Python fuzz (backend net):** 400 seeded cases over `Response(content=raw, media_type='application/json')` — same invariants, plus `test_failure_body_carries_only_ok_and_error` (stray `detail`/`debug` fields dropped) and `test_success_status_with_failure_body_is_a_fault` (2xx+`ok:false` → 500, so **both nets agree** on the repair).
+- **The matrix found a real bug:** the lifecycle machine's initial `starting` phase was set directly (bypassing `setPhase`), so it carried a deadline but **armed no watchdog** — a boot that never answered could hang past the deadline with nothing to trip it. Fixed by arming at module init (same rules as `setPhase`); found by the proof, not by inspection.
+
+**Gates:** `check` PASS · `test:node` **62 pass / 0 fail** (+3) · `pytest` **364 passed** (+3) · `lint:python` PASS · `e2e:dev` **RESULT ALL PASS**.
+
 - F-003: fixed (raw detail no longer rendered; copy action provided).
 - F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states. (Partially narrowed: 4a constrains the backend lifecycle state, 4b constrains every cross-process payload shape, 4c makes load-failure a distinct visible state on the three screens that conflated it with empty — schema-validated per-screen state proper remains open.)
 - R-072 e2e:dev: **green as of step 3** (69/0); the baseline red was `seedRun` + the create/rename dead end + the pre-R-062 box check. Keep it green.
 - TD-06/TD-08 (P1) concurrency/recovery debt untouched.
-- Phase 4/5/6/7: 4a+4b+4c done, 4d open; Phase 5/6/7 untouched. This pass is a safe, evidence-backed **start**, not a certification.
+- Phase 4/5/6/7: Phase 4 complete (4a–4d); Phase 5/6/7 untouched. This pass is a safe, evidence-backed **start**, not a certification.
 - No destructive actions taken; no deps changed; no CI changed.
 
 ## Honest summary

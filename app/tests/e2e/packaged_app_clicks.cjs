@@ -473,11 +473,6 @@ async function main() {
   await click('[data-action="project-goal-pick:1"]');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  // Keyboard path attempted first; fall back to confirm click / direct submit for CDP timing.
-  let modalStillOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
-  if (modalStillOpen) await click('[data-action="project-create-confirm"]');
-  modalStillOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
-  if (modalStillOpen) await evalJs("window.TS.projects.submitCreate()", true);
   check('project created from the keyboard', await waitFor(
     "document.body.innerText.includes('E2E Quiz') && window.TS.projects.state.activeId != null && !document.querySelector('#modal').open",
     'project created',
@@ -489,8 +484,6 @@ async function main() {
   await waitFor("document.querySelector('#project-name')?.value === 'E2E Quiz'", 'rename prefill', 15);
   await evalJs("(() => { const i=document.querySelector('#project-name'); i.value='E2E Quiz Renamed'; i.dispatchEvent(new Event('input',{bubbles:true})); })()");
   await click('[data-action="project-rename-confirm"]');
-  let renameModalOpen = await evalJs("Boolean(document.querySelector('#modal')?.open)");
-  if (renameModalOpen) await evalJs("window.TS.projects.submitRename()", true);
   check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 60));
 
   await evalJs(`window.TS.projects.openDetail(${quizId})`, true);
@@ -629,7 +622,7 @@ async function main() {
   const scrollMarkers = {
     projects: "document.body.innerText.includes('Tuning Sea')",
     guided: "document.body.innerText.includes('Guided setup')",
-    data: "document.body.innerText.includes('Drop a file here')",
+    data: "document.body.innerText.includes('Training data')",
     models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
     runs: "document.body.innerText.includes('New run')",
     evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
@@ -663,16 +656,33 @@ async function main() {
       await waitFor("document.querySelector('main#view')?.scrollTop === 0", 'projects scrolled to top', 15);
       // Card content (hardware verdict) arrives async; poll until both cards
       // are actually in view instead of measuring the loading placeholder.
+      // R-062 (73d4ae1, owner-directed) gives #machine-card `grid-row: span 2`,
+      // so its BOX stretches to the end of the projects-list row and cannot
+      // sit above the fold at 768px - that box check predates R-062
+      // (e224936, 2026-12-12). The contract is what the user sees without
+      // scrolling: the next-step card, and the computer card's label,
+      // verdict and primary action.
       const fitsJs = `(() => {
         const cards = [...document.querySelectorAll('.card')];
         const next = cards.find((c) => c.textContent.includes('Next step'));
-        const computer = cards.find((c) => c.textContent.includes('Your computer'));
+        const machine = cards.find((c) => c.id === 'machine-card');
+        const parts = {
+          next,
+          label: machine && machine.querySelector('.label'),
+          verdict: machine && machine.querySelector('.verdict'),
+          action: machine && machine.querySelector('[data-action="preflight-check"]'),
+        };
+        const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
         const fits = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
-        return { next: fits(next), computer: fits(computer) };
+        return {
+          next: fits(parts.next), label: fits(parts.label), verdict: fits(parts.verdict), action: fits(parts.action),
+          rects: { next: rect(parts.next), label: rect(parts.label), verdict: rect(parts.verdict), action: rect(parts.action), box: rect(machine) },
+          innerHeight,
+        };
       })()`;
-      await waitFor(`${fitsJs}.next && ${fitsJs}.computer`, 'next+computer visible', 20);
+      await waitFor(`${fitsJs}.next && ${fitsJs}.label && ${fitsJs}.verdict && ${fitsJs}.action`, 'next+computer content visible', 20);
       const visible = await evalJs(fitsJs);
-      check('next-step and computer cards visible without scrolling @1366x768', !!(visible && visible.next && visible.computer), JSON.stringify(visible));
+      check('next-step and computer card content visible without scrolling @1366x768', !!(visible && visible.next && visible.label && visible.verdict && visible.action), JSON.stringify(visible));
     }
   }
 

@@ -77,7 +77,7 @@ real evidence but **not** equivalent coverage to six full-lens passes.
 
 - Phase 2 (bug-fix protocol): applied to F-001/F-002 (reproduced by inspection/grep evidence, fixed at cause, regression test for F-001, node/python gates re-run). Did not sweep into a broader refactor.
 - Phase 3 (lateral moves): used “containment over whack-a-mole” for F-002 (global handler) rather than sprinkling try/catch per handler.
-- Phase 4 (no-null/state machine): **in progress**. 4a (backend lifecycle machine: starting/ready/restarting/failed, deadline, persistent banner) and 4b (response envelope chokepoint both sides + `// @ts-check`) committed; 4c (per-screen state machines) and 4d (state×event/fuzz/monkey proofs) remain. F-002 containment still in place underneath.
+- Phase 4 (no-null/state machine): **in progress**. 4a (backend lifecycle machine: starting/ready/restarting/failed, deadline, persistent banner), 4b (response envelope chokepoint both sides + `// @ts-check`) and 4c (failed loads render as errors with retry, never as empty states — models/library/evaluation) committed; 4d (state×event/fuzz/monkey proofs) remains. F-002 containment still in place underneath.
 - Phase 5 (performance): baseline measured (routes p50/p95, cold start). No optimization changes made (no hot-path proof). History/runs p95 ~91 ms and cold start 11.5–14.6 s are the top measured costs to investigate next.
 - Phase 6 (production-readiness gate): partially evidenced (auth/CSP/env validation present). No CI/workflow changes.
 - Phase 7 (adversarial review): **not run** (subagent quota blocked). Self-review only — treat as unreviewed.
@@ -161,11 +161,27 @@ Contract: 2xx → `{ok: true, ...}`; ≥400 → `{ok: false, error: {code, messa
 
 
 
+## Step 4c — failed loads never masquerade as empty data (`00dcf55`)
+
+The class: a screen whose fetch failed rendered the **empty state** — hiding an outage behind misleading copy. Audit of all 10 screens (survey script + reading every load and render path): settings, history, projects, data already distinguish failure (reference patterns: `state.error` + Retry card, "Storage sizes were not loaded" + Refresh); evaluation's score cards offer an actionable run button. Three screens conflated:
+
+- **models** — `ensureCatalog` failure → "No models available right now." (no retry, no distinction).
+- **library** — `ensureItems` failure → "No saved models yet. **Finish a training run first.**" (false guidance: blames the user for a fetch failure).
+- **evaluation** — `completedRun()` failure → "No trained model yet. **Finish a training run first…**" (same false guidance).
+
+Fix (one shared primitive + per-screen flags): `h.loadErrorCard(copy)` in `helpers.js` (error-card, role=alert, `screen-reload` retry — which genuinely refetches because every cache stays unset on failure). Each screen records the failure (`catalogError`/`itemsError`/`runsError`), set on **both** a throw and a resolved non-200 envelope (the 4b shape), cleared on the next success; render falls back to the card only when the load failed, keeping the real empty state for genuinely-empty data. `ensureItems` now splits items/exports into independent try/catch (an exports failure no longer masks or gets masked by the items result).
+
+Harness realism: `emptyState` mirror now includes the copy (the real one does), so guidance assertions bite; `loadErrorCard` mirror matches the real button markup.
+
+Tests (written failing first — they rendered the misleading copy before the fix): failed catalog → error+retry not "No models available"; catalog error clears on later success; failed library load never says "Finish a training run first"; failed runs load (throw **and** 500 envelope) never blames the user; pin on the real `helpers.js` `loadErrorCard` (alert/retry/escaped). `AUDIT-01`'s stub gained the standard `ok()` its module now calls (assertion unchanged: run id 9).
+
+**Gates:** `check` PASS · `test:node` **59 pass / 0 fail** (+5) · `pytest` **361 passed** · `lint:python` PASS · `e2e:dev` **RESULT ALL PASS**.
+
 - F-003: fixed (raw detail no longer rendered; copy action provided).
-- F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states. (Partially narrowed: 4a constrains the backend lifecycle state, 4b constrains every cross-process payload shape — per-screen states remain open until 4c.)
+- F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states. (Partially narrowed: 4a constrains the backend lifecycle state, 4b constrains every cross-process payload shape, 4c makes load-failure a distinct visible state on the three screens that conflated it with empty — schema-validated per-screen state proper remains open.)
 - R-072 e2e:dev: **green as of step 3** (69/0); the baseline red was `seedRun` + the create/rename dead end + the pre-R-062 box check. Keep it green.
 - TD-06/TD-08 (P1) concurrency/recovery debt untouched.
-- Phase 4/5/6/7: 4a+4b done, 4c/4d open; Phase 5/6/7 untouched. This pass is a safe, evidence-backed **start**, not a certification.
+- Phase 4/5/6/7: 4a+4b+4c done, 4d open; Phase 5/6/7 untouched. This pass is a safe, evidence-backed **start**, not a certification.
 - No destructive actions taken; no deps changed; no CI changed.
 
 ## Honest summary

@@ -119,11 +119,29 @@ Evidence (dev e2e runs, logs in `C:\Users\arpan\AppData\Local\Temp\opencode\`):
 - Still failing on this machine (3 FAILs, consistent across reruns): `project created from the keyboard` (timeout even with Enter→confirm-click→direct-submit fallback; modal remains open / create not completing), `project renamed` (cascade from create failure), `next-step and computer cards visible without scrolling @1366x768` (`next:true, computer:false`) — layout/viewport issue, not R-072.
 - Not fixed to green: e2e:dev remains red. The create/rename failure persists despite fallbacks, which suggests the root cause is deeper than key dispatch timing (possible API/create path issue under e2e conditions) — needs focused debug with console/network capture.
 
-## Residual risks / what a human should review
+## Step 3 — tasks A/B/C resolved; e2e:dev green (2026-12-21)
+
+Evidence logs: `e2e_diag.log`, `e2e_a1.log`, `e2e_a2.log`, `e2e_a3.log` in `C:\Users\arpan\AppData\Local\Temp\opencode\`.
+
+**A — create/rename root cause (one experiment cycle, no fallbacks).** Instrumented run proved create *succeeded* (`modalOpen:false`, `activeId` set, project in `state.projects` **and** SQLite, API 200, zero console errors) while the e2e check still timed out → H1 (name collision), H2 (API/auth/CSP under e2e) and H3 (`submitCreate` bug) all refuted. Real cause (H4): `openDetail()` sets `state.detailId` and only an explicit `project-detail-close` clears it; `listSectionHtml` **replaces the whole list with the open detail**, so `'E2E Quiz'` never entered `innerText` (rename check failed the same way). This is also a product dead end: create while another detail is open → toast, but the new project is nowhere on screen. Fix in `app/ui/projects.js` (`submitCreate` success closes the open detail) + `CTL-PROJ-01`; test written failing first. Fallbacks (confirm-click, direct `submitCreate()`/`submitRename()`) removed; `waitFor` was already condition-polling. e2e 3 FAIL → 1 FAIL.
+
+**B — 1366x768 check (owner chose option 1: re-anchor to content).** Not a regression from this branch (no CSS/layout changes here; baseline log crashed at `seedRun` before ever reaching this check). Timeline: check added `e224936` (2026-12-12); `73d4ae1` (R-062, owner-directed, 2026-12-16) gave `#machine-card` `grid-row: span 2`, so its **box** stretches to the end of the projects-list row and cannot fit above a 768px fold. Measured: next card `{343→592}` fits; machine box `{346→987}` (219px below fold) but content is in view — label `{362→380}`, verdict `{384→461}`, primary action `{502→538}`. Check now asserts next-step card box + computer card label/verdict/primary action, with the R-062-vs-e224936 comment in the test; box rect still logged.
+
+**C — diagnostics copy in Simple mode.** Run-error help said "save a diagnostics bundle from Settings" while the Diagnostics panel only renders in Advanced (`settings.js` gate). Now mode-aware: Simple says "…switch to Advanced there first", both modes carry an `Open Settings` jump (`data-route="settings"`). Test asserts both variants.
+
+**Marker fix:** the `data` scroll marker waited for `'Drop a file here'`, which cannot appear once a file has been imported (import card hidden) — waited 30s × 3 viewports and never became true. Now waits for the screen's own page head (`Training data`).
+
+**Gates after step 3 (all green, this session):**
+- `npm run check` PASS · `npm run lint:python` PASS
+- `node --test` 3-file suite: **40 pass / 0 fail** (backend 7, uninstall 5, ui_logic 28; +CTL-PROJ-01, +diagnostics-reachability)
+- `.venv\Scripts\python.exe -m pytest -q -m "not slow"`: **353 passed, 2 deselected**
+- `npm run e2e:dev`: **RESULT ALL PASS — 69 PASS / 0 FAIL** (baseline: 27 PASS / 4 FAIL + seedRun crash); zero `timeout` lines.
+
+
 
 - F-003: fixed (raw detail no longer rendered; copy action provided).
 - F-005: no schema-validated renderer state; illegal states still representable in JS. F-002 contains crashes but not bad states.
-- R-072 e2e:dev is red at baseline (reproduced) — fix separately.
+- R-072 e2e:dev: **green as of step 3** (69/0); the baseline red was `seedRun` + the create/rename dead end + the pre-R-062 box check. Keep it green.
 - TD-06/TD-08 (P1) concurrency/recovery debt untouched.
 - Phase 4/5/6/7 of the mission are incomplete (see above). This pass is a safe, evidence-backed **start**, not a certification.
 - No destructive actions taken; no deps changed; no CI changed.

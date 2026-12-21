@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="docs/images/logo.png" alt="TuningSea Studio" width="96" />
-
 # TuningSea Studio
 
 **Train an AI model on your own data. On your own PC. No terminal.**

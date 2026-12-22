@@ -116,17 +116,6 @@ uv sync --locked --python 3.13.15
 npm start
 ```
 
-Checks:
-
-```bash
-npm run check          # syntax and static checks
-npm run test:node      # Node tests
-npm run test:python    # backend tests
-npm run lint:python
-npm run e2e:dev        # end-to-end tests against the dev build
-npm run e2e:packaged   # end-to-end tests against the installer build
-```
-
 Start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Other documents: [DESIGN](docs/DESIGN.md), [ROADMAP](docs/ROADMAP.md), [TECHNICAL_DEBT](docs/TECHNICAL_DEBT.md), [UI_SPEC](docs/UI_SPEC.md).
 
 ## Contributing

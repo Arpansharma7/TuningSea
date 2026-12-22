@@ -210,11 +210,16 @@ def _sanitize_hardware(payload: Any) -> dict[str, Any]:
     """Allowlist-extract the bundle-safe hardware summary (never raw paths)."""
     if not isinstance(payload, dict):
         payload = {}
-    gpu = payload.get("gpu") if isinstance(payload.get("gpu"), dict) else {}
-    machine_sense = payload.get("machine_sense") if isinstance(payload.get("machine_sense"), dict) else {}
-    ram = payload.get("ram") if isinstance(payload.get("ram"), dict) else {}
-    os_info = payload.get("os") if isinstance(payload.get("os"), dict) else {}
-    disk = payload.get("disk") if isinstance(payload.get("disk"), dict) else {}
+    gpu_raw = payload.get("gpu")
+    gpu: dict[str, Any] = gpu_raw if isinstance(gpu_raw, dict) else {}
+    machine_sense_raw = payload.get("machine_sense")
+    machine_sense: dict[str, Any] = machine_sense_raw if isinstance(machine_sense_raw, dict) else {}
+    ram_raw = payload.get("ram")
+    ram: dict[str, Any] = ram_raw if isinstance(ram_raw, dict) else {}
+    os_raw = payload.get("os")
+    os_info: dict[str, Any] = os_raw if isinstance(os_raw, dict) else {}
+    disk_raw = payload.get("disk")
+    disk: dict[str, Any] = disk_raw if isinstance(disk_raw, dict) else {}
     disk_summary: dict[str, Any] = {}
     for label in ("data_directory", "app_data", "model_cache"):
         entry = disk.get(label)

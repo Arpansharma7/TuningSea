@@ -282,6 +282,8 @@ def _iter_excel_pairs(path: Path) -> tuple[tuple[str, str], str, Iterator[tuple[
             "invalid_file", "This Excel file couldn't be opened. Check the file and try again."
         ) from exc
     sheet = workbook.active
+    if sheet is None:
+        raise DatasetImportError("empty_file", "This file is empty. Add at least one question and answer.")
     rows_iter = sheet.iter_rows(values_only=True)
     try:
         header = next(rows_iter)

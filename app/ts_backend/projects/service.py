@@ -122,7 +122,10 @@ def create_project(name: Any, goal: Any = "", dataset_stem: Any = None) -> dict[
                 "VALUES (?, ?, ?, ?, ?, 0)",
                 (display, goal_value, stem, now, now),
             )
-            project_id = int(cursor.lastrowid)
+            row_id = cursor.lastrowid
+            if row_id is None:
+                raise ProjectError("create_failed", "The project could not be created. Try again.")
+            project_id = int(row_id)
             conn.execute("COMMIT")
         except BaseException:
             if conn.in_transaction:
@@ -148,7 +151,10 @@ def auto_create_project_for_dataset(stem: str) -> dict[str, Any]:
                 "VALUES (?, '', ?, ?, ?, 0)",
                 (name, stem, now, now),
             )
-            project_id = int(cursor.lastrowid)
+            row_id = cursor.lastrowid
+            if row_id is None:
+                raise ProjectError("create_failed", "The project could not be created. Try again.")
+            project_id = int(row_id)
             conn.execute("COMMIT")
         except BaseException:
             if conn.in_transaction:

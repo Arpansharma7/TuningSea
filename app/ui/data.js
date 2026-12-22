@@ -275,7 +275,14 @@ window.TS = window.TS || {};
   }
 
   async function refreshDatasets(preferred) {
-    if (!api.available() || state.datasetsLoading) return;
+    if (state.datasetsLoading) return;
+    if (!api.available()) {
+      state.datasetsLoaded = true;
+      state.datasetsError = true;
+      state.datasets = [];
+      state.stats = null;
+      return;
+    }
     state.datasetsLoading = true;
     state.datasetsError = false;
     try {

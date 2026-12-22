@@ -11,7 +11,7 @@ window.TS = window.TS || {};
   const api = window.TS.api;
 
   const state = {
-    cache: null, storage: null, pendingDelete: null, pendingMove: null,
+    cache: null, storage: null, pendingDelete: null, pendingMove: null, storageError: false,
     reduceMotion: (() => { try { return localStorage.getItem('tuningsea-reduce-motion') === '1'; } catch { return false; } })(),
   };
   let tokenBusy = false;
@@ -50,7 +50,11 @@ window.TS = window.TS || {};
     const ov = state.storage;
     if (!ov) {
       return `<div class="label" style="margin-top:16px">Storage on this computer</div>
-        ${storageLoading ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes…</p>` : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`}`;
+        ${storageLoading
+          ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes...</p>`
+          : (state.storageError
+            ? h.loadErrorCard('Storage sizes could not be loaded. Check the local service and try again.')
+            : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`)}`;
     }
     const cats = ov.categories || {};
     const disk = (ov.disk && ov.disk.managed_root) || {};
@@ -214,8 +218,17 @@ window.TS = window.TS || {};
     storageInFlight = (async () => {
       try {
         const res = await api.storage();
-        if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
-      } catch { state.storage = null; }
+        if (api.ok(res) && res.data && res.data.categories) {
+          state.storage = res.data;
+          state.storageError = false;
+        } else {
+          state.storage = null;
+          state.storageError = true;
+        }
+      } catch {
+        state.storage = null;
+        state.storageError = true;
+      }
       finally { storageLoading = false; storageInFlight = null; }
       return state.storage;
     })();

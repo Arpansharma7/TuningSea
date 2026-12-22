@@ -247,6 +247,8 @@ window.TS = window.TS || {};
       body = `<p class="insight-loading">${h.dotMatrix('wave', V.loading || 'Loading')}${h.esc(V.loading || '')}</p>`;
     } else if (!state.datasets.length) {
       body = h.emptyState(V.noDatasets || '', V.noDatasetsBody || '');
+    } else if (!state.selectedStem) {
+      body = h.emptyState(V.pickDataset || 'Choose a dataset to see its details', V.pickDatasetBody || 'Select a dataset above, or upload a new one to see its measured details.');
     } else if (state.statsError) {
       body = `<div class="error-card" role="alert"><p>${h.esc(V.loadFailed || '')}</p>${h.button(V.refresh || '', 'dataset-refresh')}</div>`;
     } else if (state.statsLoading || !state.stats) {
@@ -291,9 +293,18 @@ window.TS = window.TS || {};
         state.datasets = res.data.datasets || [];
         state.datasetsLoaded = true;
         const active = window.TS.projects && typeof window.TS.projects.activeProject === 'function' ? window.TS.projects.activeProject() : null;
+        // Only auto-select a contextually relevant dataset (explicit pick/import
+        // or the active project's dataset). Never fall back to an arbitrary
+        // previously-uploaded dataset on app start.
         const wanted = preferred || state.selectedStem || (active && active.dataset_stem) || '';
-        state.selectedStem = state.datasets.some((d) => d.stem === wanted) ? wanted : (state.datasets[0] ? state.datasets[0].stem : '');
-        if (state.selectedStem) await loadStats(state.selectedStem);
+        state.selectedStem = (wanted && state.datasets.some((d) => d.stem === wanted)) ? wanted : '';
+        if (state.selectedStem) {
+          await loadStats(state.selectedStem);
+        } else {
+          state.stats = null;
+          state.statsError = false;
+          state.statsLoading = false;
+        }
       } else {
         state.datasetsError = true;
       }
@@ -440,8 +451,11 @@ window.TS = window.TS || {};
     }
     const V = insights();
     const loaded = state.datasetsLoaded || state.datasetsError;
-    const compact = Boolean(state.result) || state.datasets.length > 0;
-    const showInsights = compact || !loaded || state.datasetsError;
+    const hasDatasetContext = Boolean(state.result) || Boolean(state.selectedStem) || (state.datasetsLoaded && state.datasets.length > 0);
+    const compact = hasDatasetContext;
+    // Show insights when we have context or an error. Do not auto-show old
+    // dataset visualizations on app start before a relevant dataset is chosen.
+    const showInsights = hasDatasetContext || state.datasetsError;
     const action = compact
       ? h.button(state.showImport ? (V.uploadHide || 'Hide upload') : (V.uploadNew || 'Upload new set'), 'data-import-toggle')
       : loaded ? h.button('Import data', 'data-import-focus') : '';

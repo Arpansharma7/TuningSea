@@ -82,8 +82,6 @@ W.TS = W.TS || {};
     resumeTraining(jobId) { const desktop = bridge(); return desktop ? desktop.resumeTraining(jobId) : unavailable(); },
     trainingEstimate(payload) { const desktop = bridge(); return desktop && typeof desktop.trainingEstimate === 'function' ? desktop.trainingEstimate(payload) : Promise.resolve(null); },
     askModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.askModel(runId, prompt) : unavailable(); },
-    scoreRun(runId, split, metric) { const desktop = bridge(); return desktop ? desktop.scoreRun(runId, split, metric) : unavailable(); },
-    evaluationScores(runId) { const desktop = bridge(); return desktop ? desktop.evaluationScores(runId) : unavailable(); },
     chatModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.chatModel(runId, prompt) : unavailable(); },
     library(projectId) { const desktop = bridge(); return desktop ? desktop.library(projectId) : unavailable(); },
     startExport(runId, kind, idempotencyKey) { const desktop = bridge(); return desktop ? desktop.startExport(runId, kind, idempotencyKey) : unavailable(); },

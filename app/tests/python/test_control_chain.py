@@ -18,7 +18,7 @@ sys.path.insert(0, str(APP / "scripts"))
 
 import control_chain as cc  # noqa: E402
 
-KNOWN_PRELOAD_UNUSED: set[str] = set()  # AUDIT-09 fixed (spikeTraining removed)
+KNOWN_PRELOAD_UNUSED: set[str] = {"scoreRun", "evaluationScores"}  # UI scoring removed; backend/preload route kept
 KNOWN_ORPHAN_HANDLERS: set[str] = set()  # AUDIT-05 fixed
 KNOWN_UNRENDERED_IDS: set[str] = set()  # AUDIT-04 fixed
 KNOWN_API_NEVER_CALLED: set[str] = set()  # cleanup Part B: exportItem/hasToken/historyBest chains removed
@@ -96,10 +96,7 @@ def test_every_emitted_action_resolves_or_is_classified() -> None:
     chains, _reverse = cc.build_chains()
     by_action = {c.action: c for c in chains}
     # Spot-check the template-literal families that are easiest to mis-parse.
-    assert by_action["eval-score-"].status == "works"
-    assert {h.action for h in by_action["eval-score-"].handlers} == {
-        "eval-score-validation",
-        "eval-score-held_out",
-    }
+    # eval-score-* was intentionally removed (evaluation is chat-only now).
+    assert "eval-score-" not in by_action
     assert by_action["library-export:adapter:"].status == "works"
     assert by_action["route:runs"].status == "works"

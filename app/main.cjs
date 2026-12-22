@@ -400,10 +400,13 @@ ipcMain.handle('ts:request', async (event, payload) => {
     if (data.length > 1_000_000) throw new Error('invalid request body');
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
-  // Storage moves and evaluation can legitimately take minutes.
+  // Storage moves and evaluation can legitimately take minutes. Hardware
+  // detection can also be slow (nvidia-smi/WMI/torch probes on Windows).
   const timeoutMs = route.path.endsWith('/storage/location') || route.path.includes('/evaluation/')
     ? 1800_000
-    : route.path.includes('/datasets/') ? 120_000 : 30000;
+    : (route.path.includes('/datasets/') || route.path.includes('/system/hardware') || route.path.includes('/system/preflight'))
+      ? 120_000
+      : 30000;
   const resp = await fetch(url, {
     method: route.method,
     headers,

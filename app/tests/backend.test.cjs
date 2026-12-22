@@ -132,18 +132,12 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('dotMatrix') && app.includes('dh-matrix'), 'dot-matrix loader helper wired');
   const stylesSrc = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(stylesSrc.includes('.dh-matrix') && stylesSrc.includes('dh-matrix-on'), 'dot-matrix loader styles present');
-  // Evaluation/Library action rows: text left, buttons in their own column
-  // at the rightmost edge of the box, so buttons line up parallel down the
-  // card; the split score cards pair at span-6 so the grid row fills evenly.
+  // Evaluation is chat-only (automatic scoring UI removed).
   const evalSrc = fs.readFileSync(path.join(ui, 'evaluation.js'), 'utf8');
-  assert.ok(evalSrc.includes('<div class="action-row"'), 'scoring-method row uses the shared .action-row');
-  assert.ok(evalSrc.includes('class="action-buttons"'), 'scoring-method buttons sit in the right-hand action column');
-  assert.ok(!evalSrc.includes('eval-method'), 'the old left-packing .eval-method row is gone');
-  assert.ok(evalSrc.includes('<section class="card span-6">'), 'empty-state score cards pair across the grid (span-6)');
-  assert.ok(evalSrc.includes('<section class="card span-6"><div class="card-head">'), 'scored split cards pair at span-6 like the un-scored ones');
-  assert.ok(!evalSrc.includes('When your examples were imported, most were used for training'), 'evaluation explainer paragraph cut');
-  assert.ok(!evalSrc.includes('Run this to see how your trained model scores'), 'validation blurb condensed');
-  assert.ok(!evalSrc.includes('Validation examples can be checked again at any time, with either method.'), 'trailing meta condensed');
+  assert.ok(evalSrc.includes('Ask both models the same question'), 'evaluation keeps the side-by-side chat');
+  assert.ok(!evalSrc.includes('scoreCardHtml'), 'automatic score cards removed');
+  assert.ok(!evalSrc.includes('metricToggleHtml'), 'metric toggle removed');
+  assert.ok(!evalSrc.includes('eval-score-'), 'score actions removed from evaluation UI');
   assert.ok(stylesSrc.includes('.action-row') && stylesSrc.includes('justify-self: end'), 'shared action-row styles right-align the button column');
   // Library: the chat + export cards pair at span-6 under the saved-models
   // list, and their rows use the same right-aligned action column.

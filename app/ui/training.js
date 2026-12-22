@@ -22,7 +22,6 @@ window.TS = window.TS || {};
     samplePercent: 100,
     startAgain: null,  // pending Runs-form preset from history "Start again"
     showNewRunForm: false,  // revealed via the top New run button while a run is going on
-    loadError: false,
   };
 
   const TERMINAL = ['completed', 'failed', 'paused', 'stopped', 'interrupted'];
@@ -176,23 +175,16 @@ window.TS = window.TS || {};
     if (state.job && activeId != null && Number(state.job.project_id) !== Number(activeId)) {
       state.job = null;
     }
-    if (state.job) { state.loadError = false; return state.job; }
+    if (state.job) return state.job;
     try {
       const res = await api.trainingJobs(activeId == null ? undefined : activeId);
-      if (!api.ok(res)) throw new Error('jobs-load-failed');
       const jobs = (res.data && res.data.jobs) || [];
       state.jobs = jobs;
       if (jobs.length) {
         const fresh = await api.trainingJob(jobs[0].id);
-        if (!api.ok(fresh) || !fresh.data) throw new Error('job-load-failed');
-        state.job = fresh.data;
+        if (fresh.status === 200 && fresh.data) state.job = fresh.data;
       }
-      state.loadError = false;
-    } catch {
-      state.loadError = true;
-      state.jobs = [];
-      state.job = null;
-    }
+    } catch { /* backend restarting */ }
     return state.job;
   }
 
@@ -463,9 +455,6 @@ window.TS = window.TS || {};
   // Original Runs progress card, fed by the real latest job (or an honest empty state).
   function runsJobHtml(job) {
     if (!job) {
-      if (state.loadError) {
-        return h.loadErrorCard('Could not load your training runs. Check the local service and try again.');
-      }
       return `${h.emptyState('No training runs yet', 'Download a model, add data, then start a run from the form above or the Guided path.')}`;
     }
     const pct = pctOf(job);
@@ -519,7 +508,7 @@ window.TS = window.TS || {};
     return `<section class="card" id="runs-computer-card"><div class="label">Your computer</div>
           ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
           <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
-          <div class="meta">GPU usage and temperature — Coming soon.</div>` : '<p class="muted">Hardware check unavailable.</p>'}
+          <div class="meta">GPU usage and temperature — Coming soon.</div>` : '<p class="muted">Hardware unavailable.</p>'}
         </section>`;
   }
 
@@ -562,8 +551,8 @@ window.TS = window.TS || {};
           <div class="field" style="margin-top:10px"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
             ${(() => { const gq = (window.TS.models.goalOverrides ? window.TS.models.goalOverrides().quantization : '') || '4bit'; return `<option value="4bit" ${gq === '4bit' ? 'selected' : ''}>4-bit (recommended)</option><option value="8bit" ${gq === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option><option value="none" ${gq === 'none' ? 'selected' : ''}>None (most memory)</option>`; })()}
           </select></div>
-          ${window.TS.models.goalPresetText && window.TS.models.goalPresetText() ? `<div class="meta">Guided preset: ${h.esc(window.TS.models.goalPresetText())}. The memory-saving mode above overrides it for this run.</div>` : ''}
-          <div class="meta">Other settings follow your computer level's preset.</div>
+
+
           <div id="train-estimate" class="meta" role="status">${estimateCached}</div>
           <div id="train-error" class="meta" role="alert"></div>
           <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>
@@ -574,7 +563,7 @@ window.TS = window.TS || {};
           ${state.job ? `<div class="big">${losses.length ? losses[losses.length - 1].toFixed(3) : '—'}</div><div class="muted">Current loss ${h.info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
           <div class="metric"><div class="row"><span>Learning rate</span><span>${h.esc(state.job.preset.learning_rate)}</span></div></div>
           <div class="metric"><div class="row"><span>Pass through data</span><span>${h.esc(state.job.preset.epochs)} epochs (preset)</span></div></div>
-          <div class="metric"><div class="row"><span>Latest step ${h.info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${h.esc(state.job.current_step || 0)}</span></div></div>` : (state.loadError ? h.loadErrorCard('Could not load your training runs. Check the local service and try again.') : '<p class="muted">No runs yet — details appear here after a run starts.</p>')}
+          <div class="metric"><div class="row"><span>Latest step ${h.info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${h.esc(state.job.current_step || 0)}</span></div></div>` : '<p class="muted">No runs yet — details appear here after a run starts.</p>'}
         </section>
 `;
     const logSection = `<section class="card span-12"><details class="details"><summary>Detailed activity</summary><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></details></section>`;
@@ -589,7 +578,7 @@ window.TS = window.TS || {};
     const firstRow = showRun ? jobSection + detailsSection : formSection + computerSection;
     const topAction = showRun ? h.button('New run', 'train-new-run') : (state.job && state.showNewRunForm ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Follow active training, review recovery points, and pause safely.', topAction)}
+      ${h.pageHead('Training', 'Runs', 'Start, follow, and resume training.', topAction)}
       <div class="grid">
         ${firstRow}
         ${showRun ? richDetail + logSection : ''}

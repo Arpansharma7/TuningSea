@@ -124,7 +124,13 @@ window.TS = window.TS || {};
   }
 
   function finishBoot() {
-    initMode().then((settingsData) => {
+    initMode().then(async (settingsData) => {
+      // Preload quick data so the first screen renders with content instead of
+      // an empty/loading shell (do not wait for slow hardware detection).
+      await Promise.allSettled([
+        window.TS.projects && window.TS.projects.loadProjects ? window.TS.projects.loadProjects() : Promise.resolve(),
+        window.TS.training && window.TS.training.ensureJob ? window.TS.training.ensureJob() : Promise.resolve(),
+      ]);
       render();
       // First launch on this install: ask once where files should live
       // (default C: folder, or another drive) before anything downloads.
@@ -144,17 +150,16 @@ window.TS = window.TS || {};
     if (!health) {
       // A too-new data folder renders its own full-screen message; do not
       // cover it with the generic startup error.
-      if (tooNewMessage) { showBootError(); return; }
-      const phase = window.TS.machine.state.lifecycle.phase;
-      // During startup/restart the poll+watchdog own readiness; don't fail on
-      // a single early miss while the backend is still coming up.
-      if (phase === 'starting' || phase === 'restarting') return;
-      showBootError();
+      const phaseNow = window.TS.machine.state.lifecycle.phase;
+      if ((phaseNow === 'starting' || phaseNow === 'restarting') && !tooNewMessage) {
+        // Backend not ready yet; keep boot screen and let poll/watchdog own it.
+        return;
+      }
+      if (!tooNewMessage) showBootError();
       window.TS.machine.setPhase('failed', 'boot');
       return;
     }
-    // Health answered, but don't leave boot until a real API route is ready
-    // (avoids dismissing loading while backend is still warming up).
+    // Health answered, but don't leave boot until a real API route is ready.
     let settingsOk = false;
     try {
       const s = await api.getSettings();
@@ -167,10 +172,7 @@ window.TS = window.TS || {};
       window.TS.machine.setPhase('failed', 'boot');
       return;
     }
-    // The health poll is the ONLY thing that moves restarting -> ready.
-    const phase = window.TS.machine.state.lifecycle.phase;
-    if (phase === 'restarting') return;
-    if (phase !== 'ready') window.TS.machine.setPhase('ready', 'boot');
+    window.TS.machine.setPhase('ready', 'boot');
     dismissBoot();
     finishBoot();
   }
@@ -181,17 +183,11 @@ window.TS = window.TS || {};
     window.TS.machine.setPhase('restarting', 'boot-retry');
     try {
       await api.restartBackend();
-      // IPC success: do nothing else. The health poll is the only source of ready.
-    } catch {
-      if (window.TS.machine.state.lifecycle.phase === 'restarting') {
-        window.TS.machine.setPhase('failed', 'boot-retry-error');
-      }
-      if (btn) btn.disabled = false;
-      // Show boot error only when we actually failed.
-      if (!tooNewMessage) showBootError();
-      return;
-    }
-    // Leave the button disabled; pollHealth() will dismiss boot on ready.
+      window.TS.machine.invalidateAll();
+      if (window.TS.settings) window.TS.settings.invalidate();
+    } catch { /* stay in the error state */ }
+    if (btn) btn.disabled = false;
+    await bootGate();
   }
 
   // First-run location wizard: only mark checked after settings actually
@@ -218,7 +214,6 @@ window.TS = window.TS || {};
     currentRoute: () => currentRoute,
     initMode,
     checkFirstRunWizard,
-    finishBoot,
   };
 
   document.addEventListener('click', (e) => {
@@ -262,8 +257,6 @@ window.TS = window.TS || {};
       window.TS.evaluation.ask(runId, prompt);
       return;
     }
-
-
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
     if (action === 'history-retry') { window.TS.history.refresh(); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
@@ -281,15 +274,7 @@ window.TS = window.TS || {};
     if (action === 'diagnostics-save') { window.TS.history.saveDiagnostics(); return; }
     if (action === 'guided-goto-projects') { navigate('projects'); return; }
     if (action === 'project-new') { if (window.TS.projects) window.TS.projects.openNewProject(); return; }
-    if (action === 'project-change') {
-      if (window.TS.projects && typeof window.TS.projects.openPicker === 'function') { window.TS.projects.openPicker(); return; }
-      navigate('projects');
-      return;
-    }
-    if (action.startsWith('project-pick:')) {
-      if (window.TS.projects) window.TS.projects.pickProject(Number(action.slice('project-pick:'.length)));
-      return;
-    }
+    if (action === 'project-change') { navigate('projects'); return; }
     if (action === 'project-create-confirm') { if (window.TS.projects) window.TS.projects.submitCreate(); return; }
     if (action === 'project-rename-confirm') { if (window.TS.projects) window.TS.projects.submitRename(); return; }
     if (action === 'project-dialog-cancel') { if (window.TS.projects) window.TS.projects.closeDialog(); return; }
@@ -440,7 +425,6 @@ window.TS = window.TS || {};
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
     if (action === 'storage-refresh') {
       window.TS.settings.state.storage = null;
-      window.TS.settings.state.storageError = false;
       window.TS.settings.loadStorage().then(() => {
         if (window.TS.shell.currentRoute() === 'settings') window.TS.settings.renderSettings();
       });

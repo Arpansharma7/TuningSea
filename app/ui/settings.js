@@ -11,7 +11,7 @@ window.TS = window.TS || {};
   const api = window.TS.api;
 
   const state = {
-    cache: null, storage: null, pendingDelete: null, pendingMove: null, storageError: false,
+    cache: null, storage: null, pendingDelete: null, pendingMove: null,
     reduceMotion: (() => { try { return localStorage.getItem('tuningsea-reduce-motion') === '1'; } catch { return false; } })(),
   };
   let tokenBusy = false;
@@ -50,11 +50,7 @@ window.TS = window.TS || {};
     const ov = state.storage;
     if (!ov) {
       return `<div class="label" style="margin-top:16px">Storage on this computer</div>
-        ${storageLoading
-          ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes...</p>`
-          : (state.storageError
-            ? h.loadErrorCard('Storage sizes could not be loaded. Check the local service and try again.')
-            : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`)}`;
+        ${storageLoading ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes…</p>` : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`}`;
     }
     const cats = ov.categories || {};
     const disk = (ov.disk && ov.disk.managed_root) || {};
@@ -136,32 +132,32 @@ window.TS = window.TS || {};
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
     return `<div class="page settings-page">
-      ${h.pageHead('App preferences', 'Settings', 'Manage this computer and where TuningSea stores your work.')}
+      ${h.pageHead('App preferences', 'Settings', 'This computer and local storage.')}
       <div class="grid">
         <section class="card span-8">
           <div class="label">Mode</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Guided (Simple): the step-by-step path. Advanced: every option on one screen.</span>
+            <span class="muted">Step-by-step or full controls.</span>
             <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
           </div>
           <div class="label" style="margin-top:14px">Appearance</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Dark or light theme.</span>
+            <span class="muted">Choose a look.</span>
             <span>${themeSwitch}</span>
           </div>
           ${mode === 'simple' ? `<div class="label" style="margin-top:14px">When TuningSea opens</div>
           <div class="row" style="margin:10px 0">
-            <span class="muted">Show this screen first.</span>
+            <span class="muted">Show on launch.</span>
             <span>${h.button('Projects', 'start-route-projects', startRoute === 'projects' ? 'small' : 'ghost small')} ${h.button('Guided', 'start-route-guided', startRoute === 'guided' ? 'small' : 'ghost small')}</span>
           </div>
-          <div class="setting-row"><div><div class="item-title">Reduce motion</div><div class="muted">Turn off the animated waves and shimmer.</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
+          <div class="setting-row"><div><div class="item-title">Reduce motion</div><div class="muted">Turn off animated effects.</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
           ${mode === 'advanced' ? `<div class="label" style="margin-top:14px">Privacy and reliability</div>
           ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
           ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
           ${privacyRow('Save recovery points automatically', 'Save training progress so interrupted runs can resume.')}
           ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}` : ''}
           ${mode === 'advanced' && hasGatedModel ? `<div class="label" style="margin-top:14px">Hugging Face token</div>
-          <div class="meta">Some models need permission from Hugging Face. Create a token at huggingface.co/settings/tokens and paste it here. It is stored encrypted and never shown again.</div>
+          <div class="meta">Optional. Needed for gated Hugging Face models. Stored encrypted.</div>
           <div class="row" style="margin-top:8px"><span class="field" style="flex:1"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
           <div class="meta" id="token-status"></div>` : ''}
           <div class="label" style="margin-top:14px">Storage location</div>
@@ -175,7 +171,7 @@ window.TS = window.TS || {};
           <div style="margin-top:12px">${h.button('Save storage location', 'settings-save')}</div>
           ${mode === 'advanced' ? `<div class="label" style="margin-top:16px">Checkpoints after a run finishes</div>
           <div class="row" style="margin:8px 0">
-            <span class="muted">Older checkpoints take gigabytes. Keeping only the last frees space after each run; the trained adapter is always kept.</span>
+            <span class="muted">Save space. The trained adapter is always kept.</span>
             <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
           </div>
           <div id="settings-storage">${storagePanelHtml()}</div>` : ''}
@@ -218,17 +214,8 @@ window.TS = window.TS || {};
     storageInFlight = (async () => {
       try {
         const res = await api.storage();
-        if (api.ok(res) && res.data && res.data.categories) {
-          state.storage = res.data;
-          state.storageError = false;
-        } else {
-          state.storage = null;
-          state.storageError = true;
-        }
-      } catch {
-        state.storage = null;
-        state.storageError = true;
-      }
+        if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
+      } catch { state.storage = null; }
       finally { storageLoading = false; storageInFlight = null; }
       return state.storage;
     })();
@@ -268,8 +255,13 @@ window.TS = window.TS || {};
         if (api.ok(cat) && cat.data) hasGatedModel = (cat.data.models || []).some((m) => m.gated);
       } catch { /* no gated models assumed */ }
       if (h.isStale(generation)) return;
-      await window.TS.machine.ensureHardware().catch(() => null);
-      if (h.isStale(generation)) return;
+      // Don't block page render on slow hardware detection.
+      if (!window.TS.machine.state.hardware) {
+        void window.TS.machine.ensureHardware().then(() => {
+          if (h.isStale(generation)) return;
+          if (window.TS.shell && window.TS.shell.currentRoute() === 'settings') window.TS.shell.render('settings');
+        }).catch(() => null);
+      }
       storagePromise = ((window.TS.guided && window.TS.guided.state.mode) || 'simple') === 'advanced' ? loadStorage() : null;
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
     } catch (err) {

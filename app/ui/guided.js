@@ -114,8 +114,14 @@ window.TS = window.TS || {};
       const health = await window.TS.machine.ensureHealth();
       if (h.isStale(generation)) return;
       if (!health) throw new Error('backend not ready');
-      const hw = await window.TS.machine.ensureHardware();
-      if (h.isStale(generation)) return;
+      let hw = window.TS.machine.state.hardware;
+      if (!hw) {
+        view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
+          `<section class="card span-12"><div class="label">Your computer</div><p class="muted">${h.dotMatrix('think', 'Checking')} Checking your computer...</p></section>`);
+        h.finishRender(view);
+        try { hw = await window.TS.machine.ensureHardware(); } catch { hw = null; }
+        if (h.isStale(generation)) return;
+      }
       if (!hw) {
         view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
           `<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`);
@@ -129,7 +135,6 @@ window.TS = window.TS || {};
         view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
           `<section class="card span-12 message-screen">
             <h1 class="simple-verdict"><span class="light-dot light-yellow" aria-hidden="true"></span>${h.esc(S.gettingReadyTitle || 'Getting your computer ready')}</h1>
-            <p>${h.esc(S.gettingReadyBody || '')}</p>
             <p class="muted">${h.esc(specs)}</p>
             <div id="runtime-panel">${window.TS.runtime.panelHtml()}</div>
             <details class="details"><summary>${h.esc(S.showDetails || 'Show technical details')}</summary>

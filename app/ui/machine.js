@@ -87,13 +87,15 @@ window.TS = window.TS || {};
   }
 
   async function pollHealth() {
-    if (state.lifecycle.phase !== 'restarting') return;
-    state.health = null; // never trust a cached answer while restarting
+    const phase = state.lifecycle.phase;
+    if (phase !== 'restarting' && phase !== 'starting') return;
+    state.health = null; // never trust a cached answer while starting/restarting
     let health = null;
     try { health = await ensureHealth(); } catch { health = null; }
-    if (state.lifecycle.phase !== 'restarting') return;
+    const current = state.lifecycle.phase;
+    if (current !== 'restarting' && current !== 'starting') return;
     if (health) {
-      // The health poll is the ONLY thing that moves restarting -> ready.
+      // The health poll moves starting/restarting -> ready.
       if (!setPhase('ready', 'health')) return;
       // The exit path cleared every screen's state: refill from scratch.
       invalidateAll();
@@ -151,7 +153,16 @@ window.TS = window.TS || {};
     disarmTimers();
     if (ARMED_PHASES.includes(next)) {
       scheduleWatchdog();
-      if (next === 'restarting') schedulePoll();
+      // Poll for both starting and restarting so a slow backend startup is
+      // detected instead of giving up on the first health check.
+      if (next === 'restarting' || next === 'starting') schedulePoll();
+    }
+    // If startup timed out while the boot screen is still visible, reveal the
+    // boot error so the user is not stuck on a loading screen.
+    if (next === 'failed' && typeof document.getElementById === 'function') {
+      const boot = document.getElementById('boot-screen');
+      const bootErr = document.getElementById('boot-error');
+      if (boot && bootErr) bootErr.hidden = false;
     }
     syncBanner();
     return true;
@@ -162,7 +173,7 @@ window.TS = window.TS || {};
   // 'failed' on the deadline instead of hanging forever (found by CTL-BE-04).
   if (ARMED_PHASES.includes(state.lifecycle.phase)) {
     scheduleWatchdog();
-    if (state.lifecycle.phase === 'restarting') schedulePoll();
+    if (state.lifecycle.phase === 'restarting' || state.lifecycle.phase === 'starting') schedulePoll();
   }
 
   async function ensureHealth() {

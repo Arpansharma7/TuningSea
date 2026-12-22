@@ -144,11 +144,13 @@ window.TS = window.TS || {};
     if (!health) {
       // A too-new data folder renders its own full-screen message; do not
       // cover it with the generic startup error.
-      if (!tooNewMessage) showBootError();
-      // Do not clobber a restarting poll-owned transition.
-      if (window.TS.machine.state.lifecycle.phase !== 'restarting') {
-        window.TS.machine.setPhase('failed', 'boot');
-      }
+      if (tooNewMessage) { showBootError(); return; }
+      const phase = window.TS.machine.state.lifecycle.phase;
+      // During startup/restart the poll+watchdog own readiness; don't fail on
+      // a single early miss while the backend is still coming up.
+      if (phase === 'starting' || phase === 'restarting') return;
+      showBootError();
+      window.TS.machine.setPhase('failed', 'boot');
       return;
     }
     // The health poll is the ONLY thing that moves restarting -> ready.

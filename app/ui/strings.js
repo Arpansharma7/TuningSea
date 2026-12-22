@@ -266,6 +266,13 @@ window.STRINGS = {
     errorBody: 'TuningSea could not start its local service. Check the app files, then try again.',
     retry: 'Try again',
   },
+  // Backend lifecycle banner (Phase 4a): shown while the local service is
+  // restarting or has stopped, until it answers again.
+  backendState: {
+    restarting: 'Restarting the local service…',
+    failed: 'The local service stopped. Your work is saved on this computer.',
+    retry: 'Restart local service',
+  },
   // Theme switch (Settings > Appearance): one pill switch, two icons.
   theme: {
     toLight: 'Switch to light theme',

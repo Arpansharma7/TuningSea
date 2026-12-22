@@ -361,7 +361,10 @@ def _backfill_projects(conn: sqlite3.Connection) -> None:
             "VALUES (?, '', ?, ?, ?, 0)",
             (name, stem, created, created),
         )
-        conn.execute("UPDATE runs SET project_id = ? WHERE dataset_stem = ?", (int(cursor.lastrowid), stem))
+        row_id = cursor.lastrowid
+        if row_id is None:
+            raise RuntimeError("project migration insert did not return an id")
+        conn.execute("UPDATE runs SET project_id = ? WHERE dataset_stem = ?", (int(row_id), stem))
     conn.execute(
         "UPDATE exports SET project_id = (SELECT project_id FROM runs WHERE runs.id = exports.run_id)"
     )

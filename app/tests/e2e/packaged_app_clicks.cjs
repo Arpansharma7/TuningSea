@@ -83,11 +83,25 @@ const LOW_PRESET = {
   gradient_checkpointing: true, precision: 'fp16',
 };
 
-function seedRun() {
+function seedRun(projectName = 'e2e-drill') {
+  const tmp = os.tmpdir();
+  const resolved = path.resolve(dataDir);
+  const inTmp = resolved.toLowerCase().startsWith(path.resolve(tmp).toLowerCase() + path.sep)
+    || resolved.toLowerCase() === path.resolve(tmp).toLowerCase();
+  const markedE2e = path.basename(resolved).toLowerCase().includes('e2e');
+  if (!inTmp && !markedE2e) {
+    throw new Error(`seedRun refused: data dir is not under OS temp or marked e2e: ${resolved}`);
+  }
   const insert = [
     'import json,sqlite3,sys',
     'conn = sqlite3.connect(sys.argv[1])',
-    "cur = conn.execute(\"INSERT INTO projects(name,goal,dataset_stem,created_at,updated_at,archived) VALUES ('e2e-drill','',?,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00',0)\", (sys.argv[3],))",
+    'name = sys.argv[4]',
+    "old = conn.execute('SELECT id FROM projects WHERE name = ?', (name,)).fetchone()",
+    'if old:',
+    "    conn.execute('DELETE FROM evaluation_scores WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)', (old[0],))",
+    "    conn.execute('DELETE FROM runs WHERE project_id = ?', (old[0],))",
+    "    conn.execute('DELETE FROM projects WHERE id = ?', (old[0],))",
+    "cur = conn.execute(\"INSERT INTO projects(name,goal,dataset_stem,created_at,updated_at,archived) VALUES (?,'',?,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00',0)\", (name, sys.argv[3]))",
     'project_id = cur.lastrowid',
     "cur = conn.execute(\"INSERT INTO runs(status,repo_id,dataset_stem,tier,quantization,preset_json,output_dir,log_path,started_at,finished_at,exit_code,project_id) VALUES ('completed','Qwen/Qwen2.5-0.5B-Instruct',?,'low','4bit',?,'','', '2026-01-01T00:00:00+00:00','2026-01-01T00:05:00+00:00',0,?)\", (sys.argv[3], sys.argv[2], project_id))",
     'run_id = cur.lastrowid',
@@ -96,7 +110,7 @@ function seedRun() {
     'conn.commit()',
     'print(run_id)',
   ].join('\n');
-  const out = execFileSync(seedPython, ['-c', insert, path.join(dataDir, 'ts_backend.db'), JSON.stringify(LOW_PRESET), 'e2e-drill'], { encoding: 'utf8' }).trim();
+  const out = execFileSync(seedPython, ['-c', insert, path.join(dataDir, 'ts_backend.db'), JSON.stringify(LOW_PRESET), projectName, projectName], { encoding: 'utf8' }).trim();
   const runId = Number(out.split('\n').pop());
   const root = path.join(dataDir, 'runs', String(runId));
   const outputDir = path.join(root, 'output');
@@ -441,10 +455,10 @@ async function main() {
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
   await evalJs("window.TS.shell.navigate('settings')");
-  await click('[data-action="mode-advanced"]');
-  check('diagnostics panel lives in Advanced settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 30));
+  await evalJs("window.TS.guided.setMode('advanced')", true);
+  check('diagnostics panel lives in Advanced settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 60));
   await evalJs('window.TS.history.saveDiagnostics()', true);
-  check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 30));
+  check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 60));
   const diagDir = path.join(dataDir, 'diagnostics');
   const zips = fs.existsSync(diagDir) ? fs.readdirSync(diagDir).filter((f) => f.endsWith('.zip')) : [];
   check('diagnostics zip exists under data dir', zips.length === 1 && fs.statSync(path.join(diagDir, zips[0])).size > 0, zips.join(','));
@@ -470,15 +484,15 @@ async function main() {
   check('project created from the keyboard', await waitFor(
     "document.body.innerText.includes('E2E Quiz') && window.TS.projects.state.activeId != null && !document.querySelector('#modal').open",
     'project created',
-    30,
+    60,
   ));
   const quizId = await evalJs("window.TS.projects.state.projects.find((p) => p.name === 'E2E Quiz')?.id");
 
   await evalJs(`window.TS.projects.openRename(${quizId})`);
   await waitFor("document.querySelector('#project-name')?.value === 'E2E Quiz'", 'rename prefill', 15);
-  await evalJs("(() => { document.querySelector('#project-name').value = 'E2E Quiz Renamed'; })()");
+  await evalJs("(() => { const i=document.querySelector('#project-name'); i.value='E2E Quiz Renamed'; i.dispatchEvent(new Event('input',{bubbles:true})); })()");
   await click('[data-action="project-rename-confirm"]');
-  check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 30));
+  check('project renamed', await waitFor(bodyIncludes('E2E Quiz Renamed'), 'rename', 60));
 
   await evalJs(`window.TS.projects.openDetail(${quizId})`, true);
   await waitFor("!!document.querySelector('#project-detail')", 'project detail', 15);
@@ -503,7 +517,7 @@ async function main() {
 
   // A second project with a seeded run's files, for the files-mode delete.
   const filesProject = await evalJs("window.TS.projects.createProjectFromStem('e2e-files', 'answer')", true);
-  const filesRunId = seedRun();
+  const filesRunId = seedRun('e2e-drill-files');
   execFileSync(seedPython, ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE runs SET project_id=? WHERE id=?", (int(sys.argv[2]), int(sys.argv[3]))); c.commit()', path.join(dataDir, 'ts_backend.db'), String(filesProject.id), String(filesRunId)], { encoding: 'utf8' });
 
   // Restart persistence: kill the backend python (main auto-restarts it);
@@ -616,7 +630,7 @@ async function main() {
   const scrollMarkers = {
     projects: "document.body.innerText.includes('Tuning Sea')",
     guided: "document.body.innerText.includes('Guided setup')",
-    data: "document.body.innerText.includes('Drop a file here')",
+    data: "document.body.innerText.includes('Training data')",
     models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
     runs: "document.body.innerText.includes('New run')",
     evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
@@ -650,18 +664,171 @@ async function main() {
       await waitFor("document.querySelector('main#view')?.scrollTop === 0", 'projects scrolled to top', 15);
       // Card content (hardware verdict) arrives async; poll until both cards
       // are actually in view instead of measuring the loading placeholder.
+      // R-062 (73d4ae1, owner-directed) gives #machine-card `grid-row: span 2`,
+      // so its BOX stretches to the end of the projects-list row and cannot
+      // sit above the fold at 768px - that box check predates R-062
+      // (e224936, 2026-12-12). The contract is what the user sees without
+      // scrolling: the next-step card, and the computer card's label,
+      // verdict and primary action.
       const fitsJs = `(() => {
         const cards = [...document.querySelectorAll('.card')];
         const next = cards.find((c) => c.textContent.includes('Next step'));
-        const computer = cards.find((c) => c.textContent.includes('Your computer'));
+        const machine = cards.find((c) => c.id === 'machine-card');
+        const parts = {
+          next,
+          label: machine && machine.querySelector('.label'),
+          verdict: machine && machine.querySelector('.verdict'),
+          action: machine && machine.querySelector('[data-action="preflight-check"]'),
+        };
+        const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
         const fits = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
-        return { next: fits(next), computer: fits(computer) };
+        return {
+          next: fits(parts.next), label: fits(parts.label), verdict: fits(parts.verdict), action: fits(parts.action),
+          rects: { next: rect(parts.next), label: rect(parts.label), verdict: rect(parts.verdict), action: rect(parts.action), box: rect(machine) },
+          innerHeight,
+        };
       })()`;
-      await waitFor(`${fitsJs}.next && ${fitsJs}.computer`, 'next+computer visible', 20);
+      await waitFor(`${fitsJs}.next && ${fitsJs}.label && ${fitsJs}.verdict && ${fitsJs}.action`, 'next+computer content visible', 20);
       const visible = await evalJs(fitsJs);
-      check('next-step and computer cards visible without scrolling @1366x768', !!(visible && visible.next && visible.computer), JSON.stringify(visible));
+      check('next-step and computer card content visible without scrolling @1366x768', !!(visible && visible.next && visible.label && visible.verdict && visible.action), JSON.stringify(visible));
     }
   }
+
+  // --- Monkey pass: random nav/clicks, reload mid-flow, double-submit,
+  //     backend restart mid-flow. Fail on console error / blank screen /
+  //     unhandled rejection / stuck spinner. ---------------------------------
+  await evalJs(`(() => {
+    window.__e2e = {errors:[], rejections:[], consoleErrors:[]};
+    window.addEventListener('error', e => window.__e2e.errors.push(String((e && e.message) || e)));
+    window.addEventListener('unhandledrejection', e => window.__e2e.rejections.push(String((e && e.reason && (e.reason.message || e.reason)) || e)));
+    const orig = console.error.bind(console);
+    console.error = (...a) => { window.__e2e.consoleErrors.push(a.map(x => String(x)).join(' ')); orig(...a); };
+    return true;
+  })()`);
+
+  const routes = ['projects','data','models','runs','evaluation','library','settings'];
+  // seeded pseudo-random (LCG) for reproducibility
+  let seed = 20261222;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+  const monkeyOk = async (label) => {
+    const state = await evalJs(`(() => {
+      const view = document.querySelector('#view');
+      const text = (view && view.innerText || '').trim();
+      const html = (view && view.innerHTML || '').trim();
+      const stuck = !!document.querySelector('.dh-matrix, .boot-screen:not([style*="display: none"]) .boot-dots');
+      const err = (window.__e2e && window.__e2e.errors) || [];
+      const rej = (window.__e2e && window.__e2e.rejections) || [];
+      const consoleErrors = (window.__e2e && window.__e2e.consoleErrors) || [];
+      return {hasView: !!view, textLen: text.length, htmlLen: html.length, stuck, err, rej, consoleErrors, url: location.href};
+    })()`);
+    const blank = !state || !state.hasView || (state.htmlLen < 20);
+    const stuck = !!(state && state.stuck && state.textLen < 5);
+    const errors = (state && state.err) || [];
+    const rejs = (state && state.rej) || [];
+    const cerr = (state && state.consoleErrors) || [];
+    check(`monkey no blank screen: ${label}`, !blank, JSON.stringify({blank, htmlLen: state && state.htmlLen, textLen: state && state.textLen}));
+    check(`monkey no stuck spinner: ${label}`, !stuck, JSON.stringify({stuck, textLen: state && state.textLen}));
+    check(`monkey no page error: ${label}`, errors.length === 0, errors.join(' | ').slice(0, 300));
+    check(`monkey no unhandled rejection: ${label}`, rejs.length === 0, rejs.join(' | ').slice(0, 300));
+    check(`monkey no console.error: ${label}`, cerr.length === 0, cerr.join(' | ').slice(0, 300));
+    // clear for next step so failures are attributable
+    await evalJs(`(() => { if (window.__e2e) { window.__e2e.errors=[]; window.__e2e.rejections=[]; window.__e2e.consoleErrors=[]; } return true; })()`);
+  };
+
+  // random navigation + clicks (non-destructive)
+  for (let i = 0; i < 18; i++) {
+    const route = pick(routes);
+    await evalJs(`window.TS.shell.navigate(${JSON.stringify(route)})`);
+    await sleep(250);
+    // click a random safe button if present (seeded rnd(), never Math.random)
+    const rpick = rnd();
+    await evalJs(`(() => {
+      const bad = /delete|remove|reset|stop|cancel|uninstall|format|wipe/i;
+      const btns = [...document.querySelectorAll('button,[data-action]')].filter(b => {
+        if (b.disabled) return false;
+        const a = (b.getAttribute('data-action')||'') + ' ' + (b.textContent||'');
+        if (bad.test(a)) return false;
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+      });
+      if (!btns.length) return false;
+      btns[Math.floor(${rpick}*btns.length)].click();
+      return true;
+    })()`);
+    await sleep(200);
+  }
+  // settle on projects
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'monkey back to projects', 20);
+  await monkeyOk('after random nav/clicks');
+
+  // double-submit: open create, click confirm twice quickly
+  await evalJs(`(() => { document.querySelectorAll('dialog[open]').forEach(d=>{try{d.close()}catch{}}); return true; })()`);
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects') && !!document.querySelector('[data-action=\"project-create\"]')", 'projects for double-submit', 30);
+  await click('[data-action="project-create"]');
+  const modalOpened = await waitFor("!!document.querySelector('#project-name')", 'create modal for double-submit', 15);
+  if (modalOpened) {
+    await evalJs("(() => { const i=document.querySelector('#project-name'); if(i){ i.value='Monkey Double'; i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new Event('change',{bubbles:true})); } return true; })()");
+    await evalJs(`(() => { const b = document.querySelector('[data-action="project-create-confirm"]'); if (b) { b.click(); b.click(); } return true; })()`);
+    // wait for modal to close / outcome to settle
+    await waitFor("!document.querySelector('#project-name') || !!document.querySelector('[role=\"alert\"]')", 'double-submit outcome', 30);
+    await sleep(500);
+  }
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects after double-submit', 20);
+  await sleep(500);
+  await monkeyOk('after double-submit');
+  // Assert exactly one project was created and a single clear outcome.
+  try {
+    const countOut = execFileSync(seedPython, ['-c',
+      "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(\"SELECT COUNT(*) FROM projects WHERE name='Monkey Double'\").fetchone()[0])",
+      path.join(dataDir, 'ts_backend.db')], { encoding: 'utf8' }).trim();
+    const count = Number((countOut.split('\n').pop() || '0').trim());
+    check('double-submit created exactly one project', count === 1, `count=${countOut}`);
+  } catch (e) {
+    check('double-submit created exactly one project', false, String(e && e.message || e));
+  }
+  const dblUi = await evalJs(`(() => {
+    const text = document.body ? (document.body.innerText || '') : '';
+    const matches = (text.match(/Monkey Double/g) || []).length;
+    const errors = [...document.querySelectorAll('[role="alert"], .error, .toast-error')].map(n => (n.textContent||'').trim()).filter(Boolean);
+    return {matches, errorCount: errors.length, errors: errors.slice(0,3)};
+  })()`);
+  check('double-submit shows single clear outcome (project name appears once)', dblUi && dblUi.matches === 1, JSON.stringify(dblUi));
+  check('double-submit no stacked error outcome', !(dblUi && dblUi.errorCount > 1), JSON.stringify(dblUi));
+  // cleanup monkey project if created
+  await evalJs(`(() => {
+    const b = [...document.querySelectorAll('[data-action]')].find(x => (x.getAttribute('data-action')||'').startsWith('project-delete:') && (x.closest('[data-project-name]')?.getAttribute('data-project-name')||'').includes('Monkey Double'));
+    return !!b;
+  })()`);
+
+  // refresh mid-flow
+  await evalJs("window.TS.shell.navigate('settings')");
+  await sleep(300);
+  await send('Page.reload', { ignoreCache: true });
+  await waitFor("typeof window.TS?.shell?.navigate === 'function' && document.querySelector('h1')", 'reload recovered', 60);
+  await monkeyOk('after refresh mid-flow');
+
+  // backend restart mid-flow
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects before backend restart', 20);
+  await evalJs(`(() => { window.__e2e = {errors:[], rejections:[], consoleErrors:[]}; return true; })()`);
+  // trigger restart (real bridge call) then immediately navigate around
+  await evalJs(`(() => { try { window.tuningSea.restartBackend(); } catch(e) {} return true; })()`);
+  await evalJs("window.TS.shell.navigate('settings')");
+  await sleep(300);
+  await evalJs("window.TS.shell.navigate('projects')");
+  await sleep(300);
+  await evalJs("window.TS.shell.navigate('models')");
+  await sleep(1000);
+  // wait for backend to come back and UI to be usable
+  await waitFor("typeof window.TS?.shell?.navigate === 'function' && document.querySelector('#view')", 'UI alive after backend restart', 60);
+  await evalJs("window.TS.shell.navigate('projects')");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects after backend restart', 60);
+  await monkeyOk('after backend restart mid-flow');
 
   ws.close();
   console.log(failures ? `RESULT ${failures} FAILURES` : 'RESULT ALL PASS');

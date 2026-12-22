@@ -538,7 +538,10 @@ def start_export(run_id: Any, kind: Any, idempotency_key: Any) -> dict[str, Any]
                     else None,
                 ),
             )
-            export_id = int(cursor.lastrowid)
+            row_id = cursor.lastrowid
+            if row_id is None:
+                raise sqlite3.IntegrityError("export insert did not return an id")
+            export_id = int(row_id)
             staging = exports_dir() / ".staging" / f"export-{export_id}"
             log_path = exports_dir() / "logs" / f"export-{export_id}.log"
             conn.execute(
@@ -641,9 +644,12 @@ def library_items(project_id: int | None = None) -> list[dict[str, Any]]:
                 "template": model.get("template"),
                 "dataset_stem": run["dataset_stem"],
                 "project_id": run.get("project_id"),
-                "project_name": project_names.get(int(run.get("project_id")))
-                if isinstance(run.get("project_id"), int)
-                else None,
+                "project_name": (
+                    project_names.get(int(run_project_id))
+                    if isinstance((run_project_id := run.get("project_id")), int)
+                    and not isinstance(run_project_id, bool)
+                    else None
+                ),
                 "tier": run["tier"],
                 "quantization": run["quantization"],
                 "started_at": run.get("started_at"),

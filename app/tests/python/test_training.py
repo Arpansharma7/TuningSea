@@ -123,13 +123,26 @@ def test_CTL_TRAIN_02_stop_callback_sets_should_save_and_should_training_stop(tm
     assert hasattr(callback, "on_init_end")
     assert callable(callback.on_init_end)
     control = Control()
+    # Call a range of Trainer hooks to prove we don't AttributeError.
+    for hook in ("on_init_end", "on_train_begin", "on_train_end", "on_epoch_begin",
+                 "on_epoch_end", "on_log", "on_prediction_step", "on_save", "on_evaluate"):
+        fn = getattr(callback, hook)
+        # Most hooks return control or None; they must not raise.
+        try:
+            fn(None, None, control)
+        except TypeError:
+            # Some hooks have different signatures; try the common alternatives.
+            try:
+                fn(None, None, None, control)
+            except TypeError:
+                fn()
     assert callback.on_step_end(None, None, control) is control
     assert control.should_training_stop is False
     assert control.should_save is False
     assert control.should_epoch_stop is False
     stop_file.write_text("stop\n", encoding="utf-8")
     callback.on_step_end(None, None, control)
-    # DESIGN §0.4c: checkpoint now AND stop, so pause keeps recent progress.
+    # DESIGN A-0.4c: checkpoint now AND stop, so pause keeps recent progress.
     assert control.should_training_stop is True
     assert control.should_save is True
     assert control.should_epoch_stop is True
@@ -139,6 +152,32 @@ def test_CTL_TRAIN_02_stop_callback_sets_should_save_and_should_training_stop(tm
     assert substep_control.should_training_stop is True
     assert substep_control.should_save is True
 
+
+def test_CTL_TRAIN_02b_missing_transformers_gives_clear_runtime_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import builtins
+    import sys
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *a, **k):
+        if name == "transformers" or name.startswith("transformers."):
+            raise ModuleNotFoundError("No module named 'transformers'")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    for mod in list(sys.modules):
+        if mod == "transformers" or mod.startswith("transformers."):
+            monkeypatch.delitem(sys.modules, mod, raising=False)
+
+    cb = jobs_mod.StopFileCallback(tmp_path / "STOP")
+    with pytest.raises(RuntimeError) as ei:
+        cb.on_init_end(None, None, None)
+    msg = str(ei.value).lower()
+    assert "training runtime" in msg and "missing" in msg
+    # must be a clear runtime error, not a hook AttributeError
+    assert not isinstance(ei.value, AttributeError)
 
 def test_classify_failure_oom_disk_crash() -> None:
     code, message, _ = jobs_mod.classify_failure("torch.OutOfMemoryError: CUDA out of memory", has_checkpoint=True)

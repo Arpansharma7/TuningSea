@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { readDataLocation, collectRemoveTargets, removeEverything } = require('./uninstall_cleanup.cjs');
+const { normalizeEnvelope } = require('./response_envelope.cjs');
 
 const isWin = process.platform === 'win32';
 const desktopRoot = __dirname;
@@ -399,10 +400,13 @@ ipcMain.handle('ts:request', async (event, payload) => {
     if (data.length > 1_000_000) throw new Error('invalid request body');
   }
   if (route.method === 'PUT' && data === undefined) throw new Error('invalid request body');
-  // Storage moves and evaluation can legitimately take minutes.
+  // Storage moves and evaluation can legitimately take minutes. Hardware
+  // detection can also be slow (nvidia-smi/WMI/torch probes on Windows).
   const timeoutMs = route.path.endsWith('/storage/location') || route.path.includes('/evaluation/')
     ? 1800_000
-    : route.path.includes('/datasets/') ? 120_000 : 30000;
+    : (route.path.includes('/datasets/') || route.path.includes('/system/hardware') || route.path.includes('/system/preflight'))
+      ? 120_000
+      : 30000;
   const resp = await fetch(url, {
     method: route.method,
     headers,
@@ -413,9 +417,9 @@ ipcMain.handle('ts:request', async (event, payload) => {
   if (Number.isFinite(declaredLength) && declaredLength > 5_000_000) throw new Error('backend response too large');
   const text = await resp.text();
   if (text.length > 5_000_000) throw new Error('backend response too large');
-  let parsed;
-  try { parsed = JSON.parse(text); } catch { parsed = text; }
-  return { status: resp.status, data: parsed };
+  // Chokepoint (Phase 4b): every {status, data} the renderer sees is
+  // normalized here — screens only ever get ok:true/ok:false envelopes.
+  return normalizeEnvelope(resp.status, text);
 });
 
 // Renderer "Restart local backend" action (after auto-restarts are exhausted):

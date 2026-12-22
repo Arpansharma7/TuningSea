@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 /* api.js — the only module that talks to the desktop bridge.
  *
@@ -6,18 +7,37 @@
  * per-launch token, which the renderer never sees). Feature modules call
  * TS.api.* and receive the same { status, data } envelopes the bridge
  * returns, so no wiring was lost in the app.js split.
+ *
+ * Envelope contract (Phase 4b): main.cjs normalizes every response
+ * (response_envelope.cjs) before it reaches the renderer, so a 200 is
+ * always { ok: true, ... } and anything else is
+ * { ok: false, error: { code, message } } with a plain-language message.
  */
-window.TS = window.TS || {};
+
+/**
+ * The envelope every bridge call resolves with (normalized by the main
+ * process chokepoint, response_envelope.cjs).
+ * @typedef {{ status: number, data: any }} Envelope
+ */
+// The shared namespace and the preload bridge are attached to window by
+// classic script tags (no modules): typed as any, one cast at the source.
+const W = /** @type {any} */ (window);
+W.TS = W.TS || {};
 
 (function () {
   function bridge() {
-    return window.tuningSea || null;
+    return W.tuningSea || null;
   }
   function unavailable() {
     return Promise.reject(new Error('Desktop bridge unavailable'));
   }
+  /**
+   * @param {Envelope | null | undefined} res
+   * @returns {boolean} true only for a normalized success envelope
+   */
   function ok(res) {
-    return Boolean(res && res.status === 200 && res.data);
+    const status = res && typeof res.status === 'number' ? res.status : 0;
+    return Boolean(status >= 200 && status < 300 && res.data && res.data.ok === true);
   }
 
   const api = {
@@ -62,8 +82,6 @@ window.TS = window.TS || {};
     resumeTraining(jobId) { const desktop = bridge(); return desktop ? desktop.resumeTraining(jobId) : unavailable(); },
     trainingEstimate(payload) { const desktop = bridge(); return desktop && typeof desktop.trainingEstimate === 'function' ? desktop.trainingEstimate(payload) : Promise.resolve(null); },
     askModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.askModel(runId, prompt) : unavailable(); },
-    scoreRun(runId, split, metric) { const desktop = bridge(); return desktop ? desktop.scoreRun(runId, split, metric) : unavailable(); },
-    evaluationScores(runId) { const desktop = bridge(); return desktop ? desktop.evaluationScores(runId) : unavailable(); },
     chatModel(runId, prompt) { const desktop = bridge(); return desktop ? desktop.chatModel(runId, prompt) : unavailable(); },
     library(projectId) { const desktop = bridge(); return desktop ? desktop.library(projectId) : unavailable(); },
     startExport(runId, kind, idempotencyKey) { const desktop = bridge(); return desktop ? desktop.startExport(runId, kind, idempotencyKey) : unavailable(); },
@@ -89,5 +107,5 @@ window.TS = window.TS || {};
     },
   };
 
-  window.TS.api = api;
+  W.TS.api = api;
 })();

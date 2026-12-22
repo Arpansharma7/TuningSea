@@ -123,12 +123,12 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(app.includes('renderScreen'), 'feature screens wired');
   assert.ok(fs.existsSync(path.join(ui, 'evaluation.js')), 'evaluation module exists');
   assert.ok(fs.existsSync(path.join(ui, 'library.js')), 'library module exists');
-  assert.ok(app.includes('eval-ask-guided') && app.includes('eval-score-held_out'), 'evaluation actions wired');
+  assert.ok(app.includes('eval-ask-guided') && !app.includes('eval-score-held_out') && !app.includes('eval-metric:'), 'evaluation chat-only actions wired (no automatic scoring)');
   assert.ok(app.includes('library-export:') && app.includes('library-ask:'), 'library actions wired');
   assert.ok(app.includes('saveCopyButton') || app.includes('Save a copy of my model'), 'guided save copy action wired');
   assert.ok(app.includes('GOAL_IDS') && app.includes('goalOverrides') && app.includes('selectedGoalId'), 'guided goals map to validated presets (no dead goal state)');
-  assert.ok(app.includes('eval-metric:') && app.includes('Structured answers (JSON)'), 'evaluation metric toggle wired');
-  assert.ok(!app.includes('Run test') && !app.includes('eval-run-test') && app.includes('Ask both models the same question') && app.includes('Check validation examples') && app.includes('Run held-out check (once)'), 'evaluation copy clear: no duplicate Run test button, ask/check buttons say what they do');
+  assert.ok(!app.includes('eval-metric:') && !app.includes('Structured answers (JSON)'), 'evaluation metric toggle removed');
+  assert.ok(!app.includes('Run test') && !app.includes('eval-run-test') && app.includes('Ask both models the same question') && !app.includes('Check validation examples') && !app.includes('Run held-out check (once)'), 'evaluation chat-only: ask prompt present, automatic scoring buttons removed');
   assert.ok(app.includes('dotMatrix') && app.includes('dh-matrix'), 'dot-matrix loader helper wired');
   const stylesSrc = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(stylesSrc.includes('.dh-matrix') && stylesSrc.includes('dh-matrix-on'), 'dot-matrix loader styles present');

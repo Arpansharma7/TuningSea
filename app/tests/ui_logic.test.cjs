@@ -33,18 +33,38 @@ function makeH(elements) {
     }),
     $: (selector) => elements[selector] || null,
     $$: () => [],
+    openModal: () => {},
+    closeModal: () => {},
     button: (text, action, type = '', disabled = false) =>
       `<button data-action="${escText(action)}" ${disabled ? 'disabled' : ''}>${escText(text)}</button>`,
     meter: () => '<meter></meter>',
     chart: () => '<chart></chart>',
     info: (label) => String(label || ''),
-    emptyState: (title) => `<div>${escText(title)}</div>`,
+    emptyState: (title, copy, actionHtml = '') => `<div class="empty-state"><div><h3>${escText(title)}</h3><p>${escText(copy || '')}</p>${actionHtml || ''}</div></div>`,
+    loadErrorCard: (copy) => `<div class="error-card" role="alert"><p>${escText(copy || '')}</p><button class="button small" data-action="screen-reload" type="button">Try again</button></div>`,
     pageHead: (a, b, c) => `<h1>${escText(b || a)}</h1>`,
     bumpGeneration: () => 1,
     isStale: () => false,
     finishRender: () => {},
     toast: () => {},
     statusText: (s) => String(s || ''),
+  };
+}
+
+function fakeDomNode(tag) {
+  return {
+    tagName: String(tag).toUpperCase(),
+    id: '', className: '', innerHTML: '', hidden: false,
+    attrs: {}, parent: null, children: [],
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k]; },
+    appendChild(child) { child.parent = this; this.children.push(child); return child; },
+    remove() {
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter((c) => c !== this);
+        this.parent = null;
+      }
+    },
   };
 }
 
@@ -77,16 +97,25 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
       shell: { render: () => {}, currentRoute: () => 'runs', navigate: () => {} },
       ...extraTs,
     },
+    addEventListener: (type, cb) => { (handlers['window:' + type] = handlers['window:' + type] || []).push(cb); },
+    removeEventListener: () => {},
+    location: { href: '' },
+    scrollTo: () => {},
   };
   const sandbox = {
     window: windowObj,
     document: {
       addEventListener: (type, cb) => { handlers[type] = cb; },
-      documentElement: { dataset: {} },
+      documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+      body: fakeDomNode('body'),
+      createElement: (tag) => fakeDomNode(tag),
+      getElementById: () => null,
+      querySelector: () => null,
     },
     console,
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
+    localStorage: { getItem: () => null, setItem: () => {} },
   };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(UI, file), 'utf8'), sandbox, { filename: file });
@@ -100,7 +129,7 @@ function loadUiModule(file, { api = {}, elements = {}, extraTs = {} } = {}) {
   function pendingTimers() {
     return timers.filter((t) => !t.cleared && !consumed.has(t.id));
   }
-  return { TS: windowObj.TS, timers, handlers, runNextTimer, pendingTimers, elements };
+  return { TS: windowObj.TS, timers, handlers, runNextTimer, pendingTimers, elements, doc: sandbox.document };
 }
 
 function fakeJob(status, extra = {}) {
@@ -176,6 +205,101 @@ test('AUDIT-01: poll continues through stopping until failed', async () => {
   const { snapshots } = await runTrainingSequence(['running', 'stopping', 'failed']);
   assert.equal(snapshots[1].pending, 1, 'stopping schedules another poll');
   assert.equal(snapshots[2].pending, 0, 'failed stops polling');
+});
+
+test('HARDEN: run-error diagnostics help is reachable in Guided (Simple) mode', () => {
+  const run = fakeJob('failed', {
+    has_checkpoint: true,
+    resumable: false,
+    error_plain: 'Training ran out of graphics memory. Your saved progress is safe.',
+    error_detail: 'RuntimeError: CUDA out of memory',
+  });
+  const render = (mode) => {
+    const loaded = loadUiModule('history.js', {
+      api: { available: () => true },
+      extraTs: { guided: { state: { mode } } },
+    });
+    return loaded.TS.history.renderRunDetailHtml(run);
+  };
+  const simple = render('simple');
+  // The Diagnostics panel only renders in Advanced Settings, so Simple mode
+  // must say how to get there and offer the jump - no dead end.
+  assert.match(simple, /save a diagnostics bundle from Settings/, 'names the destination');
+  assert.match(simple, /switch to Advanced/i, 'says the panel needs Advanced mode');
+  assert.match(simple, /data-route="settings"/, 'one click to Settings');
+  const advanced = render('advanced');
+  assert.match(advanced, /save a diagnostics bundle from Settings/);
+  assert.doesNotMatch(advanced, /switch to Advanced/i, 'Advanced mode needs no extra step');
+  assert.match(advanced, /data-route="settings"/);
+});
+
+test('HARDEN: history detail never shows internal error codes or raw exception details to the user', () => {
+  const loaded = loadUiModule('history.js', { api: { available: () => true } });
+  const html = loaded.TS.history.renderRunDetailHtml(fakeJob('failed', {
+    has_checkpoint: true,
+    resumable: false,
+    error_code: 'out_of_memory',
+    error_plain: 'Training ran out of graphics memory. Your saved progress is safe.',
+    error_detail: 'RuntimeError: CUDA out of memory',
+  }));
+  assert.match(html, /Training ran out of graphics memory/);
+  assert.match(html, /save a diagnostics bundle from Settings/);
+  assert.match(html, /data-action="history-copy-error"/);
+  assert.match(html, /Copy technical details/);
+  assert.doesNotMatch(html, /out_of_memory/);
+  assert.doesNotMatch(html, /RuntimeError/);
+  assert.doesNotMatch(html, /CUDA out of memory/);
+  assert.doesNotMatch(html, /<pre/);
+});
+
+test('HARDEN: render() crash shows recovery and Reload this screen restores working screen', () => {
+  const view = { innerHTML: '' };
+  const toasts = [];
+  const elements = { '#view': view };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    onEvent: () => null,
+    getSettings: async () => ({ status: 200, data: { mode: 'simple' } }),
+    restartBackend: async () => ({ status: 200 }),
+  };
+  let shouldThrow = true;
+  const extraTs = {
+    screens: { renderProjects: () => { if (shouldThrow) throw new Error('boom'); view.innerHTML = '<div id="projects-ok">ok</div>'; } },
+    guided: { state: { step: 'computer' }, renderGuided: () => {}, entryStep: () => 'computer' },
+    data: { renderScreen: () => {} },
+    models: { renderScreen: () => {} },
+    training: { renderScreen: () => {}, state: { job: null, jobs: [] } },
+    evaluation: { renderScreen: () => {} },
+    library: { renderScreen: () => {} },
+    settings: { renderSettings: () => {}, invalidate: () => {}, maybeShowFirstRun: () => {}, cacheFrom: (d) => d },
+    machine: { invalidateAll: () => {}, retryBackend: async () => ({ status: 200 }), state: { hardware: null }, ensureHealth: async () => ({}) },
+  };
+  const loaded = loadUiModule('app.js', { api, elements, extraTs });
+  const shell = loaded.TS.shell;
+  loaded.TS.h.toast = (msg) => { toasts.push(String(msg)); };
+
+  // (i) render throws -> recovery card shown, no throw escapes, no re-throw loop
+  assert.doesNotThrow(() => shell.render('projects'));
+  assert.match(view.innerHTML, /Something went wrong showing this screen/);
+  assert.match(view.innerHTML, /data-action="screen-reload"/);
+  assert.match(view.innerHTML, /Reload this screen/);
+
+  // (ii) reset offending state, then use the Reload action -> working screen
+  shouldThrow = false;
+  const click = loaded.handlers['click'];
+  assert.equal(typeof click, 'function', 'click handler registered');
+  assert.doesNotThrow(() => click({
+    target: {
+      closest: (sel) => {
+        if (sel === '[data-action]') return { dataset: { action: 'screen-reload' } };
+        if (sel === '[data-route]') return null;
+        return null;
+      },
+    },
+  }));
+  assert.match(view.innerHTML, /projects-ok/);
+  assert.doesNotMatch(view.innerHTML, /Something went wrong showing this screen/);
 });
 
 test('AUDIT-01: history detail for a stopping run offers no resume/start/open actions', () => {
@@ -590,6 +714,7 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
     trainingJobs: async () => ({
       status: 200,
       data: { jobs: [fakeJob('stopping'), fakeJob('failed'), fakeJob('completed', { id: 9 })] },
@@ -599,3 +724,398 @@ test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', 
   const run = await loaded.TS.evaluation.completedRun();
   assert.equal(run && run.id, 9);
 });
+
+test('CTL-PROJ-01: creating a project shows it even when another project detail is open', async () => {
+  const elements = {
+    '#project-name': { value: 'E2E Quiz', focus() {} },
+    '#project-form-error': { textContent: '' },
+    '#projects-history': { innerHTML: '' },
+  };
+  const created = {
+    id: 9, name: 'E2E Quiz', goal: 'answer', dataset_stem: null,
+    archived: false, updated_at: '2026-12-21T00:00:00+00:00',
+  };
+  const api = {
+    available: () => true,
+    createProject: async () => ({ status: 200, data: created }),
+    setActiveProject: async () => ({ status: 200, data: { active_project_id: 9 } }),
+    projects: async (seg) => ({
+      status: 200,
+      data: { projects: seg === '1' ? [] : [created], active_project_id: 9 },
+    }),
+  };
+  const extraTs = { shell: { render() {}, currentRoute: () => 'projects', navigate() {} } };
+  const loaded = loadUiModule('projects.js', { api, elements, extraTs });
+  const projects = loaded.TS.projects;
+
+  // A project detail opened earlier in the session is still on screen:
+  // listSectionHtml replaces the whole list with that detail.
+  projects.state.detailId = 1;
+  projects.state.detail = { id: 1, name: 'e2e-drill', archived: false };
+  projects.state.segment = '0';
+  projects.state.loaded = true;
+  projects.state.projects = [{ id: 1, name: 'e2e-drill', goal: 'answer', archived: false }];
+  assert.doesNotMatch(projects.listSectionHtml(), /E2E Quiz/, 'open detail hides the list (setup)');
+
+  let settled = false;
+  const done = projects.submitCreate().then(() => { settled = true; return true; }, () => { settled = true; return false; });
+  for (let i = 0; i < 50 && !settled; i += 1) {
+    await new Promise((r) => setImmediate(r));
+    if (loaded.pendingTimers().length) await loaded.runNextTimer();
+  }
+  assert.equal(await done, true, 'submitCreate succeeded');
+  assert.equal(projects.state.detailId, null, 'open detail closed after create');
+  assert.equal(projects.state.detail, null, 'detail payload cleared after create');
+  assert.match(projects.listSectionHtml(), /E2E Quiz/, 'new project is visible in the list');
+});
+
+test('HARDEN: failed create shows a human message and keeps the typed name', async () => {
+  const elements = {
+    '#project-name': { value: 'My Project', focus() {} },
+    '#project-form-error': { textContent: '' },
+    '#projects-history': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    createProject: async () => ({ status: 500, data: { ok: false, error: { code: 'internal_error', message: 'Something went wrong. Details are in local logs.' } } }),
+  };
+  const extraTs = { shell: { render() {}, currentRoute: () => 'projects', navigate() {} } };
+  const loaded = loadUiModule('projects.js', { api, elements, extraTs });
+  const projects = loaded.TS.projects;
+  projects.state.loaded = true;
+  projects.state.projects = [];
+
+  await projects.submitCreate();
+
+  assert.equal(elements['#project-name'].value, 'My Project', 'typed name is kept');
+  assert.equal(elements['#project-form-error'].textContent, 'Something went wrong. Details are in local logs.');
+  assert.equal(projects.state.projects.length, 0, 'no phantom project added');
+});
+
+test('HARDEN: failed rename shows a human message and keeps the typed name', async () => {
+  const elements = {
+    '#project-name': { value: 'Renamed', focus() {} },
+    '#project-form-error': { textContent: '' },
+    '#projects-history': { innerHTML: '' },
+  };
+  const api = {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    renameProject: async () => ({ status: 500, data: { ok: false, error: { code: 'internal_error', message: 'Could not rename the project. Try again.' } } }),
+  };
+  const extraTs = { shell: { render() {}, currentRoute: () => 'projects', navigate() {} } };
+  const loaded = loadUiModule('projects.js', { api, elements, extraTs });
+  const projects = loaded.TS.projects;
+  projects.state.loaded = true;
+  projects.state.projects = [{ id: 1, name: 'Old', goal: 'answer', archived: false }];
+  projects.state.detailId = 1;
+  projects.state.detail = { id: 1, name: 'Old', goal: 'answer', archived: false };
+
+  await projects.submitRename();
+
+  assert.equal(elements['#project-name'].value, 'Renamed', 'typed name is kept');
+  assert.equal(elements['#project-form-error'].textContent, 'Could not rename the project. Try again.');
+  assert.equal(projects.state.projects[0].name, 'Old', 'project name unchanged on failure');
+});
+
+// --- Phase 4a: backend lifecycle machine (starting/ready/restarting/failed) ---
+
+function machineApi(overrides = {}) {
+  return {
+    available: () => true,
+    ok: (res) => Boolean(res && res.status === 200 && res.data),
+    health: async () => null,
+    getSettings: async () => ({ status: 200, data: { mode: 'simple', data_directory: 'C:/tmp' } }),
+    ...overrides,
+  };
+}
+
+test('CTL-BE-01: backend lifecycle only takes legal transitions', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const m = loaded.TS.machine;
+  assert.equal(m.state.lifecycle.phase, 'starting');
+  assert.equal(m.setPhase('ready', 'boot'), true);
+  assert.equal(m.setPhase('starting', 'rewind'), false, 'ready -> starting is illegal');
+  assert.equal(m.state.lifecycle.phase, 'ready', 'illegal transition leaves the phase alone');
+  assert.equal(m.setPhase('failed', 'backend-exit'), true);
+  assert.equal(m.setPhase('restarting', 'retry'), true);
+  assert.equal(m.setPhase('starting', 'rewind'), false, 'restarting -> starting is illegal');
+  assert.equal(m.setPhase('ready', 'health'), true);
+  assert.equal(m.setPhase('failed', 'timeout'), true);
+  assert.equal(m.setPhase('ready', 'health'), true, 'failed -> ready once health confirms');
+  assert.equal(m.setPhase('restarting', 'backend-exit'), true);
+  assert.equal(m.setPhase('failed', 'timeout'), true);
+});
+
+test('CTL-BE-02: restarting is bounded by a deadline and recovers when health answers', async () => {
+  let healthy = false;
+  const api = machineApi({ health: async () => (healthy ? { status: 200, data: { status: 'ok' } } : null) });
+  const loaded = loadUiModule('machine.js', { api });
+  const m = loaded.TS.machine;
+
+  assert.equal(m.setPhase('restarting', 'manual'), true);
+  assert.ok(loaded.pendingTimers().length > 0, 'watchdog and health poll are armed');
+
+  // Health never answers: the deadline trips instead of hanging forever.
+  assert.equal(m.checkDeadline(Date.now() + m.LIFECYCLE_TIMEOUT_MS + 1), true, 'deadline trips');
+  assert.equal(m.state.lifecycle.phase, 'failed');
+  assert.equal(m.state.lifecycle.reason, 'timeout');
+  assert.equal(loaded.pendingTimers().length, 0, 'no timers left armed after failure');
+
+  // Recovery: health answers again -> the next poll returns to ready.
+  healthy = true;
+  assert.equal(m.setPhase('restarting', 'retry'), true);
+  await loaded.runNextTimer(); // the health poll
+  assert.equal(m.state.lifecycle.phase, 'ready');
+  assert.equal(m.state.lifecycle.reason, 'health');
+});
+
+test('CTL-BE-03: a stopped local service shows a persistent, actionable banner', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const m = loaded.TS.machine;
+  const doc = loaded.doc;
+  const findBanner = () => doc.body.children.find((c) => c.id === 'backend-lifecycle');
+
+  assert.equal(findBanner(), undefined, 'no banner while starting');
+  assert.equal(m.setPhase('failed', 'backend-exit'), true);
+  let banner = findBanner();
+  assert.ok(banner, 'banner persists after a transient toast would be gone');
+  assert.match(banner.innerHTML, /local service stopped/i);
+  assert.match(banner.innerHTML, /data-action="backend-retry"/, 'offers the real recovery');
+  assert.equal(banner.attrs.role, 'alert');
+
+  assert.equal(m.setPhase('restarting', 'retry'), true);
+  banner = findBanner();
+  assert.ok(banner && /Restarting/i.test(banner.innerHTML), 'restart in progress is visible');
+
+  assert.equal(m.setPhase('ready', 'health'), true);
+  assert.equal(findBanner(), undefined, 'ready clears the banner');
+});
+
+// --- Phase 4c: a failed load is never disguised as empty data ---------------
+// "Empty" means the user genuinely has nothing; "failed" means we could not
+// find out. Conflating them hides outages behind misleading empty-state copy.
+
+test('HARDEN: a failed model catalog load shows a retry, not an empty catalog', async () => {
+  const view = fakeDomNode('div');
+  const loaded = loadUiModule('models.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      models: async () => { throw new Error('network down'); },
+      modelDownloadStatus: async () => { throw new Error('network down'); },
+      recommendModels: async () => { throw new Error('network down'); },
+    },
+    elements: { '#view': view },
+    extraTs: { machine: { state: { hardware: null }, ensureHardware: async () => null } },
+  });
+  await loaded.TS.models.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /error-card/, 'a failed load renders as an error');
+  assert.match(html, /data-action="screen-reload"/, 'and offers a retry');
+  assert.ok(!html.includes('No models available right now'), 'failure is not disguised as an empty catalog');
+});
+
+test('HARDEN: a failed catalog load clears its error once a load succeeds', async () => {
+  let fail = true;
+  const loaded = loadUiModule('models.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      models: async () => (fail ? (() => { throw new Error('down'); })() : { status: 200, data: { models: [{ id: 'm', display_name: 'M', params_b: 7, size_bytes: 1, est_4bit_gb: 1, license: 'x', template: 't' }] } }),
+    },
+    extraTs: { machine: { state: { hardware: null }, ensureHardware: async () => null } },
+  });
+  await loaded.TS.models.ensureCatalog();
+  assert.equal(loaded.TS.models.state.catalogError, true, 'failure is recorded');
+  fail = false;
+  await loaded.TS.models.ensureCatalog();
+  assert.equal(loaded.TS.models.state.catalogError, false, 'a later success clears it');
+});
+
+test('HARDEN: a failed library load never blames the user with empty-state guidance', async () => {
+  const view = fakeDomNode('div');
+  const loaded = loadUiModule('library.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      library: async () => { throw new Error('network down'); },
+      exports: async () => ({ status: 200, data: { exports: [] } }),
+    },
+    elements: { '#view': view },
+  });
+  await loaded.TS.library.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /error-card/, 'a failed load renders as an error');
+  assert.match(html, /data-action="screen-reload"/, 'and offers a retry');
+  assert.ok(!html.includes('Finish a training run first'), 'failure never gives empty-state guidance');
+});
+
+test('HARDEN: a failed runs load never tells the user to finish a training run', async () => {
+  const view = fakeDomNode('div');
+  const loaded = loadUiModule('evaluation.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      trainingJobs: async () => { throw new Error('network down'); },
+      trainingJob: async () => { throw new Error('network down'); },
+      evaluationScores: async () => { throw new Error('network down'); },
+    },
+    elements: { '#view': view },
+  });
+  await loaded.TS.evaluation.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /error-card/, 'a failed load renders as an error');
+  assert.match(html, /data-action="screen-reload"/, 'and offers a retry');
+  assert.ok(!html.includes('Finish a training run first'), 'failure never gives empty-state guidance');
+  assert.equal(loaded.TS.evaluation.state.runsError, true, 'the failure is recorded');
+
+  // A resolved failure envelope (the 4b shape) counts as failure too.
+  const view2 = fakeDomNode('div');
+  const loaded2 = loadUiModule('evaluation.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      trainingJobs: async () => ({ status: 500, data: { ok: false, error: { code: 'x', message: 'down' } } }),
+      trainingJob: async () => ({ status: 500, data: { ok: false, error: { code: 'x', message: 'down' } } }),
+    },
+    elements: { '#view': view2 },
+  });
+  await loaded2.TS.evaluation.renderScreen();
+  assert.match(view2.innerHTML, /error-card/, 'a non-200 envelope renders as an error too');
+  assert.ok(!view2.innerHTML.includes('Finish a training run first'), 'and still never blames the user');
+});
+
+test('HARDEN: the real loadErrorCard in helpers.js is alert + retry + escaped', () => {
+  const windowObj = { TS: {}, localStorage: { getItem: () => null, setItem: () => {} },
+    matchMedia: () => ({ matches: false }), addEventListener: () => {} };
+  const sandbox = {
+    window: windowObj,
+    document: {
+      documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+    },
+    localStorage: windowObj.localStorage,
+    console,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8'), sandbox, { filename: 'helpers.js' });
+  const html = windowObj.TS.h.loadErrorCard('<bad> & "x"');
+  assert.match(html, /role="alert"/, 'has alert role');
+  assert.match(html, /data-action="screen-reload"/, 'has retry action');
+  assert.match(html, /Try again/);
+  assert.match(html, /&lt;bad&gt;/, 'copy is escaped');
+  assert.match(html, /&amp;/, 'ampersand escaped');
+  assert.doesNotMatch(html, /<bad>/, 'raw html not injected');
+});
+
+// --- Phase 4d: state x event proofs for the backend lifecycle machine ---
+
+const LC_PHASES = ['starting', 'ready', 'restarting', 'failed'];
+const LC_LEGAL = {
+  starting: ['ready', 'failed', 'restarting'],
+  ready: ['restarting', 'failed'],
+  restarting: ['ready', 'failed'],
+  failed: ['restarting', 'ready'],
+};
+
+function lcInvariants(loaded, m, label) {
+  const phase = m.state.lifecycle.phase;
+  assert.ok(LC_PHASES.includes(phase), `${label}: phase stays a known state (got ${phase})`);
+  const armed = phase === 'starting' || phase === 'restarting';
+  assert.equal(loaded.pendingTimers().length > 0, armed, `${label}: timers armed iff phase is armed (${phase})`);
+  assert.equal(m.state.lifecycle.deadline > 0, armed, `${label}: deadline set iff armed (${phase})`);
+  const banner = loaded.doc.body.children.find((c) => c.id === 'backend-lifecycle');
+  const wantBanner = phase === 'restarting' || phase === 'failed';
+  assert.equal(Boolean(banner), wantBanner, `${label}: banner iff restarting/failed (${phase})`);
+  if (banner) assert.equal(banner.attrs.role, 'alert', `${label}: banner is announced`);
+}
+
+test('CTL-BE-04: every phase x event pair follows the transition table exactly', () => {
+  for (const from of LC_PHASES) {
+    for (const to of LC_PHASES) {
+      const loaded = loadUiModule('machine.js', { api: machineApi() });
+      const m = loaded.TS.machine;
+      if (from !== 'starting') assert.equal(m.setPhase(from, 'setup'), true, `can reach ${from}`);
+      const legal = to !== from && LC_LEGAL[from].includes(to);
+      const ok = m.setPhase(to, 'matrix');
+      assert.equal(ok, legal, `${from} -> ${to}: verdict`);
+      assert.equal(m.state.lifecycle.phase, legal ? to : from, `${from} -> ${to}: phase follows the verdict`);
+      lcInvariants(loaded, m, `${from} -> ${to}`);
+    }
+  }
+});
+
+test('CTL-BE-05: 500 random transition attempts preserve every lifecycle invariant', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const m = loaded.TS.machine;
+  let seed = 123456789;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed; };
+  for (let i = 0; i < 500; i += 1) {
+    const to = LC_PHASES[rnd() % LC_PHASES.length];
+    const before = m.state.lifecycle.phase;
+    const legal = to !== before && LC_LEGAL[before].includes(to);
+    const ok = m.setPhase(to, 'monkey');
+    assert.equal(ok, legal, `step ${i}: ${before} -> ${to}`);
+    assert.equal(m.state.lifecycle.phase, ok ? to : before, `step ${i}: phase follows the verdict`);
+    lcInvariants(loaded, m, `step ${i}`);
+  }
+});
+
+test('HARDEN-A: poll-ready then IPC-reject stays ready', async () => {
+  let rejectRestart;
+  const restartBackend = () => new Promise((_, rej) => { rejectRestart = rej; });
+  let healthy = false;
+  const api = machineApi({
+    restartBackend,
+    health: async () => (healthy ? { status: 200, data: { status: 'ok' } } : null),
+  });
+  const loaded = loadUiModule('machine.js', { api });
+  const m = loaded.TS.machine;
+  m.setPhase('ready', 'test');
+  // Start restart; IPC promise is left pending.
+  const p = m.retryBackend();
+  assert.equal(m.state.lifecycle.phase, 'restarting');
+  // Poll sees healthy service and moves to ready (poll is the only source of ready).
+  healthy = true;
+  await loaded.runNextTimer();
+  assert.equal(m.state.lifecycle.phase, 'ready', 'poll moved to ready');
+  // Late IPC rejection must not flip ready -> failed.
+  rejectRestart(new Error('ipc failed'));
+  await p;
+  assert.equal(m.state.lifecycle.phase, 'ready', 'late IPC rejection does not clobber ready');
+});
+
+test('HARDEN-A: IPC resolves but service stays down -> watchdog fails, never stuck ready', async () => {
+  const api = machineApi({
+    restartBackend: async () => ({ status: 200 }),
+    health: async () => null, // service never comes back
+  });
+  const loaded = loadUiModule('machine.js', { api });
+  const m = loaded.TS.machine;
+  m.setPhase('ready', 'test');
+  const p = m.retryBackend();
+  assert.equal(m.state.lifecycle.phase, 'restarting');
+  await p; // IPC resolves
+  // IPC success must NOT move to ready.
+  assert.equal(m.state.lifecycle.phase, 'restarting', 'IPC success does not claim ready');
+  // Run poll timers; health never comes back so it stays restarting and keeps polling.
+  for (let i = 0; i < 5; i++) {
+    const next = loaded.pendingTimers()[0];
+    if (!next) break;
+    await loaded.runNextTimer();
+    assert.notEqual(m.state.lifecycle.phase, 'ready', 'must not become ready while service is down');
+  }
+  // Force watchdog deadline to expire.
+  m.state.lifecycle.deadline = Date.now() - 1;
+  m.checkDeadline();
+  assert.equal(m.state.lifecycle.phase, 'failed', 'watchdog/deadline moves to failed');
+  assert.notEqual(m.state.lifecycle.phase, 'ready');
+});
+

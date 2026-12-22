@@ -378,6 +378,34 @@ window.TS = window.TS || {};
 
   // --- Guided banner ---------------------------------------------------- //
 
+  async function openPicker() {
+    await loadProjects();
+    const s = S();
+    const items = state.projects || [];
+    const active = state.activeId;
+    const rows = items.length ? items.map((p) => {
+      const on = Number(p.id) === Number(active);
+      return `<button class="list-item list-item-button${on ? ' active' : ''}" type="button" data-action="project-pick:${p.id}" aria-pressed="${on ? 'true' : 'false'}">
+        <div class="row"><strong>${h.esc(p.name)}</strong><span class="meta">${h.esc(goalLabel(p.goal))}</span></div>
+      </button>`;
+    }).join('') : `<p class="muted">${h.esc(s.projectNone || 'No projects yet.')}</p>`;
+    openDialog('pick', `<div class="label">${h.esc(s.projectsTitle || 'Projects')}</div>
+      <h2>${h.esc(s.projectChange || 'Change project')}</h2>
+      <div class="list">${rows}</div>
+      <div class="row" style="margin-top:12px"><span>${h.button(s.projectNew || 'New project', 'project-new', 'small')}</span><span>${h.button(s.cancel || 'Cancel', 'project-dialog-cancel', 'ghost small')}</span></div>`, null);
+  }
+
+  async function pickProject(id) {
+    try {
+      await setActiveProject(Number(id));
+      closeDialog();
+      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+    } catch (err) {
+      h.toast(err && err.message ? err.message : (S().loadError || 'Could not load your projects.'));
+    }
+  }
+
+
   function bannerHtml() {
     const s = S();
     const active = activeProject();
@@ -475,6 +503,11 @@ window.TS = window.TS || {};
       }
       const created = res.data;
       closeDialog();
+      // A created project must be on screen: an open detail replaces the
+      // whole list (listSectionHtml), so it would hide the new project and
+      // leave the user on another project's detail with only a toast.
+      state.detailId = null;
+      state.detail = null;
       await setActiveProject(created.id).catch(() => {});
       state.notice = '';
       h.toast(S().projectCreated || 'Project created.');
@@ -759,6 +792,8 @@ window.TS = window.TS || {};
     listSectionHtml,
     detailHtml,
     bannerHtml,
+    openPicker,
+    pickProject,
     openNewProject,
     openRename,
     openDelete,

@@ -103,38 +103,66 @@ class JobError(ValueError):
         self.blockers = blockers or []
 
 
-try:
-    # transformers TrainerCallback provides no-op defaults for every on_*
-    # event; subclassing it is required (a duck-typed class crashes on
-    # on_init_end). The backend process may run without transformers
-    # installed (before the first-run download), hence the fallback.
-    from transformers import TrainerCallback as _TrainerCallback
-except Exception:  # noqa: BLE001 - transformers arrives with the runtime download
-    _TrainerCallback = object  # type: ignore[assignment,misc]
+def StopFileCallback(stop_file: str | Path) -> Any:
+    """TrainerCallback that stops training when our stop file appears.
 
+    Built lazily (factory, not a module-level subclass) so importing this
+    module never imports transformers - the 2s+ transformers/torch import
+    cost belongs to the training subprocess, not the API backend startup.
+    Subclassing the real TrainerCallback is required (a duck-typed class
+    crashes on on_init_end); when transformers is not installed yet
+    (before the first-run download) we fall back to object.
+    """
+    missing_runtime = False
+    try:
+        from transformers import TrainerCallback as Base  # type: ignore[assignment]
+    except Exception:  # noqa: BLE001 - transformers arrives with the runtime download
+        Base = object  # type: ignore[assignment,misc]
+        missing_runtime = True
 
-class StopFileCallback(_TrainerCallback):  # type: ignore[valid-type,misc]
-    """TrainerCallback that stops training when our stop file appears."""
+    class _StopFileCallback(Base):  # type: ignore[valid-type,misc]
+        def __init__(self, stop_path: str | Path) -> None:
+            self.stop_file = Path(stop_path)
 
-    def __init__(self, stop_file: str | Path) -> None:
-        self.stop_file = Path(stop_file)
+        def _stop_if_requested(self, control: Any) -> Any:
+            if self.stop_file.exists():
+                # DESIGN A - 0.4c (verified on Windows): save a checkpoint at the
+                # current step AND end training, so pause/stop keeps progress
+                # since the last save_steps boundary and stays resume-able.
+                control.should_save = True
+                control.should_training_stop = True
+                control.should_epoch_stop = True
+            return control
 
-    def _stop_if_requested(self, control: Any) -> Any:
-        if self.stop_file.exists():
-            # DESIGN §0.4c (verified on Windows): save a checkpoint at the
-            # current step AND end training, so pause/stop keeps progress
-            # since the last save_steps boundary and stays resume-able.
-            control.should_save = True
-            control.should_training_stop = True
-            control.should_epoch_stop = True
-        return control
+        def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
+            return self._stop_if_requested(control)
 
-    def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
-        return self._stop_if_requested(control)
+        def on_substep_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
+            # on_step_end fires at optimizer steps; on_substep_end also fires
+            # during gradient-accumulation sub-steps, so a stop request is
+            # noticed between save_steps boundaries too.
+            return self._stop_if_requested(control)
 
-    def on_substep_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
-        return self._stop_if_requested(control)
+        def __getattr__(self, name: str) -> Any:
+            if name.startswith("on_"):
+                if missing_runtime:
+                    def _missing(*args: Any, **kwargs: Any) -> Any:
+                        raise RuntimeError(
+                            "The training runtime is missing. Install the training runtime and try again."
+                        )
 
+                    return _missing
+
+                def _noop(*args: Any, **kwargs: Any) -> Any:
+                    control = kwargs.get("control")
+                    if control is None and args:
+                        control = args[-1]
+                    return control
+
+                return _noop
+            raise AttributeError(name)
+
+    return _StopFileCallback(stop_file)
 
 def runs_dir() -> Path:
     """Where NEW run outputs/checkpoints live (ratified storage-root decision).
@@ -273,7 +301,10 @@ def _insert_starting_run(
                 sample_rows,
             ),
         )
-        job_id = int(cursor.lastrowid)
+        row_id = cursor.lastrowid
+        if row_id is None:
+            raise RuntimeError("training run insert did not return an id")
+        job_id = int(row_id)
         conn.execute(
             "UPDATE runs SET output_dir = ?, log_path = ? WHERE id = ?",
             (str(runs_dir() / str(job_id) / "output"), str(runs_dir() / str(job_id) / "train.log"), job_id),

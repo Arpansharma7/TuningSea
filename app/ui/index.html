@@ -7,6 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>TuningSea Studio</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="tokens.css" />
 </head>
 <body>
   <a class="skip-link" href="#view">Skip to main content</a>
@@ -47,11 +48,11 @@
   <div class="boot-screen" id="boot-screen" role="status" aria-live="polite">
     <div class="boot-card">
       <span class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <h1 id="boot-title"></h1>
-      <p class="muted" id="boot-body"></p>
+      <h1 id="boot-title">Starting TuningSea</h1>
+      <p class="muted" id="boot-body">The local service is starting. The first start can take a minute.</p>
       <div class="boot-error" id="boot-error" hidden>
-        <p class="muted" id="boot-error-body"></p>
-        <button class="button" id="boot-retry" type="button" data-action="boot-retry"></button>
+        <p class="muted" id="boot-error-body">TuningSea could not start its local service. Check the app files, then try again.</p>
+        <button class="button" id="boot-retry" type="button" data-action="boot-retry">Try again</button>
       </div>
     </div>
   </div>

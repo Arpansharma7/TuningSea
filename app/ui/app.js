@@ -24,6 +24,18 @@ window.TS = window.TS || {};
     });
   }
 
+  function renderRecovery(message) {
+    const view = h.$('#view');
+    if (!view) return;
+    view.innerHTML = `<div class="card error-card" role="alert">
+      <p>${h.esc(message || 'Something went wrong showing this screen.')}</p>
+      <p class="muted">You can try again. Your files and projects were not changed.</p>
+      <div class="row" style="margin-top:10px"><span></span><span>
+        <button data-action="screen-reload" class="ghost">Reload this screen</button>
+      </span></div>
+    </div>`;
+  }
+
   function render(route = currentRoute) {
     // Legacy alias: the old default 'status' route is now Guided step 0.
     if (route === 'status') {
@@ -33,29 +45,34 @@ window.TS = window.TS || {};
     currentRoute = routes.includes(route) ? route : 'projects';
     h.bumpGeneration();
     markNav();
-    if (tooNewMessage) {
-      // A4: the data belongs to a newer TuningSea — say so plainly, offer no
-      // restart loop (updating the app is the fix), change nothing.
-      const view = h.$('#view');
-      const S = h.simple();
-      if (view) {
-        view.innerHTML = h.messageScreen(
-          S.tooNewTitle || 'This data is from a newer TuningSea',
-          `<p>${h.esc(tooNewMessage)}</p>`,
-        );
-        h.finishRender(view);
+    try {
+      if (tooNewMessage) {
+        // A4: the data belongs to a newer TuningSea — say so plainly, offer no
+        // restart loop (updating the app is the fix), change nothing.
+        const view = h.$('#view');
+        const S = h.simple();
+        if (view) {
+          view.innerHTML = h.messageScreen(
+            S.tooNewTitle || 'This data is from a newer TuningSea',
+            `<p>${h.esc(tooNewMessage)}</p>`,
+          );
+          h.finishRender(view);
+        }
+        return;
       }
-      return;
-    }
-    switch (currentRoute) {
-      case 'guided': window.TS.guided.renderGuided(); return;
-      case 'data': window.TS.data.renderScreen(); return;
-      case 'models': window.TS.models.renderScreen(); return;
-      case 'runs': window.TS.training.renderScreen(); return;
-      case 'evaluation': window.TS.evaluation.renderScreen(); return;
-      case 'library': window.TS.library.renderScreen(); return;
-      case 'settings': window.TS.settings.renderSettings(); return;
-      default: window.TS.screens.renderProjects();
+      switch (currentRoute) {
+        case 'guided': window.TS.guided.renderGuided(); return;
+        case 'data': window.TS.data.renderScreen(); return;
+        case 'models': window.TS.models.renderScreen(); return;
+        case 'runs': window.TS.training.renderScreen(); return;
+        case 'evaluation': window.TS.evaluation.renderScreen(); return;
+        case 'library': window.TS.library.renderScreen(); return;
+        case 'settings': window.TS.settings.renderSettings(); return;
+        default: window.TS.screens.renderProjects();
+      }
+    } catch (err) {
+      console.error('[TuningSea] render failed', err);
+      renderRecovery('Something went wrong showing this screen.');
     }
   }
 
@@ -127,9 +144,33 @@ window.TS = window.TS || {};
     if (!health) {
       // A too-new data folder renders its own full-screen message; do not
       // cover it with the generic startup error.
-      if (!tooNewMessage) showBootError();
+      if (tooNewMessage) { showBootError(); return; }
+      const phase = window.TS.machine.state.lifecycle.phase;
+      // During startup/restart the poll+watchdog own readiness; don't fail on
+      // a single early miss while the backend is still coming up.
+      if (phase === 'starting' || phase === 'restarting') return;
+      showBootError();
+      window.TS.machine.setPhase('failed', 'boot');
       return;
     }
+    // Health answered, but don't leave boot until a real API route is ready
+    // (avoids dismissing loading while backend is still warming up).
+    let settingsOk = false;
+    try {
+      const s = await api.getSettings();
+      settingsOk = api.ok(s) && !!s.data;
+    } catch { settingsOk = false; }
+    if (!settingsOk) {
+      const phaseNow = window.TS.machine.state.lifecycle.phase;
+      if (phaseNow === 'starting' || phaseNow === 'restarting') return; // poll/watchdog owns it
+      showBootError();
+      window.TS.machine.setPhase('failed', 'boot');
+      return;
+    }
+    // The health poll is the ONLY thing that moves restarting -> ready.
+    const phase = window.TS.machine.state.lifecycle.phase;
+    if (phase === 'restarting') return;
+    if (phase !== 'ready') window.TS.machine.setPhase('ready', 'boot');
     dismissBoot();
     finishBoot();
   }
@@ -137,13 +178,20 @@ window.TS = window.TS || {};
   async function bootRetry() {
     const btn = h.$('#boot-retry');
     if (btn) btn.disabled = true;
+    window.TS.machine.setPhase('restarting', 'boot-retry');
     try {
       await api.restartBackend();
-      window.TS.machine.invalidateAll();
-      if (window.TS.settings) window.TS.settings.invalidate();
-    } catch { /* stay in the error state */ }
-    if (btn) btn.disabled = false;
-    await bootGate();
+      // IPC success: do nothing else. The health poll is the only source of ready.
+    } catch {
+      if (window.TS.machine.state.lifecycle.phase === 'restarting') {
+        window.TS.machine.setPhase('failed', 'boot-retry-error');
+      }
+      if (btn) btn.disabled = false;
+      // Show boot error only when we actually failed.
+      if (!tooNewMessage) showBootError();
+      return;
+    }
+    // Leave the button disabled; pollHealth() will dismiss boot on ready.
   }
 
   // First-run location wizard: only mark checked after settings actually
@@ -170,6 +218,7 @@ window.TS = window.TS || {};
     currentRoute: () => currentRoute,
     initMode,
     checkFirstRunWizard,
+    finishBoot,
   };
 
   document.addEventListener('click', (e) => {
@@ -213,20 +262,12 @@ window.TS = window.TS || {};
       window.TS.evaluation.ask(runId, prompt);
       return;
     }
-    if (action.startsWith('eval-metric:')) {
-      const next = action.slice('eval-metric:'.length);
-      if (next === 'similarity' || next === 'structure') window.TS.evaluation.state.metric = next;
-      render(currentRoute);
-      return;
-    }
-    if (action === 'eval-score-validation' || action === 'eval-score-held_out') {
-      const split = action === 'eval-score-held_out' ? 'held_out' : 'validation';
-      window.TS.evaluation.score(window.TS.evaluation.state.selectedRunId, split);
-      return;
-    }
+
+
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
     if (action === 'history-retry') { window.TS.history.refresh(); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }
+    if (action === 'history-copy-error') { window.TS.history.copyErrorDetail(); return; }
     if (action.startsWith('history-resume:')) { window.TS.history.resumeRun(action.slice('history-resume:'.length)); return; }
     if (action.startsWith('history-start-again:')) { window.TS.history.startAgain(action.slice('history-start-again:'.length)); return; }
     if (action.startsWith('history-open-library:')) {
@@ -240,7 +281,15 @@ window.TS = window.TS || {};
     if (action === 'diagnostics-save') { window.TS.history.saveDiagnostics(); return; }
     if (action === 'guided-goto-projects') { navigate('projects'); return; }
     if (action === 'project-new') { if (window.TS.projects) window.TS.projects.openNewProject(); return; }
-    if (action === 'project-change') { navigate('projects'); return; }
+    if (action === 'project-change') {
+      if (window.TS.projects && typeof window.TS.projects.openPicker === 'function') { window.TS.projects.openPicker(); return; }
+      navigate('projects');
+      return;
+    }
+    if (action.startsWith('project-pick:')) {
+      if (window.TS.projects) window.TS.projects.pickProject(Number(action.slice('project-pick:'.length)));
+      return;
+    }
     if (action === 'project-create-confirm') { if (window.TS.projects) window.TS.projects.submitCreate(); return; }
     if (action === 'project-rename-confirm') { if (window.TS.projects) window.TS.projects.submitRename(); return; }
     if (action === 'project-dialog-cancel') { if (window.TS.projects) window.TS.projects.closeDialog(); return; }
@@ -391,6 +440,7 @@ window.TS = window.TS || {};
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
     if (action === 'storage-refresh') {
       window.TS.settings.state.storage = null;
+      window.TS.settings.state.storageError = false;
       window.TS.settings.loadStorage().then(() => {
         if (window.TS.shell.currentRoute() === 'settings') window.TS.settings.renderSettings();
       });
@@ -438,6 +488,7 @@ window.TS = window.TS || {};
     if (action === 'runtime-stop') { window.TS.runtime.cancel(); return; }
     if (action === 'backend-retry') { window.TS.machine.retryBackend(); void checkFirstRunWizard(); return; }
     if (action === 'boot-retry') { void bootRetry(); return; }
+    if (action === 'screen-reload') { render(currentRoute); return; }
 
     const route = e.target.closest('[data-route]')?.dataset.route;
     if (route) navigate(route);
@@ -479,9 +530,12 @@ window.TS = window.TS || {};
       window.TS.data.pickFile();
       return;
     }
-    if (e.key === 'Enter' && e.target.closest && e.target.closest('#project-name')) {
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#modal')) {
       const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
-      if (submit) submit.click();
+      if (submit && String((e.target.tagName || '')).toLowerCase() !== 'textarea') {
+        e.preventDefault();
+        submit.click();
+      }
     }
   });
 
@@ -491,6 +545,13 @@ window.TS = window.TS || {};
   document.addEventListener('change', (e) => {
     if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, true);
   });
+
+  function reportUnhandled(source, err) {
+    try { console.error('[TuningSea] ' + source, err); } catch { /* ignore */ }
+    try { h.toast('Something went wrong. Reload this screen if it looks stuck.'); } catch { /* ignore */ }
+  }
+  window.addEventListener('error', (event) => { reportUnhandled('uncaught error', event && (event.error || event.message)); });
+  window.addEventListener('unhandledrejection', (event) => { reportUnhandled('unhandled rejection', event && event.reason); });
 
   document.addEventListener('DOMContentLoaded', () => {
     let saved = 'dark';
@@ -514,6 +575,9 @@ window.TS = window.TS || {};
       }
       if (payload && payload.type === 'backend_exit') {
         window.TS.machine.invalidateAll();
+        // tooNew keeps its own full-screen message (the restart budget is
+        // spent for good there), so it does not join the lifecycle machine.
+        window.TS.machine.setPhase(payload.willRestart ? 'restarting' : 'failed', 'backend-exit');
         window.TS.settings.invalidate();
         if (window.TS.training) { window.TS.training.state.job = null; window.TS.training.state.jobs = []; }
         if (window.TS.models) { window.TS.models.state.download = null; window.TS.models.state.recommendation = null; }

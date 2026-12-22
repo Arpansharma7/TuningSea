@@ -61,11 +61,19 @@ function failure(status, code, message, keep) {
  * @returns {{status: number, data: Record<string, unknown>}}
  */
 function normalizeEnvelope(status, text) {
+  const raw = typeof text === 'string' ? text : '';
+  const isEmpty = raw.trim() === '';
   let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
+  let parseFailed = false;
+  if (isEmpty) {
     parsed = undefined;
+  } else {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = undefined;
+      parseFailed = true;
+    }
   }
   const fallback = HTTP_MESSAGES[String(status)] || 'The request could not be completed.';
 
@@ -84,16 +92,25 @@ function normalizeEnvelope(status, text) {
         keep && typeof keep['code'] === 'string' && keep['code'] ? keep['code'] : 'request_failed';
       return failure(status, code, message, keep);
     }
+    if (parsed['ok'] === false) {
+      // A success status carrying a failure flag is a producer bug.
+      return failure(500, 'bad_response', 'The local service returned an unreadable response.');
+    }
     if (parsed['ok'] === true) return { status, data: parsed };
-    // A 2xx body without the success flag is a shape no screen understands:
-    // never present it as success.
-    return failure(500, 'bad_response', 'The local service returned an unreadable response.');
+    // 2xx object missing ok: repair to ok:true (decision table).
+    return { status, data: Object.assign({}, parsed, { ok: true }) };
   }
 
-  // Scalar, null, array or unparseable body: never handed to a screen.
+  // Empty/whitespace 2xx (incl. 204) -> {ok:true}.
+  if (status >= 200 && status < 300 && isEmpty) {
+    return { status, data: { ok: true } };
+  }
+
+  // Scalar, null, array, or unparseable non-empty body: never handed to a screen.
   if (status >= 400 && status < 600) {
     return failure(status, 'request_failed', fallback);
   }
+  // Only truly unparseable non-empty 2xx, or parseable non-object 2xx, is a bad response.
   return failure(500, 'bad_response', 'The local service returned an unreadable response.');
 }
 

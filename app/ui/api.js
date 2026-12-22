@@ -36,7 +36,8 @@ W.TS = W.TS || {};
    * @returns {boolean} true only for a normalized success envelope
    */
   function ok(res) {
-    return Boolean(res && res.status === 200 && res.data && res.data.ok === true);
+    const status = res && typeof res.status === 'number' ? res.status : 0;
+    return Boolean(status >= 200 && status < 300 && res.data && res.data.ok === true);
   }
 
   const api = {

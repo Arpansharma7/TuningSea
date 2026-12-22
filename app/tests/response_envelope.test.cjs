@@ -53,16 +53,27 @@ test('CTL-ENV-05: a 2xx scalar body is a server fault, not a success', () => {
   assert.ok(out.data.error.message.length > 0);
 });
 
-test('CTL-ENV-06: a 2xx object without ok:true is not treated as success', () => {
+test('CTL-ENV-06: a 2xx object without ok:true is repaired to ok:true', () => {
   const out = normalizeEnvelope(200, JSON.stringify({ projects: [] }));
+  assert.equal(out.status, 200);
+  assert.equal(out.data.ok, true);
+  assert.deepEqual(out.data.projects, []);
+});
+
+test('CTL-ENV-07: a 2xx null body is a server fault (parseable non-object)', () => {
+  const out = normalizeEnvelope(204, 'null');
   assert.equal(out.status, 500);
   assert.equal(out.data.ok, false);
 });
 
-test('CTL-ENV-07: a 2xx null body is a server fault', () => {
-  const out = normalizeEnvelope(204, 'null');
-  assert.equal(out.status, 500);
-  assert.equal(out.data.ok, false);
+test('CTL-ENV-07b: empty or whitespace 2xx (incl. 204) becomes ok:true', () => {
+  for (const body of ['', '   ', '\n\t  ']) {
+    for (const status of [200, 201, 204]) {
+      const out = normalizeEnvelope(status, body);
+      assert.equal(out.status, status, `status preserved for ${status} ${JSON.stringify(body)}`);
+      assert.deepEqual(out.data, { ok: true }, `empty/whitespace 2xx => ok:true for ${status} ${JSON.stringify(body)}`);
+    }
+  }
 });
 
 test('CTL-ENV-08: a failure envelope missing its message gets a plain one', () => {
@@ -151,4 +162,49 @@ test('CTL-ENV-13: 422 blockers and message survive (forms read error.message)', 
   assert.equal(out.data.error.message, 'Choose a trained model first.');
   assert.deepEqual(out.data.error.blockers, body.error.blockers);
   assert.deepEqual(Object.keys(out.data).sort(), ['error', 'ok']); // no leaked detail
+});
+
+// Decision table (mirrored in Python test_envelope_decision_table.py).
+// status × body: empty / JSON object with or without ok / JSON non-object / unparseable
+test('CTL-ENV-14: decision table (both nets) status x body', () => {
+  const cases = [
+    // Empty/whitespace 2xx (incl. 204) -> {ok:true}
+    { status: 200, body: '', expectStatus: 200, expectOk: true, expectData: { ok: true } },
+    { status: 204, body: '', expectStatus: 204, expectOk: true, expectData: { ok: true } },
+    { status: 200, body: '   \n ', expectStatus: 200, expectOk: true, expectData: { ok: true } },
+    { status: 201, body: '\t', expectStatus: 201, expectOk: true, expectData: { ok: true } },
+    // 2xx JSON object with ok:true -> pass through
+    { status: 200, body: '{"ok":true,"x":1}', expectStatus: 200, expectOk: true },
+    // 2xx JSON object missing ok -> repair to ok:true
+    { status: 200, body: '{"projects":[]}', expectStatus: 200, expectOk: true },
+    { status: 201, body: '{"id":"abc"}', expectStatus: 201, expectOk: true },
+    // 2xx JSON object with ok:false -> 500 bad_response
+    { status: 200, body: '{"ok":false,"error":{"message":"m"}}', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    // 2xx JSON non-object -> 500 bad_response
+    { status: 200, body: 'null', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    { status: 200, body: '[1,2]', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    { status: 200, body: '"hi"', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    { status: 200, body: '42', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    // 2xx unparseable non-empty -> 500 bad_response
+    { status: 200, body: '<html>oops</html>', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    { status: 200, body: '{broken', expectStatus: 500, expectOk: false, expectCode: 'bad_response' },
+    // 4xx JSON object with error.message -> preserved
+    { status: 422, body: '{"ok":false,"error":{"code":"x","message":"Nope"}}', expectStatus: 422, expectOk: false, expectCode: 'x' },
+    // 4xx FastAPI detail shape -> normalized
+    { status: 404, body: '{"detail":"missing"}', expectStatus: 404, expectOk: false },
+    // 4xx unparseable/empty -> normalized fallback
+    { status: 500, body: 'not json', expectStatus: 500, expectOk: false },
+    { status: 503, body: '', expectStatus: 503, expectOk: false },
+  ];
+  for (const c of cases) {
+    const out = normalizeEnvelope(c.status, c.body);
+    assert.equal(out.status, c.expectStatus, `status for ${c.status} ${c.body}`);
+    assert.equal(out.data.ok, c.expectOk, `ok for ${c.status} ${c.body}`);
+    if (c.expectData) assert.deepEqual(out.data, c.expectData, `data for ${c.status} ${c.body}`);
+    if (c.expectCode) assert.equal(out.data.error.code, c.expectCode, `code for ${c.status} ${c.body}`);
+    if (out.data.ok === false) {
+      assert.equal(typeof out.data.error.message, 'string');
+      assert.ok(out.data.error.message.length > 0);
+    }
+  }
 });

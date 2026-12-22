@@ -113,6 +113,12 @@ async def _enforce_envelope(response: Response) -> Response:
     never passed on to a screen that would dereference a missing shape.
     """
     if not response.headers.get("content-type", "").startswith("application/json"):
+        # An empty 2xx with no JSON content type is treated as an empty
+        # success (e.g. 204) so both nets agree (see HARDENING.md table).
+        if 200 <= response.status_code < 300:
+            body = getattr(response, "body", None) or b""
+            if not body.strip():
+                return response
         return response
     # call_next yields a streaming response; drain it once (an exhausted
     # iterator must not be handed back, so a streamed response is rebuilt).
@@ -126,10 +132,13 @@ async def _enforce_envelope(response: Response) -> Response:
             chunks.append(chunk)
         body = b"".join(chunks)
     status = response.status_code
+    is_empty = not body.strip()
+    parse_failed = False
     try:
-        original: Any = json.loads(body)
+        original: Any = None if is_empty else json.loads(body)
     except ValueError:
         original = None
+        parse_failed = True
     payload = original
     if isinstance(payload, dict):
         if status >= 400:
@@ -158,12 +167,16 @@ async def _enforce_envelope(response: Response) -> Response:
         elif payload.get("ok") is not True:
             payload = {**payload, "ok": True}
     else:
-        logger.warning("non-object JSON response", extra={"extra": {"status": status}})
-        status = status if status >= 400 else 500
-        payload = {
-            "ok": False,
-            "error": {"code": "bad_response", "message": "The local service returned an unreadable response."},
-        }
+        # Empty/whitespace 2xx (incl. 204) -> {ok:true} (decision table).
+        if 200 <= status < 300 and is_empty and not parse_failed:
+            payload = {"ok": True}
+        else:
+            logger.warning("non-object JSON response", extra={"extra": {"status": status}})
+            status = status if status >= 400 else 500
+            payload = {
+                "ok": False,
+                "error": {"code": "bad_response", "message": "The local service returned an unreadable response."},
+            }
     if not streamed and payload == original and status == response.status_code:
         return response
     return _rebuild(response, status, payload)

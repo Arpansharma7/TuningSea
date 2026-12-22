@@ -40,7 +40,7 @@ window.TS = window.TS || {};
       else if (st === 'starting' || st === 'stopping') pushItem(p.name, p.id, job, st, `Run #${rid} ${st}`, 1, rid);
       else if (['paused', 'interrupted', 'stopped'].includes(st)) pushItem(p.name, p.id, job, st, `Run #${rid} paused${stepText(job)}`, 2, rid);
       else if (st === 'failed') pushItem(p.name, p.id, job, st, `Run #${rid} failed`, 3, rid);
-      else if (st === 'completed') pushItem(p.name, p.id, job, st, `Run #${rid} complete`, 5, rid);
+      else if (st === 'completed') pushItem(p.name, p.id, job, st, 'Training complete', 5, rid);
       else if (p.dataset_stem) pushItem(p.name, p.id, null, '', `Data ready — ${anyDownloaded ? 'start training' : 'pick a model first'}`, 4, rid);
       else pushItem(p.name, p.id, null, '', 'Add data to get started', 4, rid);
     }
@@ -96,23 +96,23 @@ window.TS = window.TS || {};
       status = 'Needs review'; ready = false;
     } else if (completed) {
       title = 'Try your trained model';
-      copy = 'Training finished. Try it in Guided, or review the run in Runs.';
+      copy = 'Training finished. Try it in Guided or review in Runs.';
       status = 'Done'; ready = true;
     } else if (job) {
       title = 'Continue training';
-      copy = `Run #${job.id} is ${job.status}. Follow it in Guided, or pause and resume from Runs.`;
+      copy = `Run is ${job.status}. Open Guided or Runs to continue.`;
       status = 'Ready'; ready = true;
     } else if (!hasData) {
       title = 'Add your examples';
-      copy = 'Start with your data. TuningSea checks each file before making any changes.';
+      copy = 'Add your examples. Files are checked before changes.';
       status = 'Needs setup'; ready = false;
     } else if (!hasModel) {
       title = 'Download a model that fits';
-      copy = 'Pick a goal and TuningSea will choose a model that fits this computer.';
+      copy = 'Pick a goal. TuningSea chooses a model that fits.';
       status = 'Needs setup'; ready = false;
     } else {
       title = 'Train your model';
-      copy = 'Your dataset and model are ready. Review the recommended settings, then start training.';
+      copy = 'Dataset and model are ready. Review settings, then start.';
       status = 'Ready'; ready = true;
     }
     return { items: [], overflow: 0, title, copy, status, ready, timeline: null };
@@ -132,7 +132,7 @@ window.TS = window.TS || {};
         <stop class="dh-wave-pale" offset="1" />
       </linearGradient>
       <pattern id="dhw-dots" width="5" height="5" patternUnits="userSpaceOnUse">
-        <rect width="3.6" height="3.6" fill="#fff" />
+        <rect class="dhw-mask-white" width="3.6" height="3.6" />
       </pattern>
       <filter id="dhw-dither" x="-10%" y="-20%" width="120%" height="160%" colorInterpolationFilters="sRGB">
         <feGaussianBlur in="SourceAlpha" stdDeviation="30" result="blur" />
@@ -151,12 +151,12 @@ window.TS = window.TS || {};
       </mask>
       <mask id="dhw-sea-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520" style="mask-type:alpha">
         <g mask="url(#dhw-grid)">
-          <path filter="url(#dhw-dither)" fill="#fff" d="${WAVE}" />
+          <path class="dhw-mask-white" filter="url(#dhw-dither)" d="${WAVE}" />
         </g>
       </mask>
       <mask id="dhw-foam-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520" style="mask-type:alpha">
         <g mask="url(#dhw-grid)">
-          <path filter="url(#dhw-dither)" fill="#fff" d="${FOAM}" />
+          <path class="dhw-mask-white" filter="url(#dhw-dither)" d="${FOAM}" />
         </g>
       </mask>
     </defs>
@@ -170,7 +170,7 @@ window.TS = window.TS || {};
 
   function nextStepCardHtml(ns) {
     const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Start tuning', `project-start-tuning:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
-    const timelineHtml = ns.timeline ? `<p class="meta" style="margin-top:16px">${h.esc(ns.timeline.name)} timeline</p><div class="steps project-steps" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? '✓ ' : `${i + 1} `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
+    const timelineHtml = ns.timeline ? `<div class="steps project-steps" aria-label="Project timeline" style="margin-top:16px">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? 'Done ' : `Step ${i + 1} · `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
     return `<section class="card span-8" id="next-step-card">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
           ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
@@ -186,7 +186,7 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const ns = nextStepState(window.TS.training.state.jobs || []);
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Your workspace', 'Projects', 'Build, train, evaluate, and keep every local model version together.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
+      ${h.pageHead('Your workspace', 'Projects', 'Your local models and runs.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
       <div class="grid">
         <section class="card span-12 hero-panel hero-wordmark-card${window.TS.history && window.TS.history.state.total > 0 ? ' hero-collapsed' : ''}">
           ${heroWaveArt}
@@ -212,8 +212,8 @@ window.TS = window.TS || {};
       const heroCard = heroCanvas.closest('.hero-wordmark-card');
       if (heroCard) heroCard.classList.add('shader-on');
     }
-    // Background fills (localized swaps): hardware into the machine
-    // card, then download status + jobs + projects into Next step.
+    // Background fills (localized swaps): hardware and projects/jobs load in
+    // parallel so slow hardware detection never blocks the rest of the screen.
     (async () => {
       if (!api.available()) return;
       let hwError = '';
@@ -225,6 +225,9 @@ window.TS = window.TS || {};
       } else if (mc && hwError && !window.TS.machine.state.hardware) {
         mc.outerHTML = `<section class="card" id="machine-card"><div class="label">Your computer</div><p class="muted">Couldn't check this computer yet (${h.esc(hwError)}).</p>${h.button('Restart local service', 'backend-retry')}</section>`;
       }
+    })();
+    (async () => {
+      if (!api.available()) return;
       try { await window.TS.models.ensureDownloadStatus(); } catch { /* step state stays honest */ }
       try { await window.TS.training.ensureJob(); } catch { /* step state stays honest */ }
       let allJobs = window.TS.training.state.jobs || [];

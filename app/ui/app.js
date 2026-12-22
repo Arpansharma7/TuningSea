@@ -145,10 +145,16 @@ window.TS = window.TS || {};
       // A too-new data folder renders its own full-screen message; do not
       // cover it with the generic startup error.
       if (!tooNewMessage) showBootError();
-      window.TS.machine.setPhase('failed', 'boot');
+      // Do not clobber a restarting poll-owned transition.
+      if (window.TS.machine.state.lifecycle.phase !== 'restarting') {
+        window.TS.machine.setPhase('failed', 'boot');
+      }
       return;
     }
-    window.TS.machine.setPhase('ready', 'boot');
+    // The health poll is the ONLY thing that moves restarting -> ready.
+    const phase = window.TS.machine.state.lifecycle.phase;
+    if (phase === 'restarting') return;
+    if (phase !== 'ready') window.TS.machine.setPhase('ready', 'boot');
     dismissBoot();
     finishBoot();
   }
@@ -159,11 +165,17 @@ window.TS = window.TS || {};
     window.TS.machine.setPhase('restarting', 'boot-retry');
     try {
       await api.restartBackend();
-      window.TS.machine.invalidateAll();
-      if (window.TS.settings) window.TS.settings.invalidate();
-    } catch { /* stay in the error state */ }
-    if (btn) btn.disabled = false;
-    await bootGate();
+      // IPC success: do nothing else. The health poll is the only source of ready.
+    } catch {
+      if (window.TS.machine.state.lifecycle.phase === 'restarting') {
+        window.TS.machine.setPhase('failed', 'boot-retry-error');
+      }
+      if (btn) btn.disabled = false;
+      // Show boot error only when we actually failed.
+      if (!tooNewMessage) showBootError();
+      return;
+    }
+    // Leave the button disabled; pollHealth() will dismiss boot on ready.
   }
 
   // First-run location wizard: only mark checked after settings actually
@@ -190,6 +202,7 @@ window.TS = window.TS || {};
     currentRoute: () => currentRoute,
     initMode,
     checkFirstRunWizard,
+    finishBoot,
   };
 
   document.addEventListener('click', (e) => {
@@ -412,6 +425,7 @@ window.TS = window.TS || {};
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
     if (action === 'storage-refresh') {
       window.TS.settings.state.storage = null;
+      window.TS.settings.state.storageError = false;
       window.TS.settings.loadStorage().then(() => {
         if (window.TS.shell.currentRoute() === 'settings') window.TS.settings.renderSettings();
       });

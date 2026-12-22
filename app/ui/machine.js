@@ -64,6 +64,8 @@ window.TS = window.TS || {};
     const remaining = Math.max(0, state.lifecycle.deadline - Date.now());
     watchdogTimer = setTimeout(() => {
       watchdogTimer = null;
+      // Re-check: the phase may have left an armed state before this fired.
+      if (!ARMED_PHASES.includes(state.lifecycle.phase)) return;
       if (checkDeadline()) return;
       scheduleWatchdog();
     }, remaining + 25);
@@ -91,10 +93,17 @@ window.TS = window.TS || {};
     try { health = await ensureHealth(); } catch { health = null; }
     if (state.lifecycle.phase !== 'restarting') return;
     if (health) {
-      setPhase('ready', 'health');
+      // The health poll is the ONLY thing that moves restarting -> ready.
+      if (!setPhase('ready', 'health')) return;
       // The exit path cleared every screen's state: refill from scratch.
       invalidateAll();
-      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      const boot = typeof document.getElementById === 'function' && document.getElementById('boot-screen');
+      if (boot && window.TS.shell && typeof window.TS.shell.finishBoot === 'function') {
+        boot.remove();
+        window.TS.shell.finishBoot();
+      } else if (window.TS.shell) {
+        window.TS.shell.render(window.TS.shell.currentRoute());
+      }
     } else {
       schedulePoll();
     }
@@ -307,15 +316,15 @@ window.TS = window.TS || {};
     if (!api.available()) return;
     const btn = h.$('[data-action="backend-retry"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Restarting\u2026'; }
-    setPhase('restarting', 'manual');
+    // Only start the restart; the health poll is the sole source of ready.
+    if (!setPhase('restarting', 'manual')) {
+      // Already restarting: still kick the backend, but don't touch phase.
+    }
     try {
       await api.restartBackend();
-      invalidateAll();
-      setPhase('ready', 'manual-restart'); // a poll may already have got there
-      if (window.TS.settings) window.TS.settings.invalidate();
-      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
+      // IPC success: do nothing else. pollHealth() will move to ready.
     } catch (err) {
-      setPhase('failed', 'restart-error');
+      if (state.lifecycle.phase === 'restarting') setPhase('failed', 'restart-error');
       h.toast(`Couldn't restart the local backend: ${err && err.message ? err.message : 'unknown error'}`);
       if (btn) { btn.disabled = false; btn.textContent = 'Restart local backend'; }
     }

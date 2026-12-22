@@ -153,6 +153,20 @@ window.TS = window.TS || {};
       window.TS.machine.setPhase('failed', 'boot');
       return;
     }
+    // Health answered, but don't leave boot until a real API route is ready
+    // (avoids dismissing loading while backend is still warming up).
+    let settingsOk = false;
+    try {
+      const s = await api.getSettings();
+      settingsOk = api.ok(s) && !!s.data;
+    } catch { settingsOk = false; }
+    if (!settingsOk) {
+      const phaseNow = window.TS.machine.state.lifecycle.phase;
+      if (phaseNow === 'starting' || phaseNow === 'restarting') return; // poll/watchdog owns it
+      showBootError();
+      window.TS.machine.setPhase('failed', 'boot');
+      return;
+    }
     // The health poll is the ONLY thing that moves restarting -> ready.
     const phase = window.TS.machine.state.lifecycle.phase;
     if (phase === 'restarting') return;

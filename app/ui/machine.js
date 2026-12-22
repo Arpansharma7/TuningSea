@@ -95,6 +95,13 @@ window.TS = window.TS || {};
     const current = state.lifecycle.phase;
     if (current !== 'restarting' && current !== 'starting') return;
     if (health) {
+      // Confirm a real API route is ready before leaving boot/startup.
+      let settingsOk = false;
+      try {
+        const s = await api.getSettings();
+        settingsOk = api.ok(s) && !!s.data;
+      } catch { settingsOk = false; }
+      if (!settingsOk) { schedulePoll(); return; }
       // The health poll moves starting/restarting -> ready.
       if (!setPhase('ready', 'health')) return;
       // The exit path cleared every screen's state: refill from scratch.

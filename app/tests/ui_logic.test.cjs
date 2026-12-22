@@ -826,6 +826,7 @@ function machineApi(overrides = {}) {
     available: () => true,
     ok: (res) => Boolean(res && res.status === 200 && res.data),
     health: async () => null,
+    getSettings: async () => ({ status: 200, data: { mode: 'simple', data_directory: 'C:/tmp' } }),
     ...overrides,
   };
 }

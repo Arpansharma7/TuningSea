@@ -248,17 +248,8 @@ window.TS = window.TS || {};
       window.TS.evaluation.ask(runId, prompt);
       return;
     }
-    if (action.startsWith('eval-metric:')) {
-      const next = action.slice('eval-metric:'.length);
-      if (next === 'similarity' || next === 'structure') window.TS.evaluation.state.metric = next;
-      render(currentRoute);
-      return;
-    }
-    if (action === 'eval-score-validation' || action === 'eval-score-held_out') {
-      const split = action === 'eval-score-held_out' ? 'held_out' : 'validation';
-      window.TS.evaluation.score(window.TS.evaluation.state.selectedRunId, split);
-      return;
-    }
+
+
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
     if (action === 'history-retry') { window.TS.history.refresh(); return; }
     if (action === 'history-close-detail') { window.TS.history.closeDetail(); return; }

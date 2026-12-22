@@ -84,6 +84,14 @@ const LOW_PRESET = {
 };
 
 function seedRun(projectName = 'e2e-drill') {
+  const tmp = os.tmpdir();
+  const resolved = path.resolve(dataDir);
+  const inTmp = resolved.toLowerCase().startsWith(path.resolve(tmp).toLowerCase() + path.sep)
+    || resolved.toLowerCase() === path.resolve(tmp).toLowerCase();
+  const markedE2e = path.basename(resolved).toLowerCase().includes('e2e');
+  if (!inTmp && !markedE2e) {
+    throw new Error(`seedRun refused: data dir is not under OS temp or marked e2e: ${resolved}`);
+  }
   const insert = [
     'import json,sqlite3,sys',
     'conn = sqlite3.connect(sys.argv[1])',
@@ -734,7 +742,8 @@ async function main() {
     const route = pick(routes);
     await evalJs(`window.TS.shell.navigate(${JSON.stringify(route)})`);
     await sleep(250);
-    // click a random safe button if present
+    // click a random safe button if present (seeded rnd(), never Math.random)
+    const rpick = rnd();
     await evalJs(`(() => {
       const bad = /delete|remove|reset|stop|cancel|uninstall|format|wipe/i;
       const btns = [...document.querySelectorAll('button,[data-action]')].filter(b => {
@@ -745,7 +754,7 @@ async function main() {
         return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
       });
       if (!btns.length) return false;
-      btns[Math.floor(Math.random()*btns.length)].click();
+      btns[Math.floor(${rpick}*btns.length)].click();
       return true;
     })()`);
     await sleep(200);
@@ -762,13 +771,34 @@ async function main() {
   await click('[data-action="project-create"]');
   const modalOpened = await waitFor("!!document.querySelector('#project-name')", 'create modal for double-submit', 15);
   if (modalOpened) {
-    await evalJs("(() => { const i=document.querySelector('#project-name'); if(i){ i.value='Monkey Double'; i.dispatchEvent(new Event('input',{bubbles:true})); } return true; })()");
+    await evalJs("(() => { const i=document.querySelector('#project-name'); if(i){ i.value='Monkey Double'; i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new Event('change',{bubbles:true})); } return true; })()");
     await evalJs(`(() => { const b = document.querySelector('[data-action="project-create-confirm"]'); if (b) { b.click(); b.click(); } return true; })()`);
-    await sleep(1500);
+    // wait for modal to close / outcome to settle
+    await waitFor("!document.querySelector('#project-name') || !!document.querySelector('[role=\"alert\"]')", 'double-submit outcome', 30);
+    await sleep(500);
   }
   await evalJs("window.TS.shell.navigate('projects')");
   await waitFor("document.querySelector('h1')?.textContent.includes('Projects')", 'projects after double-submit', 20);
+  await sleep(500);
   await monkeyOk('after double-submit');
+  // Assert exactly one project was created and a single clear outcome.
+  try {
+    const countOut = execFileSync(seedPython, ['-c',
+      "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(\"SELECT COUNT(*) FROM projects WHERE name='Monkey Double'\").fetchone()[0])",
+      path.join(dataDir, 'ts_backend.db')], { encoding: 'utf8' }).trim();
+    const count = Number((countOut.split('\n').pop() || '0').trim());
+    check('double-submit created exactly one project', count === 1, `count=${countOut}`);
+  } catch (e) {
+    check('double-submit created exactly one project', false, String(e && e.message || e));
+  }
+  const dblUi = await evalJs(`(() => {
+    const text = document.body ? (document.body.innerText || '') : '';
+    const matches = (text.match(/Monkey Double/g) || []).length;
+    const errors = [...document.querySelectorAll('[role="alert"], .error, .toast-error')].map(n => (n.textContent||'').trim()).filter(Boolean);
+    return {matches, errorCount: errors.length, errors: errors.slice(0,3)};
+  })()`);
+  check('double-submit shows single clear outcome (project name appears once)', dblUi && dblUi.matches === 1, JSON.stringify(dblUi));
+  check('double-submit no stacked error outcome', !(dblUi && dblUi.errorCount > 1), JSON.stringify(dblUi));
   // cleanup monkey project if created
   await evalJs(`(() => {
     const b = [...document.querySelectorAll('[data-action]')].find(x => (x.getAttribute('data-action')||'').startsWith('project-delete:') && (x.closest('[data-project-name]')?.getAttribute('data-project-name')||'').includes('Monkey Double'));

@@ -987,12 +987,31 @@ test('HARDEN: a failed runs load never tells the user to finish a training run',
 });
 
 test('HARDEN: the real loadErrorCard in helpers.js is alert + retry + escaped', () => {
-  const src = fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8');
-  const m = src.match(/function loadErrorCard\(copy\) \{[\s\S]*?\n  \}/);
-  assert.ok(m, 'helpers.js defines loadErrorCard');
-  assert.match(m[0], /role="alert"/, 'announced to assistive tech');
-  assert.match(m[0], /screen-reload/, 'offers the generic retry');
-  assert.match(m[0], /\$\{esc\(copy\)\}/, 'user-visible copy is escaped');
+  const windowObj = { TS: {}, localStorage: { getItem: () => null, setItem: () => {} },
+    matchMedia: () => ({ matches: false }), addEventListener: () => {} };
+  const sandbox = {
+    window: windowObj,
+    document: {
+      documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+    },
+    localStorage: windowObj.localStorage,
+    console,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(UI, 'helpers.js'), 'utf8'), sandbox, { filename: 'helpers.js' });
+  const html = windowObj.TS.h.loadErrorCard('<bad> & "x"');
+  assert.match(html, /role="alert"/, 'has alert role');
+  assert.match(html, /data-action="screen-reload"/, 'has retry action');
+  assert.match(html, /Try again/);
+  assert.match(html, /&lt;bad&gt;/, 'copy is escaped');
+  assert.match(html, /&amp;/, 'ampersand escaped');
+  assert.doesNotMatch(html, /<bad>/, 'raw html not injected');
 });
 
 // --- Phase 4d: state x event proofs for the backend lifecycle machine ---
@@ -1047,3 +1066,55 @@ test('CTL-BE-05: 500 random transition attempts preserve every lifecycle invaria
     lcInvariants(loaded, m, `step ${i}`);
   }
 });
+
+test('HARDEN-A: poll-ready then IPC-reject stays ready', async () => {
+  let rejectRestart;
+  const restartBackend = () => new Promise((_, rej) => { rejectRestart = rej; });
+  let healthy = false;
+  const api = machineApi({
+    restartBackend,
+    health: async () => (healthy ? { status: 200, data: { status: 'ok' } } : null),
+  });
+  const loaded = loadUiModule('machine.js', { api });
+  const m = loaded.TS.machine;
+  m.setPhase('ready', 'test');
+  // Start restart; IPC promise is left pending.
+  const p = m.retryBackend();
+  assert.equal(m.state.lifecycle.phase, 'restarting');
+  // Poll sees healthy service and moves to ready (poll is the only source of ready).
+  healthy = true;
+  await loaded.runNextTimer();
+  assert.equal(m.state.lifecycle.phase, 'ready', 'poll moved to ready');
+  // Late IPC rejection must not flip ready -> failed.
+  rejectRestart(new Error('ipc failed'));
+  await p;
+  assert.equal(m.state.lifecycle.phase, 'ready', 'late IPC rejection does not clobber ready');
+});
+
+test('HARDEN-A: IPC resolves but service stays down -> watchdog fails, never stuck ready', async () => {
+  const api = machineApi({
+    restartBackend: async () => ({ status: 200 }),
+    health: async () => null, // service never comes back
+  });
+  const loaded = loadUiModule('machine.js', { api });
+  const m = loaded.TS.machine;
+  m.setPhase('ready', 'test');
+  const p = m.retryBackend();
+  assert.equal(m.state.lifecycle.phase, 'restarting');
+  await p; // IPC resolves
+  // IPC success must NOT move to ready.
+  assert.equal(m.state.lifecycle.phase, 'restarting', 'IPC success does not claim ready');
+  // Run poll timers; health never comes back so it stays restarting and keeps polling.
+  for (let i = 0; i < 5; i++) {
+    const next = loaded.pendingTimers()[0];
+    if (!next) break;
+    await loaded.runNextTimer();
+    assert.notEqual(m.state.lifecycle.phase, 'ready', 'must not become ready while service is down');
+  }
+  // Force watchdog deadline to expire.
+  m.state.lifecycle.deadline = Date.now() - 1;
+  m.checkDeadline();
+  assert.equal(m.state.lifecycle.phase, 'failed', 'watchdog/deadline moves to failed');
+  assert.notEqual(m.state.lifecycle.phase, 'ready');
+});
+

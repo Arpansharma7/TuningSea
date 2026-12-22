@@ -107,16 +107,18 @@ def StopFileCallback(stop_file: str | Path) -> Any:
     """TrainerCallback that stops training when our stop file appears.
 
     Built lazily (factory, not a module-level subclass) so importing this
-    module never imports transformers — the 2s+ transformers/torch import
+    module never imports transformers - the 2s+ transformers/torch import
     cost belongs to the training subprocess, not the API backend startup.
     Subclassing the real TrainerCallback is required (a duck-typed class
     crashes on on_init_end); when transformers is not installed yet
     (before the first-run download) we fall back to object.
     """
+    missing_runtime = False
     try:
         from transformers import TrainerCallback as Base  # type: ignore[assignment]
     except Exception:  # noqa: BLE001 - transformers arrives with the runtime download
         Base = object  # type: ignore[assignment,misc]
+        missing_runtime = True
 
     class _StopFileCallback(Base):  # type: ignore[valid-type,misc]
         def __init__(self, stop_path: str | Path) -> None:
@@ -141,8 +143,26 @@ def StopFileCallback(stop_file: str | Path) -> Any:
             # noticed between save_steps boundaries too.
             return self._stop_if_requested(control)
 
-    return _StopFileCallback(stop_file)
+        def __getattr__(self, name: str) -> Any:
+            if name.startswith("on_"):
+                if missing_runtime:
+                    def _missing(*args: Any, **kwargs: Any) -> Any:
+                        raise RuntimeError(
+                            "The training runtime is missing. Install the training runtime and try again."
+                        )
 
+                    return _missing
+
+                def _noop(*args: Any, **kwargs: Any) -> Any:
+                    control = kwargs.get("control")
+                    if control is None and args:
+                        control = args[-1]
+                    return control
+
+                return _noop
+            raise AttributeError(name)
+
+    return _StopFileCallback(stop_file)
 
 def runs_dir() -> Path:
     """Where NEW run outputs/checkpoints live (ratified storage-root decision).
@@ -281,7 +301,10 @@ def _insert_starting_run(
                 sample_rows,
             ),
         )
-        job_id = int(cursor.lastrowid)
+        row_id = cursor.lastrowid
+        if row_id is None:
+            raise RuntimeError("training run insert did not return an id")
+        job_id = int(row_id)
         conn.execute(
             "UPDATE runs SET output_dir = ?, log_path = ? WHERE id = ?",
             (str(runs_dir() / str(job_id) / "output"), str(runs_dir() / str(job_id) / "train.log"), job_id),

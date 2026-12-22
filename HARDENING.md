@@ -21,6 +21,54 @@ produced it.
   `app\.venv\Scripts\python.exe -m pytest ...` from `app/`.
   `uv run ruff` works. (Matches ROADMAP note; not root-caused here.)
 
+## 2026-12-22 production-pass hardening (branch harden/production-pass)
+
+### Group C - envelope decision table (ONE table, both nets)
+
+Both nets implement this table identically:
+- JS chokepoint: `app/response_envelope.cjs` (`normalizeEnvelope`)
+- Python middleware: `app/ts_backend/app.py` (`_enforce_envelope`)
+
+| status | body | result |
+|---|---|---|
+| 2xx | empty / whitespace (incl. 204) | `{ok:true}` (status preserved) |
+| 2xx | JSON object with `ok:true` | pass through |
+| 2xx | JSON object missing `ok` | repair to `ok:true` (keep fields) |
+| 2xx | JSON object with `ok:false` | 500 `bad_response` (producer bug) |
+| 2xx | JSON non-object (null/array/scalar) | 500 `bad_response` |
+| 2xx | unparseable non-empty | 500 `bad_response` |
+| >=400 | JSON object with `error.message` | normalized failure `{ok:false,error}` (keep error fields) |
+| >=400 | JSON object missing/bad error | normalized failure with fallback plain message |
+| >=400 | non-object / unparseable / empty | normalized failure with fallback plain message |
+
+Mirrored tests: `app/tests/response_envelope.test.cjs` (CTL-ENV-14) and
+`app/tests/python/test_envelope_decision_table.py` (CTL_ENV_PY_decision_table).
+
+`api.ok()` now accepts any 2xx with `data.ok === true` (raw `res.status === 200` call sites left alone).
+
+### Group A - lifecycle races
+- `retryBackend()` / `bootRetry()` only start restart; on IPC success do nothing; on IPC rejection set failed only if phase is still `restarting`. (app/ui/machine.js, app/ui/app.js)
+- Health poll is the only mover restarting -> ready; on ready it invalidates+renders once (and finishes boot when boot screen present).
+- `bootGate()` refuses to race a restarting->ready poll transition.
+- Watchdog callback re-checks phase is still armed before rescheduling.
+- Tests: `HARDEN-A` cases in `app/tests/ui_logic.test.cjs`.
+
+### Group B - load failure != empty/loading
+- training `ensureJob()` records `loadError`; `runsJobHtml()`/details show `loadErrorCard` (retry) instead of "No training runs yet"; cleared on success. (app/ui/training.js)
+- data: `!api.available()` sets error state (no endless spinner/refresh loop). (app/ui/data.js)
+- settings: `loadStorage()` records failure and `storagePanelHtml()` shows `loadErrorCard`. (app/ui/settings.js)
+
+### Group D - test quality
+- loadErrorCard test executes real `helpers.js` function and asserts rendered output (alert/retry/escaped copy).
+- Monkey uses seeded `rnd()` for every random pick (no `Math.random`); double-submit asserts exactly one project created + single clear outcome.
+- `seedRun()` refuses unless data dir is under OS temp or marked e2e.
+- CTL_TRAIN_02 calls Trainer hooks; CTL_TRAIN_02b asserts missing-transformers gives clear "training runtime missing" RuntimeError (not hook AttributeError). Callback now raises clear RuntimeError when runtime missing.
+
+### Group E - pyright / slow tests
+- Fixed all 18 pyright errors with real None-guards/narrowing (no ignores). Known sites: datasets/import_data.py, exports/service.py, history/diagnostics.py, projects/service.py, storage/db.py, training/jobs.py. `npx pyright ts_backend` -> 0 errors.
+- `pytest -m slow`: 2 passed (see gates below).
+
+
 ## Phase 0 baseline (measured 2026-12-20, `origin/main` @ c92451e)
 
 | Gate | Command | Result |

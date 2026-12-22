@@ -276,7 +276,15 @@ window.TS = window.TS || {};
     if (action === 'diagnostics-save') { window.TS.history.saveDiagnostics(); return; }
     if (action === 'guided-goto-projects') { navigate('projects'); return; }
     if (action === 'project-new') { if (window.TS.projects) window.TS.projects.openNewProject(); return; }
-    if (action === 'project-change') { navigate('projects'); return; }
+    if (action === 'project-change') {
+      if (window.TS.projects && typeof window.TS.projects.openPicker === 'function') { window.TS.projects.openPicker(); return; }
+      navigate('projects');
+      return;
+    }
+    if (action.startsWith('project-pick:')) {
+      if (window.TS.projects) window.TS.projects.pickProject(Number(action.slice('project-pick:'.length)));
+      return;
+    }
     if (action === 'project-create-confirm') { if (window.TS.projects) window.TS.projects.submitCreate(); return; }
     if (action === 'project-rename-confirm') { if (window.TS.projects) window.TS.projects.submitRename(); return; }
     if (action === 'project-dialog-cancel') { if (window.TS.projects) window.TS.projects.closeDialog(); return; }

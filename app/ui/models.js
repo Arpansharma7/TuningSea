@@ -211,12 +211,17 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
-    const catalog = await ensureCatalog();
+    const [catalog] = await Promise.all([ensureCatalog(), ensureDownloadStatus()]);
     if (h.isStale(generation)) return;
-    await ensureDownloadStatus();
-    if (h.isStale(generation)) return;
-    const rec = await ensureRecommendation();
-    if (h.isStale(generation)) return;
+    // Render immediately; recommendation depends on slow hardware detection.
+    let rec = state.recommendation;
+    if (!rec) {
+      (async () => {
+        const r = await ensureRecommendation();
+        if (h.isStale(generation)) return;
+        if (r && window.TS.shell && window.TS.shell.currentRoute() === 'models') window.TS.shell.render('models');
+      })();
+    }
     const hw = window.TS.machine.state.hardware;
     const fits = rec ? rec.fits : {};
     const installedMap = (state.download && state.download.installed) || {};
@@ -227,7 +232,7 @@ window.TS = window.TS || {};
     const rows = catalog.map((m) => `<div class="model-row">
         <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${h.esc(m.params_b)}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${h.esc(m.est_4bit_gb)} GB at 4-bit</div></div>
         <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">Template: ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
-        <div><span class="status ${fits[m.id] ? 'complete' : ''}">${fits[m.id] ? 'Estimated to fit' : 'Too big for this computer'}</span></div>
+        <div><span class="status ${fits[m.id] ? 'complete' : ''}">${rec ? (fits[m.id] ? 'Estimated to fit' : 'Too big for this computer') : 'Checking fit...'}</span></div>
         ${isDownloaded(m.id)
           ? `<span class="status complete">Downloaded</span> ${h.button('Delete model', `storage-delete-model:${m.id}`, 'danger small')}`
           : isDownloading(m.id)
@@ -241,7 +246,7 @@ window.TS = window.TS || {};
         <div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2>
         <p>Best estimated fit for this computer from the approved catalog.</p>
         <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${h.esc(recModel.est_4bit_gb)} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
-        <p class="muted">TuningSea will use a memory-saving training method ${h.info('memory-saving training', 'QLoRA trains a small adapter while keeping the base model compact at 4-bit precision.')}</p>
+        <p class="muted">Memory-saving training is on. ${h.info('memory-saving training', 'Keeps the base model compact so it fits on this computer.')}</p>
         ${isDownloaded(recModel.id)
           ? `<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span> ${h.button('Delete model', `storage-delete-model:${recModel.id}`, 'danger small')}</p>`
           : isDownloading(recModel.id)
@@ -249,17 +254,17 @@ window.TS = window.TS || {};
             : h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
       </section>` : '';
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Choose a base model', 'Models', 'Only approved models are listed. Fit is estimated from measured hardware.')}
+      ${h.pageHead('Choose a base model', 'Models', '')}
       <div class="grid">
         <section class="card span-8">
-          <div class="card-head"><div><div class="label">Compatible with your computer</div><h2>${catalog.length} approved models</h2></div><span class="pill">Stored locally</span></div>
+          <div class="card-head"><div><div class="label">Base models</div><h2>approved models</h2></div></div>
           <div class="field" style="max-width:320px;margin-bottom:12px"><label for="model-quant">Quantization (applies when training starts)</label>
             <select id="model-quant">
               <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (memory-saving, recommended)</option>
               <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (needs about twice the graphics memory)</option>
               <option value="none" ${state.quantization === 'none' ? 'selected' : ''}>None (full precision, needs the most memory)</option>
             </select></div>
-          <div class="meta">The download always fetches the original weights; quantization is applied when training loads the model. 8-bit and full precision need much more graphics memory than the estimates above.</div>
+    
           <div id="model-panel">${panelHtml()}</div>
           ${rows || (state.catalogError
             ? h.loadErrorCard('The model list could not be loaded.')
@@ -285,7 +290,7 @@ window.TS = window.TS || {};
       ${goals.map((g, i) => `<button class="goal-option ${i === state.selectedGoal ? 'sel' : ''}" data-action="simple-goal" data-goal="${i}" aria-pressed="${i === state.selectedGoal}" type="button">${h.esc(g)}</button>`).join('')}
       <p class="muted">${h.esc(S.goalNote || '')}</p>
       ${modelLine}
-      ${goalPresetText() ? `<p class="muted">${h.esc(String(S.goalPresetLine || '').replace('{details}', goalPresetText()))}</p>` : ''}
+      ${goalPresetText() ? `<p class="meta">${h.esc(String(S.goalPresetLine || '').replace('{details}', goalPresetText()))}</p>` : ''}
       <div id="goal-model-panel">${panelHtml()}</div>
       ${rec && rec.model ? h.button(S.continueButton || 'Continue', 'goal-continue', 'big-action') : `<button class="button big-action" type="button" disabled>${h.esc(S.continueButton || 'Continue')}</button>`}
       ${state.download && state.download.state === 'ready' ? `<p class="meta">${h.esc(S.goalLater || '')}</p>` : ''}

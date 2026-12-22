@@ -334,9 +334,9 @@ main { min-width: 0; }
 .details summary:hover { color: var(--fg); }
 .simple-verdict { display: flex; align-items: flex-start; gap: 12px; }
 .light-dot { flex: none; width: 22px; height: 22px; margin-top: 7px; border-radius: 50%; border: 2px solid var(--outline); }
-.light-green { background: #2f9e5f; }
-.light-yellow { background: #e3b341; }
-.light-red { background: #e5534b; }
+.light-green { background: var(--success); }
+.light-yellow { background: var(--warning); }
+.light-red { background: var(--danger); }
 .found-box { background: var(--inset); border: 1px solid var(--line); border-radius: var(--r-control); padding: 14px 16px; margin-top: 16px; }
 .found-box p { margin: 4px 0; }
 .error-card { border: 1px solid var(--outline); border-radius: var(--r-card); padding: 16px; margin-top: 16px; }
@@ -371,7 +371,7 @@ main { min-height: 0; }
    place along a spiral (--s); a pattern is a rule for when each dot lights
    up. Only opacity and size change, which a browser can animate cheaply. */
 .dh-matrix {
-  --dh-matrix-colour: var(--dh-accent, #2563ff);
+  --dh-matrix-colour: var(--dh-accent, var(--accent));
   --dh-matrix-time: 1.6s;
   display: inline-grid;
   grid-template-columns: repeat(5, 0.3em);
@@ -460,13 +460,13 @@ main { min-height: 0; }
    The wordmark sits above centre (crest passes below its baseline) and its
    phone-width clamp is reduced so the nowrap wordmark fits small cards. */
 .hero-wordmark-card {
-  --dh-wave-colour: var(--dh-accent, #2563ff);
-  --dh-bg: #191919;
+  --dh-wave-colour: var(--dh-accent, var(--accent));
+  --dh-bg: var(--surface-sunken);
   min-height: 320px;
   background-color: var(--dh-bg);
 }
 [data-theme="light"] .hero-wordmark-card {
-  --dh-bg: #f7f6f2;
+  --dh-bg: var(--surface-raised);
 }
 .hero-wordmark-card .dh-wave-art {
   position: absolute;
@@ -483,17 +483,17 @@ main { min-height: 0; }
 }
 .dh-wave-deep,
 .dh-wave-top {
-  stop-color: color-mix(in srgb, var(--dh-wave-colour) 82%, #000);
-  fill: color-mix(in srgb, var(--dh-wave-colour) 82%, #000);
+  stop-color: color-mix(in srgb, var(--dh-wave-colour) 82%, var(--wave-deep));
+  fill: color-mix(in srgb, var(--dh-wave-colour) 82%, var(--wave-deep));
 }
 .dh-wave-mid {
   stop-color: var(--dh-wave-colour);
 }
 .dh-wave-pale {
-  stop-color: color-mix(in srgb, var(--dh-wave-colour) 60%, var(--dh-bg, #fff));
+  stop-color: color-mix(in srgb, var(--dh-wave-colour) 60%, var(--dh-bg));
 }
 .dh-wave-foam {
-  fill: color-mix(in srgb, var(--dh-wave-colour) 28%, var(--dh-bg, #fff));
+  fill: color-mix(in srgb, var(--dh-wave-colour) 28%, var(--dh-bg));
 }
 @keyframes dh-wave-tide {
   from { transform: translate3d(0, -6px, 0); }
@@ -1172,6 +1172,562 @@ html.reduce-motion .theme-switch, html.reduce-motion .theme-switch-knob { transi
   transform: translateX(-50%);
   z-index: 120;
   max-width: min(680px, calc(100vw - 32px));
-  box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
+  box-shadow: var(--elevation-pop);
 }
 #backend-lifecycle .button { flex: none; }
+
+/* ============================================================================
+   42. Premium pass — "tactile instrument" (root DESIGN.md). Append-only:
+   every rule overrides sections 1-41 and the frozen prefix without editing
+   them. Colour lives in tokens.css (linked after this file); these rules
+   consume tokens only — scripts/check_design_tokens.cjs enforces that in
+   `npm run check`. Type, spacing, radii and motion are shared by both
+   themes; only colour, elevation and grain differ (tokens.css).
+   ========================================================================== */
+
+/* 42a. Vendored IBM Plex Sans (UI) + Instrument Serif (display); OFL licence
+   beside every file in assets/fonts/. Same latin/latin-ext unicode ranges as
+   the Archivo/Space Mono faces above. */
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-sans-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-sans-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-sans-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-sans-500-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-sans-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-sans-600-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/instrument-serif-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/instrument-serif-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/instrument-serif-400-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/instrument-serif-400-italic-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* 42b. Base type: Plex body, Instrument Serif for page/section titles, mono
+   micro-labels for eyebrows and card labels. Hierarchy by family + size +
+   colour, not weight alone (critique F18). */
+html { background-color: var(--surface); }
+body {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  color: var(--text);
+  background-color: var(--surface);
+  background-image: var(--grain-page);
+}
+h1, h2, h3, h4 {
+  font-family: var(--font-ui);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text);
+}
+.page-head h1, .message-screen h1 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-regular);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text-strong);
+}
+.page-head h1 { font-size: clamp(32px, 3.4vw, 46px); }
+.message-screen h1 { font-size: clamp(26px, 2.6vw, 38px); }
+.card h2 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-regular);
+  font-size: clamp(20px, 1.7vw, 26px);
+  line-height: 1.16;
+  letter-spacing: 0;
+  color: var(--text-strong);
+}
+/* insight questions are content, not titles — keep them small and sans */
+.insight-head h2 {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--weight-regular);
+  line-height: 1.45;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+.empty-state h3 { font-size: 18px; font-weight: var(--weight-semibold); color: var(--text-strong); }
+.boot-card h1 { font-family: var(--font-display); font-weight: var(--weight-regular); font-size: 26px; letter-spacing: 0; }
+.eyebrow, .label {
+  font-family: var(--font-data);
+  font-size: var(--font-size-caption);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-label);
+  color: var(--text-muted);
+}
+.meta { color: var(--text-muted); }
+.item-title { font-size: 14px; font-weight: var(--weight-semibold); color: var(--text); }
+.big { font-family: var(--font-data); font-weight: var(--weight-bold); letter-spacing: -0.02em; }
+.storage-size { font-family: var(--font-data); }
+
+/* 42c. Buttons: one primary treatment (ultramarine) in both themes; ghost
+   and danger variants; disabled reads as a quiet state chip, never a faded
+   primary (critique F5/F6/F12 — coming-soon and In-use controls must pass
+   4.5:1 and must not compete with the live action). */
+.button, [data-theme="light"] .button {
+  min-height: 40px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.01em;
+  transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+}
+.button:hover, [data-theme="light"] .button:hover { background: var(--accent-strong); color: var(--accent-contrast); }
+.button:active { transform: translateY(1px); }
+.button.ghost, [data-theme="light"] .button.ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.button.ghost:hover, [data-theme="light"] .button.ghost:hover {
+  background: var(--tint-accent);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.button.danger, [data-theme="light"] .button.danger {
+  background: transparent;
+  color: var(--danger-text);
+  border: 1px solid var(--danger);
+}
+.button.danger:hover, [data-theme="light"] .button.danger:hover { background: var(--tint-danger); }
+.button.small, [data-theme="light"] .button.small { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+.button.big-action, [data-theme="light"] .button.big-action { min-width: 220px; min-height: 46px; padding: 12px 24px; font-size: 15px; }
+.button:disabled, [data-theme="light"] .button:disabled,
+.button:disabled:hover, [data-theme="light"] .button:disabled:hover {
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  border: 1px solid var(--border-dim);
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+.form-error { color: var(--danger-text); }
+
+/* 42d. Chrome: brand, titlebar, clock, navigation. The active nav item is
+   the app's indicator lamp — tinted wash + accent text + a 2px accent bar,
+   identical language in both themes (critique F2/F8). */
+.brand span {
+  font-family: var(--font-wordmark);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  color: var(--text);
+}
+.brand em { color: var(--text-muted); }
+.title-status { color: var(--text-muted); }
+.clock-wrap { color: var(--text-muted); }
+.clock { font-family: var(--font-data); font-size: 13px; color: var(--text); }
+.status-dot { background: var(--accent); }
+.nav-item {
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+}
+.nav-item:hover { background: var(--surface-raised); color: var(--text); }
+.nav-item.active, .nav-item.active:hover {
+  background: var(--tint-accent);
+  color: var(--accent-text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.theme-toggle { border-color: var(--border); color: var(--text); }
+.theme-toggle:hover { border-color: var(--border-strong); background: var(--tint-accent); }
+
+/* 42e. Page head: the eyebrow/title/subtitle stack, unboxed. */
+.page-head { background: transparent; border: 0; }
+.page-head p { color: var(--text-muted); }
+
+/* 42f. One card treatment: raised grain-textured surface + theme elevation
+   (paper shadow in light, hairline ring + deep shadow in dark). */
+.card, .modal-card, .toast {
+  background-color: var(--surface-raised);
+  background-image: var(--grain-card);
+  border: 0;
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-card);
+}
+.modal-card { box-shadow: var(--elevation-dialog); }
+.toast { box-shadow: var(--elevation-pop); }
+.modal::backdrop { background: var(--scrim); }
+.skip-link { background: var(--accent); color: var(--accent-contrast); font-weight: var(--weight-semibold); }
+.boot-dots i { background: var(--accent); }
+
+/* 42g. Rows, statuses, pills: semantic state colours that mean the same
+   thing in both themes (critique F7); hairline row rules; mono chips. */
+.project-row, .data-row, .model-row, .run-row, .library-row,
+.setting-row, .storage-row { border-top-color: var(--border-dim); }
+.status {
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+.status::before { border: 0; background: currentColor; }
+.status.complete { background: var(--tint-success); color: var(--success-text); }
+.status.blocked { background: var(--tint-warning); color: var(--warning-text); }
+[data-theme="light"] .status.complete::before { border: 0; background: currentColor; }
+.pill {
+  border: 1px solid var(--border-dim);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-data);
+  font-size: 12px;
+}
+.log { color: var(--text-muted); font-family: var(--font-data); font-size: 13px; }
+
+/* 42h. Forms: sunken fields, strong focus boundary, clear affordances. */
+.field label { color: var(--text-muted); font-size: 12px; font-weight: var(--weight-medium); letter-spacing: .02em; }
+.field input:not([type="radio"]):not([type="checkbox"]), .field select, .field textarea {
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+.field input:not([type="radio"]):not([type="checkbox"]):hover, .field select:hover, .field textarea:hover { border-color: var(--border-strong); }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--border-strong); background: var(--surface-raised); }
+.field input::placeholder, .field textarea::placeholder { color: var(--text-muted); opacity: 1; }
+.dropzone {
+  border: 1px dashed var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  transition: border-color var(--motion-normal) var(--ease-standard), background-color var(--motion-normal) var(--ease-standard), color var(--motion-normal) var(--ease-standard);
+}
+.dropzone:hover { border-color: var(--accent); background: var(--tint-accent); color: var(--text); }
+.export-option { border: 1px solid var(--border); background: var(--surface-sunken); color: var(--text); }
+.export-option:hover { border-color: var(--accent); background: var(--tint-accent); }
+.goal-option:not(.sel):hover { background: var(--surface-raised); }
+
+/* 42i. Focus: one visible ring in both themes. outline-offset keeps the ring
+   on the surface beside the control, where --focus clears 3:1 in both maps. */
+html[data-theme] button:focus-visible,
+html[data-theme] select:focus-visible,
+html[data-theme] input:focus-visible,
+html[data-theme] textarea:focus-visible,
+html[data-theme] a:focus-visible,
+html[data-theme] [tabindex]:focus-visible,
+html[data-theme] summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 42j. Data chrome: meters, barcode, charts, toggles, segmented controls,
+   tooltips — every state driven by the same token set in both themes
+   (critique F9/F14). */
+.meter { background: var(--surface-sunken); }
+.meter > i { background: var(--accent); transition: width var(--motion-slow) var(--ease-standard); }
+.meter.gradient > i, [data-theme="light"] .meter.gradient > i { background: linear-gradient(90deg, var(--accent-strong), var(--accent-soft)); }
+.barcode { opacity: .7; background: repeating-linear-gradient(90deg, var(--border) 0 2px, transparent 2px 5px, var(--border) 5px 6px, transparent 6px 11px, var(--border) 11px 15px, transparent 15px 17px); }
+.chart-grid, .axis-line { stroke: var(--border-dim); }
+.chart-line { stroke: var(--accent); stroke-width: 2; }
+.chart-axis { fill: var(--text-muted); font-family: var(--font-data); }
+.hist-bar { fill: var(--accent); }
+.scatter-dot { fill: var(--accent); }
+.word-bar i { background: var(--accent); }
+.toggle { border: 1px solid var(--border); background: var(--surface-sunken); }
+.toggle i { background: var(--text-muted); }
+.toggle.on { border-color: var(--accent); background: var(--accent); }
+.toggle.on i { background: var(--accent-contrast); }
+.segmented-control { border: 1px solid var(--border); background: var(--surface-sunken); border-radius: var(--radius-control); }
+.segmented-control > button { color: var(--text-muted); font-weight: var(--weight-medium); }
+.segmented-control > button:hover { color: var(--text); background: var(--tint-accent); }
+.segmented-control > button[aria-pressed="true"], .segmented-control > button[aria-pressed="true"]:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: var(--weight-semibold);
+}
+.info { border: 1px solid var(--border); color: var(--text-muted); }
+.info::after {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--elevation-pop);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.theme-switch { border-color: var(--border); background: var(--surface-sunken); color: var(--text); }
+.theme-switch-knob { background: var(--surface-raised); border-color: var(--border); }
+.example-tab { border-color: var(--border-dim); color: var(--text-muted); }
+.example-tab:hover { border-color: var(--border-strong); color: var(--text); }
+.example-tab.active { border-color: var(--accent); color: var(--text); background: var(--surface-sunken); }
+.qa-tag { font-size: 11px; border-color: var(--border-dim); color: var(--text-muted); }
+.proj-actions > summary { border-color: var(--border); font-weight: var(--weight-semibold); }
+.proj-actions > summary:hover { border-color: var(--border-strong); background: var(--tint-accent); }
+.proj-actions-menu { background: var(--surface-raised); background-image: var(--grain-card); }
+
+/* 42k. State UI in both themes: empty states, load-failure card, message
+   screens, notices and the backend lifecycle alert. */
+.empty-state { min-height: 180px; padding: 28px 24px; }
+.empty-state p { color: var(--text-muted); }
+.error-card {
+  background: var(--tint-danger);
+  border: 0;
+  border-radius: var(--radius-card);
+  box-shadow: inset 3px 0 0 var(--danger);
+  padding: 16px 18px;
+}
+.error-card p { color: var(--text); }
+.ts-banner {
+  background: var(--surface-raised);
+  background-image: var(--grain-card);
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  box-shadow: var(--elevation-pop);
+}
+#backend-lifecycle.ts-banner { background: var(--tint-danger); background-image: none; }
+.message-screen { background: var(--surface-raised); }
+
+/* 42l. The brand banner: abyss-to-ultramarine gradient + tiled grain overlay
+   + the owner's dither-wave art, equal in both themes. The grain sits in a
+   ::before so the gradient underneath stays visible (the --grain-card veil
+   would hide it). */
+.hero-wordmark-card {
+  color: var(--accent-contrast);
+  background-color: var(--surface-sunken);
+  background-image: linear-gradient(180deg, var(--surface-sunken) 12%, color-mix(in srgb, var(--accent-strong) 55%, var(--surface-sunken)) 100%);
+}
+.hero-wordmark-card::before {
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain-tile);
+  opacity: var(--grain-opacity);
+  content: '';
+  pointer-events: none;
+}
+[data-theme="light"] .hero-wordmark-card {
+  color: var(--text-strong);
+  background-color: var(--surface-raised);
+  background-image: linear-gradient(180deg, var(--surface-raised) 34%, color-mix(in srgb, var(--accent-soft) 34%, var(--surface-raised)) 100%);
+}
+.hero-wordmark-card .chrome-word { color: var(--accent-contrast); }
+[data-theme="light"] .hero-wordmark-card .chrome-word { color: var(--text-strong); }
+/* mask/pattern fills inside the wave SVG: opaque white for alpha and
+   luminance masks, a functional value rather than a theme colour */
+.dhw-mask-white { fill: var(--mask-white); }
+
+/* 42m. Wordmark: restored color-wave shimmer (owner request), theme-aware
+   and restrained. Reduced-motion falls back to the static solid treatment. */
+.hero-wordmark-card .chrome-word,
+[data-theme="light"] .hero-wordmark-card .chrome-word {
+  background-image: linear-gradient(105deg,
+    var(--hero-wordmark-b) 0%,
+    var(--hero-wordmark-b) 42%,
+    var(--hero-wordmark-a) 47%,
+    var(--hero-wordmark-c) 50%,
+    var(--hero-wordmark-a) 53%,
+    var(--hero-wordmark-b) 58%,
+    var(--hero-wordmark-b) 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: none;
+  animation: hero-sheen 4.5s ease-in-out infinite;
+}
+@keyframes hero-sheen {
+  0% { background-position: 140% 0; }
+  55.56% { background-position: -140% 0; }
+  100% { background-position: -140% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-wordmark-card .chrome-word,
+  [data-theme="light"] .hero-wordmark-card .chrome-word {
+    animation: none;
+    background-size: 100% 100%;
+  }
+}
+.reduce-motion .hero-wordmark-card .chrome-word,
+.reduce-motion [data-theme="light"] .hero-wordmark-card .chrome-word {
+  animation: none;
+  background-size: 100% 100%;
+}
+
+/* 42n. Guided verdict lights and small affordances. The default light is a
+   neutral dot; semantic classes keep their token colour (specificity: the
+   :not() chain keeps this rule from beating .light-yellow & friends). */
+.light-dot:not(.light-green):not(.light-yellow):not(.light-red) { background: var(--border-dim); }
+.details summary { color: var(--text-muted); }
+.details summary:hover { color: var(--text); }
+
+/* 42o. Guided (Simple): the stepper is the spine of the path — done/current
+   share one accent language in both themes; technical detail rows read as
+   data (mono values, hairline rules); the verdict light stays semantic. */
+.steps .step,
+[data-theme="light"] .steps .step {
+  padding: 10px 8px;
+  border-top: 2px solid var(--border-dim);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-data);
+  font-size: 11px;
+  letter-spacing: .04em;
+  transition: color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+.steps .step.done,
+[data-theme="light"] .steps .step.done {
+  border-top-color: var(--accent);
+  color: var(--accent-text);
+}
+.steps .step.active,
+[data-theme="light"] .steps .step.active {
+  border-top-color: var(--accent);
+  background: var(--tint-accent);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+.metric .row {
+  gap: var(--space-3);
+  padding: 5px 0;
+  border-top: 1px solid var(--border-dim);
+}
+.metric .row:first-child { border-top: 0; padding-top: 0; }
+.metric .row span:first-child { color: var(--text-muted); font-size: 12px; }
+.metric .row span:last-child {
+  font-family: var(--font-data);
+  font-size: 13px;
+  color: var(--text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* 42p. Machine card / Projects rail: the verdict disc carries the tone in
+   both themes (green fits / amber slow / red cannot) — blue never signals a
+   slow computer (critique F7). The readiness check is demoted to a ghost so
+   the screen keeps one filled primary (critique F12). */
+.verdict-mark,
+[data-theme="light"] .verdict-mark { background: var(--success); }
+.verdict-mark.verdict-yellow,
+[data-theme="light"] .verdict-mark.verdict-yellow { background: var(--warning); }
+.verdict-mark.verdict-red,
+[data-theme="light"] .verdict-mark.verdict-red { background: var(--danger); }
+#machine-card .label { letter-spacing: var(--tracking-label); }
+#machine-card .meta strong { color: var(--text); font-weight: var(--weight-semibold); }
+
+/* 42q. Remaining screens: goal choices, found-box, message screens, modals,
+   and quieter text density (text-reduction pass — copy trimmed in JS/strings,
+   layout here keeps the result readable). */
+.goal-option,
+[data-theme="light"] .goal-option {
+  border: 1px solid var(--border-dim);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 15px;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+.goal-option:hover { border-color: var(--border-strong); }
+.goal-option.sel,
+[data-theme="light"] .goal-option.sel {
+  border-color: transparent;
+  background: var(--tint-accent);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.found-box {
+  border: 1px solid var(--border-dim);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-control);
+}
+.found-box p { color: var(--text); }
+.message-screen p.muted { max-width: 60ch; }
+.modal-card h2 { font-family: var(--font-display); font-weight: var(--weight-regular); font-size: 28px; letter-spacing: 0; color: var(--text-strong); }
+.modal-actions { gap: 10px; }
+.project-row .muted, .data-row .muted, .model-row .muted, .run-row .muted, .library-row .muted { color: var(--text-muted); }
+#project-detail .meta, #history-detail .meta { line-height: 1.55; }
+
+/* 42r. Project list rows: name + actions on one line; active row on top. */
+#projects-history .project-row,
+.project-row:not(:has(> :nth-child(4))) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+#projects-history .project-row > :last-child { justify-self: end; display: inline-flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 800px) {
+  #projects-history .project-row,
+  .project-row:not(:has(> :nth-child(4))) {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+  #projects-history .project-row > :last-child { justify-self: start; }
+}

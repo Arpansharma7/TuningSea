@@ -39,6 +39,10 @@ window.TS = window.TS || {};
       if (label) label.textContent = t === 'light' ? 'Dark theme' : 'Light theme';
     }
     try { localStorage.setItem('tuningsea-theme', t); } catch { /* ignore */ }
+    // The hero canvas paints theme-specific recipe colours (shader.js).
+    if (window.TS && window.TS.shader && typeof window.TS.shader.setTheme === 'function') {
+      window.TS.shader.setTheme(t);
+    }
   }
 
   function tickClock() {
@@ -80,7 +84,7 @@ window.TS = window.TS || {};
 
   // --- shared layout helpers (original 56aaa9e, kept) ---
   function pageHead(section, title, copy, action = '') {
-    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"><span class="clock-wrap" id="clock-wrap"><span>Local time</span><strong class="clock" id="clock">00:00:00</strong></span></span></div></header>`;
+    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
   }
 
   function button(text, action, type = '', disabled = false) {

@@ -80,7 +80,10 @@ window.TS = window.TS || {};
     return V.checkInfo || '';
   }
 
-  const SPLIT_COLORS = { train: 'var(--sea)', validation: 'var(--accent)', held_out: 'var(--warning)', all: 'var(--text-muted)' };
+  // Categorical chart palette (DESIGN.md -> Charts): distinct hues that mean
+  // the same thing in both themes; never derive categories from theme aliases
+  // (--sea used to collide with --accent in light, making two segments equal).
+  const SPLIT_COLORS = { train: 'var(--accent)', validation: 'var(--chart-violet)', held_out: 'var(--warning)', all: 'var(--text-muted)' };
 
   // --- small SVG builders (no chart library; CSP keeps everything local) ---
   function donutSvg(splits) {
@@ -239,7 +242,7 @@ window.TS = window.TS || {};
   function insightsHtml() {
     if (!api.available()) return '';
     const V = insights();
-    const head = `<div class="card-head insight-head"><div><div class="label">${h.esc(V.title || '')}</div><h2>${h.esc(V.subtitle || '')}</h2></div><div class="insight-tools">${pickerHtml()}${h.button(V.refresh || '', 'dataset-refresh', 'ghost small', state.datasetsLoading || state.statsLoading)}</div></div>`;
+    const head = `<div class="card-head insight-head"><div><div class="label">${h.esc(V.title || '')}</div><h2>${h.esc(V.subtitle || '')}</h2></div><div class="insight-tools">${pickerHtml()}</div></div>`;
     let body = '';
     if (state.datasetsError) {
       body = `<div class="error-card" role="alert"><p>${h.esc(V.listFailed || '')}</p>${h.button(V.refresh || '', 'dataset-refresh')}</div>`;
@@ -277,14 +280,7 @@ window.TS = window.TS || {};
   }
 
   async function refreshDatasets(preferred) {
-    if (state.datasetsLoading) return;
-    if (!api.available()) {
-      state.datasetsLoaded = true;
-      state.datasetsError = true;
-      state.datasets = [];
-      state.stats = null;
-      return;
-    }
+    if (!api.available() || state.datasetsLoading) return;
     state.datasetsLoading = true;
     state.datasetsError = false;
     try {
@@ -292,11 +288,10 @@ window.TS = window.TS || {};
       if (api.ok(res)) {
         state.datasets = res.data.datasets || [];
         state.datasetsLoaded = true;
-        const active = window.TS.projects && typeof window.TS.projects.activeProject === 'function' ? window.TS.projects.activeProject() : null;
-        // Only auto-select a contextually relevant dataset (explicit pick/import
-        // or the active project's dataset). Never fall back to an arbitrary
-        // previously-uploaded dataset on app start.
-        const wanted = preferred || state.selectedStem || (active && active.dataset_stem) || '';
+        // Only auto-select when the user explicitly picked/imported a dataset
+        // in this session. Never auto-show an old dataset's visualization on
+        // application start (even if an active project points to it).
+        const wanted = preferred || state.selectedStem || '';
         state.selectedStem = (wanted && state.datasets.some((d) => d.stem === wanted)) ? wanted : '';
         if (state.selectedStem) {
           await loadStats(state.selectedStem);
@@ -464,10 +459,10 @@ window.TS = window.TS || {};
       : (loaded ? importCardHtml('span-8', true) : '');
     const qualityCard = compact ? '' : `<section class="card">
           <div class="label">Data quality</div>
-          <p class="muted">Import a file to see real quality checks for it.</p>
+          <p class="muted">Import a file to see quality checks.</p>
         </section>`;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training data', 'Data', 'Add examples, then import. Files are checked before changes are applied.', action)}
+      ${h.pageHead('Training data', 'Data', 'Add examples. Files are checked before import.', action)}
       <div class="grid">
         ${importCard}
         ${qualityCard}

@@ -202,23 +202,16 @@ window.TS = window.TS || {};
     if (!project.run_count) return `<span class="pill">${esc(P().notStarted || 'Not started')}</span>`;
     const status = String(project.latest_status || '');
     const cls = status === 'completed' ? 'complete' : status === 'failed' ? 'blocked' : '';
-    const bits = [`${project.run_count} ${(P().runsWord || 'runs')}`];
+    const bits = [`${project.run_count} ${project.run_count === 1 ? 'run' : (P().runsWord || 'runs')}`];
     if (project.export_count) bits.push(`${project.export_count} ${(P().exportsWord || 'exports')}`);
     return `<span class="status ${cls}">${esc(status || '—')}</span><div class="meta">${esc(bits.join(' · '))}</div>`;
   }
 
   function projectRowHtml(project) {
     const isActive = Number(project.id) === Number(state.activeId) && !project.archived;
-    const best = project.best_validation_pass_rate != null
-      ? `${Math.round(project.best_validation_pass_rate * 100)}%`
-      : null;
-    const models = Array.isArray(project.models) ? project.models : [];
-    return `<div class="project-row">
-      <div><div class="item-title">${esc(project.name)}${isActive ? ` <span class="pill">${esc(P().activeBadge || 'Active')}</span>` : ''}</div>
-        <div class="muted">${esc(goalLabel(project.goal))}${project.dataset_stem ? ` · ${esc(project.dataset_stem)}` : ''}</div>
-        <div class="meta">${best ? `${esc(P().bestCheck || 'Best check')} ${esc(best)}` : esc(P().notChecked || 'Not checked yet')}${models.length ? ` · ${esc(models.join(' · '))}` : ''} · ${esc(fmtDate(project.updated_at))}</div></div>
-      <div>${projectStatus(project)}</div>
-      <div>
+    return `<div class="project-row${isActive ? ' is-active' : ''}">
+      <div class="project-name"><span class="item-title">${esc(project.name)}</span>${isActive ? ` <span class="pill">${esc(P().activeBadge || 'Active')}</span>` : ''}</div>
+      <div class="project-row-actions">
         ${h.button(P().open || 'Open', `project-open:${project.id}`, 'ghost small')}
         ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'ghost small')}
       </div>
@@ -247,7 +240,13 @@ window.TS = window.TS || {};
     } else if (state.error) {
       body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Reload projects', 'project-retry', 'ghost small')}</div>`;
     } else if (state.projects.length) {
-      body = state.projects.filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId)).map(projectRowHtml).join('');
+      const rows = state.projects.slice().sort((a, b) => {
+        const aa = Number(a.id) === Number(state.activeId) ? 1 : 0;
+        const bb = Number(b.id) === Number(state.activeId) ? 1 : 0;
+        if (bb !== aa) return bb - aa; // active project on top
+        return 0; // preserve server order (newest/updated first)
+      }).filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId));
+      body = rows.map(projectRowHtml).join('');
     } else if (state.segment === '1') {
       body = h.emptyState(P().noArchivedTitle || 'Nothing archived', P().noArchivedBody || '');
     } else if (state.hasArchived) {
@@ -377,34 +376,6 @@ window.TS = window.TS || {};
   }
 
   // --- Guided banner ---------------------------------------------------- //
-
-  async function openPicker() {
-    await loadProjects();
-    const s = S();
-    const items = state.projects || [];
-    const active = state.activeId;
-    const rows = items.length ? items.map((p) => {
-      const on = Number(p.id) === Number(active);
-      return `<button class="list-item list-item-button${on ? ' active' : ''}" type="button" data-action="project-pick:${p.id}" aria-pressed="${on ? 'true' : 'false'}">
-        <div class="row"><strong>${h.esc(p.name)}</strong><span class="meta">${h.esc(goalLabel(p.goal))}</span></div>
-      </button>`;
-    }).join('') : `<p class="muted">${h.esc(s.projectNone || 'No projects yet.')}</p>`;
-    openDialog('pick', `<div class="label">${h.esc(s.projectsTitle || 'Projects')}</div>
-      <h2>${h.esc(s.projectChange || 'Change project')}</h2>
-      <div class="list">${rows}</div>
-      <div class="row" style="margin-top:12px"><span>${h.button(s.projectNew || 'New project', 'project-new', 'small')}</span><span>${h.button(s.cancel || 'Cancel', 'project-dialog-cancel', 'ghost small')}</span></div>`, null);
-  }
-
-  async function pickProject(id) {
-    try {
-      await setActiveProject(Number(id));
-      closeDialog();
-      if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
-    } catch (err) {
-      h.toast(err && err.message ? err.message : (S().loadError || 'Could not load your projects.'));
-    }
-  }
-
 
   function bannerHtml() {
     const s = S();
@@ -792,8 +763,6 @@ window.TS = window.TS || {};
     listSectionHtml,
     detailHtml,
     bannerHtml,
-    openPicker,
-    pickProject,
     openNewProject,
     openRename,
     openDelete,

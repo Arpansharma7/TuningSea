@@ -1,0 +1,218 @@
+/* ============================================================================
+   TuningSea Studio — design tokens
+   The single source of truth for colour, elevation and grain. Loaded after
+   styles.css (index.html link order) so these values win over the legacy
+   :root / [data-theme="light"] declarations in styles.css sections 1-41.
+
+   Contract (DESIGN.md):
+   - One semantic map per theme. Dark is the default map in :root (the app
+     boots dark; helpers.applyTheme sets data-theme="light" when asked).
+   - Type, spacing, radii and motion are theme-independent and live in the
+     first block: only colour, elevation and grain differ between themes.
+   - Component CSS may use tokens only — no raw colour literals outside this
+     file (enforced by scripts/check_design_tokens.cjs in `npm run check`).
+   - Every text pair below was verified >= 4.5:1 and every control/border
+     pair >= 3:1 against its own surface in BOTH themes.
+   ============================================================================ */
+
+/* --- Theme-independent system: type, radius, motion ---------------------- */
+:root {
+  /* Type pairing: Instrument Serif (display) + IBM Plex Sans (UI) +
+     Space Mono (numbers/IDs) + Archivo Expanded 800 (wordmark only). */
+  --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-ui: 'IBM Plex Sans', 'Segoe UI', Tahoma, sans-serif;
+  --font-data: 'Space Mono', ui-monospace, Menlo, Consolas, monospace;
+  --font-wordmark: 'Archivo', 'Arial Black', sans-serif;
+
+  --font-reading: var(--font-ui);
+  --mono: var(--font-data);
+  --display: var(--font-wordmark);
+
+  --font-size-display: 46px;
+  --font-size-title: 30px;
+  --font-size-headline: 20px;
+  --font-size-body: 14px;
+  --font-size-body-sm: 13px;
+  --font-size-caption: 12px;
+  --font-size-mono: 13px;
+
+  --line-height-display: 1.04;
+  --line-height-title: 1.14;
+  --line-height-body: 1.6;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --tracking-label: 0.08em;
+  --tracking-tight: -0.01em;
+
+  --radius-xs: 4px;
+  --radius-control: 8px;
+  --radius-card: 14px;
+  --radius-pill: 999px;
+  /* legacy names (frozen prefix) -> system radii */
+  --r-control: var(--radius-control);
+  --r-card: var(--radius-card);
+
+  --motion-fast: 120ms;
+  --motion-normal: 200ms;
+  --motion-slow: 320ms;
+  --ease-standard: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* Functional white for SVG alpha/luminance masks (hero wave art): not a
+     theme colour — masks need opaque white regardless of theme. */
+  --mask-white: #ffffff;
+}
+
+/* --- DARK map: abyss surfaces, luminous ultramarine accent --------------- */
+:root {
+  color-scheme: dark;
+
+  --surface: #0a0e16;
+  --surface-raised: #121826;
+  --surface-sunken: #070a11;
+
+  --border: #6b7688;
+  --border-strong: #8a94a6;
+  --border-dim: #242c3d;
+
+  --text: #e9edf5;
+  --text-strong: #ffffff;
+  --text-muted: #9ba5b8;
+
+  --accent: #2563ff;
+  --accent-strong: #1e4fd8;
+  --accent-soft: #7fa8ff;
+  --accent-text: #7fa8ff;
+  --accent-contrast: #ffffff;
+
+  --danger: #ff7c74;
+  --danger-text: #ff9a93;
+  --danger-fill: #e5534b;
+  --success: #46c98a;
+  --success-text: #5fd79b;
+  --warning: #e9b949;
+  --warning-text: #f0c65e;
+
+  /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
+  --chart-violet: #8b5cf6;
+
+  /* brand art: the wave gradient's deep stop stays abyss-dark in both themes */
+  --wave-deep: #05070c;
+
+  /* hero wordmark shimmer (bright white, visible wave dip) */
+  --hero-wordmark-a: #b9d4ff;
+  --hero-wordmark-b: #ffffff;
+  --hero-wordmark-c: #7fb0ff;
+
+  --focus: #7fa8ff;
+
+  --scrim: rgb(4 6 11 / 0.72);
+  --tint-danger: rgb(255 124 116 / 0.13);
+  --tint-accent: rgb(37 99 255 / 0.16);
+  --tint-success: rgb(70 201 138 / 0.14);
+  --tint-warning: rgb(233 185 73 / 0.14);
+
+  /* Elevation in the dark theme reads as a hairline ring + deep shadow. */
+  --elevation-card: 0 0 0 1px rgb(233 237 245 / 0.06), 0 18px 40px rgb(0 0 0 / 0.45);
+  --elevation-pop: 0 0 0 1px rgb(233 237 245 / 0.10), 0 16px 36px rgb(0 0 0 / 0.55);
+  --elevation-dialog: 0 0 0 1px rgb(233 237 245 / 0.10), 0 32px 80px rgb(0 0 0 / 0.65);
+
+  --grain-opacity: 0.05;
+  /* veil = surface colour at (1 - grain-opacity); the tile shows through
+     exactly --grain-opacity of the time, so one knob controls both themes */
+  --grain-veil: color-mix(in srgb, var(--surface) calc(100% - var(--grain-opacity) * 100%), transparent);
+}
+
+/* --- LIGHT map: warm paper surfaces, ink text ---------------------------- */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --surface: #efe9dd;
+  --surface-raised: #f8f4eb;
+  --surface-sunken: #e7e0d1;
+
+  --border: #7b7466;
+  --border-strong: #57514a;
+  --border-dim: #cfc6b2;
+
+  --text: #1a1712;
+  --text-strong: #100e0a;
+  --text-muted: #55504a;
+
+  --accent: #2563ff;
+  --accent-strong: #1a4fd0;
+  --accent-soft: #4b7bff;
+  --accent-text: #1a4fd0;
+  --accent-contrast: #ffffff;
+
+  --danger: #b3261e;
+  --danger-text: #a7231b;
+  --danger-fill: #b3261e;
+  --success: #1b6e3c;
+  --success-text: #155c31;
+  --warning: #8a5a00;
+  --warning-text: #7a4d00;
+
+  /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
+  --chart-violet: #8b5cf6;
+
+  /* brand art: the wave gradient's deep stop stays abyss-dark in both themes */
+  --wave-deep: #05070c;
+
+  /* hero wordmark shimmer (bright white, visible wave dip) */
+  --hero-wordmark-a: #d6e8ff;
+  --hero-wordmark-b: #ffffff;
+  --hero-wordmark-c: #8fbbff;
+
+  --focus: #1a4fd8;
+
+  --scrim: rgb(26 23 18 / 0.42);
+  --tint-danger: rgb(179 38 30 / 0.09);
+  --tint-accent: rgb(37 99 255 / 0.10);
+  --tint-success: rgb(27 110 60 / 0.11);
+  --tint-warning: rgb(138 90 0 / 0.11);
+
+  /* Elevation in the light theme reads as soft paper shadow, no ring. */
+  --elevation-card: 0 1px 2px rgb(26 23 18 / 0.06), 0 14px 32px rgb(26 23 18 / 0.10);
+  --elevation-pop: 0 1px 2px rgb(26 23 18 / 0.08), 0 16px 36px rgb(26 23 18 / 0.16);
+  --elevation-dialog: 0 2px 6px rgb(26 23 18 / 0.08), 0 32px 72px rgb(26 23 18 / 0.22);
+
+  --grain-opacity: 0.07;
+  --grain-veil: color-mix(in srgb, var(--surface) calc(100% - var(--grain-opacity) * 100%), transparent);
+}
+
+/* --- Legacy names kept alive (frozen prefix + sections 1-41) --------------
+   Resolved on <html>, so one block serves both themes: the light map above
+   wins on the element that carries data-theme="light". */
+:root {
+  --bg: var(--surface);
+  --panel: var(--surface-raised);
+  --inset: var(--surface-sunken);
+  --line: var(--border);
+  --outline: var(--border-strong);
+  --fg: var(--text);
+  --mut: var(--text-muted);
+  --hi: var(--text-strong);
+  --active: var(--accent);
+  --on-active: var(--accent-contrast);
+  --on-accent: var(--accent-contrast);
+  --secondary: var(--text-muted);
+  --text-faint: var(--text-muted);
+  --sea: var(--accent);
+  --sea-soft: var(--accent-soft);
+  --sea-deep: var(--accent-strong);
+  --sea-violet: var(--accent-strong);
+  --divider: var(--border-dim);
+  --shadow-card: var(--elevation-card);
+  --shadow-dialog: var(--elevation-dialog);
+  --visual-copy: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+
+  /* Shared grain layer: a tiled noise tile veiled by the surface colour so
+     --grain-opacity is the only knob that changes between themes. */
+  --grain-tile: url('assets/images/grain.png');
+  --grain-card: linear-gradient(var(--grain-veil), var(--grain-veil)), var(--grain-tile);
+  --grain-page: linear-gradient(var(--grain-veil), var(--grain-veil)), var(--grain-tile);
+}

@@ -279,7 +279,7 @@ void main() {
 `;
 
   const UNIFORMS = {
-    colors: [[0.10196078431372549,0.0784313725490196,0.13725490196078433],[0.7176470588235294,0.36470588235294116,0.4117647058823529],[0.9176470588235294,0.803921568627451,0.7607843137254902],[1,0.9607843137254902,0.9215686274509803],[1,0.9607843137254902,0.9215686274509803],[1,0.9607843137254902,0.9215686274509803],[1,0.9607843137254902,0.9215686274509803],[1,0.9607843137254902,0.9215686274509803]],
+    // Recipe colours live in PALETTES (per-theme ultramarine ramps).
     colorCount: 4,
     scale: 1.320,
     intensity: 0.490,
@@ -287,9 +287,9 @@ void main() {
     warp: 0.006,
     detail: 1.728,
     contrast: 1.077,
-    brightness: 0.070,
-    saturation: 2.000,
-    hue: 2.2689,
+    brightness: 0.030,
+    saturation: 1.400,
+    hue: 0.0000,
     vignette: 0.000,
     blur: 0.0400,
     grain: 0.350,
@@ -311,6 +311,31 @@ void main() {
   const pendingContextReleases = new WeakMap();
   // One hero, one live context: mounting a new canvas unmounts the old one.
   let activeUnmount = null;
+  let activeSetTheme = null;
+
+  // Ultramarine ramps (root DESIGN.md): the recipe's shape is untouched,
+  // only the colours differ per theme — dark runs abyss (top) -> deep sea ->
+  // accent (bottom horizon glow); light runs accent-strong -> accent ->
+  // accent-soft. Palette index 3 paints the top of the card, index 0 the
+  // bottom (matches the original cream-top/purple-bottom recipe).
+  const PALETTES = {
+    dark: [
+      [0.14509803921568627, 0.38823529411764707, 1],                   // #2563ff accent (bottom)
+      [0.11764705882352941, 0.30980392156862746, 0.8470588235294118],  // #1e4fd8 accent-strong
+      [0.050980392156862744, 0.12156862745098039, 0.3215686274509804], // #0d1f52 deep sea
+      [0.0196078431372549, 0.027450980392156862, 0.047058823529411764],// #05070c abyss (top)
+    ],
+    light: [
+      [0.8117647058823529, 0.8823529411764706, 1],                     // #cfe1ff accent-soft (bottom)
+      [0.4980392156862745, 0.6588235294117647, 1],                     // #7fa8ff accent-soft
+      [0.14509803921568627, 0.38823529411764707, 1],                   // #2563ff accent
+      [0.11764705882352941, 0.30980392156862746, 0.8470588235294118],  // #1e4fd8 accent-strong (top)
+    ],
+  };
+
+  function paletteFor(theme) {
+    return PALETTES[theme === 'light' ? 'light' : 'dark'];
+  }
 
   function motionReduced() {
     return document.documentElement.classList.contains('reduce-motion')
@@ -360,7 +385,7 @@ void main() {
       space: gl.getUniformLocation(program, 'u_space'),
       cursor: gl.getUniformLocation(program, 'u_cursor'),
     };
-    gl.uniform3fv(uni.colors, new Float32Array([].concat.apply([], UNIFORMS.colors)));
+    gl.uniform3fv(uni.colors, new Float32Array([].concat.apply([], paletteFor(document.documentElement.dataset.theme))));
     gl.uniform4f(
       uni.shape,
       UNIFORMS.scale,
@@ -530,12 +555,28 @@ void main() {
       }, 0);
       pendingContextReleases.set(canvas, releaseTimer);
       if (activeUnmount === unmount) activeUnmount = null;
+      if (activeSetTheme === setThemeForThisCanvas) activeSetTheme = null;
     }
+
+    // Theme switches repaint the recipe colours on the next frame without
+    // remounting (helpers.applyTheme routes here).
+    function setThemeForThisCanvas(theme) {
+      if (disposed) return;
+      gl.uniform3fv(uni.colors, new Float32Array([].concat.apply([], paletteFor(theme))));
+      lastNow = null;
+      requestRender();
+    }
+    activeSetTheme = setThemeForThisCanvas;
 
     activeUnmount = unmount;
     requestRender();
     return unmount;
   }
 
-  window.TS.shader = { mount };
+  // Repaint the live hero for a theme switch; no-op until a canvas mounts.
+  function setTheme(theme) {
+    if (activeSetTheme) activeSetTheme(theme);
+  }
+
+  window.TS.shader = { mount, setTheme };
 })();

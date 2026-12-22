@@ -64,8 +64,6 @@ window.TS = window.TS || {};
     const remaining = Math.max(0, state.lifecycle.deadline - Date.now());
     watchdogTimer = setTimeout(() => {
       watchdogTimer = null;
-      // Re-check: the phase may have left an armed state before this fired.
-      if (!ARMED_PHASES.includes(state.lifecycle.phase)) return;
       if (checkDeadline()) return;
       scheduleWatchdog();
     }, remaining + 25);
@@ -164,13 +162,6 @@ window.TS = window.TS || {};
       // detected instead of giving up on the first health check.
       if (next === 'restarting' || next === 'starting') schedulePoll();
     }
-    // If startup timed out while the boot screen is still visible, reveal the
-    // boot error so the user is not stuck on a loading screen.
-    if (next === 'failed' && typeof document.getElementById === 'function') {
-      const boot = document.getElementById('boot-screen');
-      const bootErr = document.getElementById('boot-error');
-      if (boot && bootErr) bootErr.hidden = false;
-    }
     syncBanner();
     return true;
   }
@@ -244,8 +235,7 @@ window.TS = window.TS || {};
       : ms.tier === 'unsupported'
         ? '<div class="meta">Every listed model needs more graphics memory than this card has.</div>'
         : fitRows
-          ? `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>
-      <div class="meta">These estimates are conservative and unmeasured - real memory use may differ.</div>`
+          ? `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>`
           : '<div class="meta">No listed model fits this computer.</div>';
     const preflightHtml = !preflight ? '' : `
       <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
@@ -254,9 +244,9 @@ window.TS = window.TS || {};
       ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning:</strong> ${h.esc(w.message)}</div>`).join('')}`;
     return `<section class="card" id="machine-card">
       <div class="label">Your computer</div>
-      <div class="verdict"><span class="verdict-mark"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
-      ${ms.unverified ? '<div class="meta">Estimates unverified</div>' : ''}
-      <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check')}</div>
+      <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
+
+      <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check', 'ghost')}</div>
       ${!collapsible && expanded ? '<div class="label" style="margin-top:10px">Details</div>' : ''}
       ${expanded ? '<div class="machine-details-body">' : '<div class="machine-details-body" hidden>'}
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
@@ -334,17 +324,18 @@ window.TS = window.TS || {};
     if (!api.available()) return;
     const btn = h.$('[data-action="backend-retry"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Restarting\u2026'; }
-    // Only start the restart; the health poll is the sole source of ready.
-    if (!setPhase('restarting', 'manual')) {
-      // Already restarting: still kick the backend, but don't touch phase.
-    }
+    setPhase('restarting', 'manual');
+    void pollHealth(); // start polling immediately
     try {
       await api.restartBackend();
-      // IPC success: do nothing else. pollHealth() will move to ready.
+      // Do not claim ready on IPC success; poll/watchdog owns the transition.
+      return;
     } catch (err) {
+      // Only fail if still restarting (a poll may have already resolved it).
       if (state.lifecycle.phase === 'restarting') setPhase('failed', 'restart-error');
-      h.toast(`Couldn't restart the local backend: ${err && err.message ? err.message : 'unknown error'}`);
-      if (btn) { btn.disabled = false; btn.textContent = 'Restart local backend'; }
+      h.toast(`Couldn't restart the local backend: ${err && err.message ? err.message : 'unknown error'}`, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Restart local service'; }
     }
   }
 

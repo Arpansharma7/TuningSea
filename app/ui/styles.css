@@ -253,9 +253,9 @@ main { min-width: 0; }
    ADDITIONS for the restored frontend (everything above this banner is the
    original 56aaa9e styles.css, restored unchanged). Each addition below is
    listed here:
-   1. @font-face for vendored Archivo 800 (stretch 125%) and Space Mono
-      400/700 (latin + latin-ext woff2 in assets/fonts/, OFL licences beside
-      them) — replaces the original Google Fonts <link> under a 'self' CSP.
+   1. @font-face for vendored Archivo 800 (stretch 125%, logo wordmark
+      only; latin + latin-ext woff2 in assets/fonts/, OFL licence beside
+      it). Source Sans 3 and Source Code Pro faces live in section 44.
    3. .button:disabled — disabled "Coming soon" controls.
    4. .form-error — inline form validation message (Settings).
    5. .message-screen — full-width status/error cards that never clip.
@@ -272,7 +272,7 @@ main { min-width: 0; }
        React; art markup in screens.js).
    ============================================================================ */
 
-/* 1. Vendored fonts (OFL: assets/fonts/Archivo-OFL.txt, SpaceMono-OFL.txt) */
+/* 1. Vendored wordmark font (OFL: assets/fonts/Archivo-OFL.txt) */
 @font-face {
   font-family: 'Archivo';
   font-style: normal;
@@ -289,38 +289,6 @@ main { min-width: 0; }
   font-stretch: 125%;
   font-display: swap;
   src: url('assets/fonts/archivo-800-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Space Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/space-mono-400-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Space Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/space-mono-400-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Space Mono';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('assets/fonts/space-mono-700-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Space Mono';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('assets/fonts/space-mono-700-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
@@ -562,58 +530,9 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
    only inside the token blocks in this section (test-pinned).
    ============================================================================ */
 
-/* 13a. Vendored Archivo reading weights (Option B; OFL in assets/fonts/). */
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/archivo-400-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/archivo-400-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('assets/fonts/archivo-600-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('assets/fonts/archivo-600-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('assets/fonts/archivo-700-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('assets/fonts/archivo-700-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
 /* 13b. Semantic tokens (dark defaults; light overrides below). The border
-   and light-muted values fix sub-3:1 / sub-4.5:1 contrast (audit V-11). */
+   and light-muted values fix sub-3:1 / sub-4.5:1 contrast (audit V-11).
+   Type/font tokens live in tokens.css (the single source of truth). */
 :root {
   --surface: #121212;
   --surface-raised: #191919;
@@ -631,14 +550,6 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
   --warning: #e3b341;
   --danger: #ff6b63;
   --on-accent: #ffffff;
-  --font-reading: 'Archivo', 'Segoe UI', Arial, sans-serif;
-  --font-data: 'Space Mono', ui-monospace, Menlo, Consolas, monospace;
-  --font-size-display: 40px;
-  --font-size-title: 28px;
-  --font-size-headline: 20px;
-  --font-size-body: 16px;
-  --font-size-body-sm: 14px;
-  --font-size-caption: 12px;
   --line-height-body: 1.6;
   --radius-control: 8px;
   --radius-card-f: 12px;
@@ -755,8 +666,9 @@ summary:focus-visible { outline: 2px solid var(--hi); outline-offset: 3px; borde
 /* ============================================================================
    14. Phase 2 shell (owner-approved): 960x600 minimum window, icons-only
    sidebar below 1100px, one-column content below 1100px, reading font.
-   Font weights actually used: 400 body, 600 headings, 700 buttons/strong,
-   800 wordmark (pre-existing); Space Mono remains for data/chart text.
+   Weights used: 400 body, 500 medium labels, 600 headings, 700 buttons/strong,
+   800 wordmark (pre-existing). Section 44 sets Source Sans 3 for data/chart
+   text and Source Code Pro for code/logs/paths.
    ============================================================================ */
 body { font-family: var(--font-reading); font-variant-numeric: tabular-nums; }
 h1, h2, h3 { font-weight: 600; }
@@ -1185,93 +1097,11 @@ html.reduce-motion .theme-switch, html.reduce-motion .theme-switch-knob { transi
    themes; only colour, elevation and grain differ (tokens.css).
    ========================================================================== */
 
-/* 42a. Vendored IBM Plex Sans (UI) + Instrument Serif (display); OFL licence
-   beside every file in assets/fonts/. Same latin/latin-ext unicode ranges as
-   the Archivo/Space Mono faces above. */
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/ibm-plex-sans-400-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/ibm-plex-sans-400-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('assets/fonts/ibm-plex-sans-500-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('assets/fonts/ibm-plex-sans-500-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('assets/fonts/ibm-plex-sans-600-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('assets/fonts/ibm-plex-sans-600-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/instrument-serif-400-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/instrument-serif-400-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/instrument-serif-400-italic-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('assets/fonts/instrument-serif-400-italic-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
+/* 42a. Source Sans 3 (UI/display/data) and Source Code Pro (code/paths/logs)
+   faces, with new weights, live in section 44 (typography pass). */
 
-/* 42b. Base type: Plex body, Instrument Serif for page/section titles, mono
-   micro-labels for eyebrows and card labels. Hierarchy by family + size +
-   colour, not weight alone (critique F18). */
+/* 42b. Base type: Source Sans 3 body/page/section titles, labels and data
+   (section 44 sets the final hierarchy by family + size + colour). */
 html { background-color: var(--surface); }
 body {
   font-family: var(--font-ui);
@@ -1840,4 +1670,120 @@ body { min-height: 100svh; }
 body, h1, h2, h3, p, li, blockquote, figcaption, summary,
 .verdict, .message-screen, .found-box, .goal-option {
   hanging-punctuation: first allow-end last;
+}
+
+/* ============================================================================
+   44. Typography pass (2026-12-26): Source Sans 3 for every UI face
+   (headings, body, labels, buttons, numbers, data, KPI, badges and charts),
+   Source Code Pro only for code, file paths and logs (slashed zeros), and
+   Archivo 800 kept only for the logo wordmark. Type scale lives in
+   tokens.css (13 / 15 / 18 / 24 / 36); 13px is the UI text minimum.
+   ============================================================================ */
+
+/* 44a. Faces: Source Sans 3 variable 400-700 (UI) and Source Code Pro 400
+   (code/paths/logs); latin + latin-ext woff2 subsets, OFL licences beside
+   them in assets/fonts/. */
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('assets/fonts/source-sans-3-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('assets/fonts/source-sans-3-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Code Pro';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/source-code-pro-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Code Pro';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/source-code-pro-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* 44b. One UI family: Source Sans 3 for text, headings, labels, controls,
+   numbers, charts and data; the wordmark keeps Archivo via --display. */
+body, button, input, select, textarea,
+h1, h2, h3, h4, h5, h6,
+.eyebrow, .label, .pill, .status, .qa-tag, .step, .kpi-value, .big,
+.donut-num, .chart-axis, .axis-label, .clock, .clock-wrap, .storage-size,
+.word-count, .check-count, .metric .row span, .brand em,
+.nav-item, .title-status, .theme-toggle {
+  font-family: var(--font-sans);
+}
+.chrome-word { font-family: var(--display); }
+
+/* 44c. Source Sans 3 numerals use tabular figures only — no slashed zero
+   outside code/logs/paths. */
+.clock, .big, .pill, .qa-tag, .kpi-value, .word-count, .check-count,
+.chart-axis, .axis-label, .donut-num, .storage-size, .stat-line,
+.metric .row span:last-child, .steps .step, .eyebrow, .label {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: normal;
+}
+
+/* 44d. Code, logs and file paths: Source Code Pro with slashed zeros. */
+code, kbd, samp, pre, .log, .file-path {
+  font-family: var(--font-code);
+  font-size: inherit;
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "zero" 1;
+  overflow-wrap: anywhere;
+}
+.log, pre.log { font-size: var(--font-size-xs); }
+
+/* 44e. Type scale and the 13px minimum. */
+body { font-size: var(--font-size-sm); }
+.card h1, .card h2, .modal-card h2, .boot-card h1 { font-size: var(--font-size-lg); }
+.page-head h1, .message-screen h1 { font-size: var(--font-size-xl); }
+.card h3, .empty-state h3 { font-size: var(--font-size-md); }
+.visual-copy h2 { font-size: var(--font-size-lg); }
+.huge { font-size: var(--font-size-xl); line-height: 1.05; }
+.big, .kpi-value { font-size: var(--font-size-lg); }
+.donut-num, .goal-option, .big-action { font-size: var(--font-size-sm); }
+.button, [data-theme="light"] .button,
+.button.big-action, [data-theme="light"] .button.big-action {
+  font-size: var(--font-size-sm);
+}
+.button.small, [data-theme="light"] .button.small { font-size: var(--font-size-xs); }
+.item-title, .settings-page .item-title { font-size: var(--font-size-sm); }
+.field input:not([type="radio"]):not([type="checkbox"]), .field select, .field textarea { font-size: var(--font-size-sm); }
+
+/* 44f. Minimum 13px UI labels, notes, badges, tabs, rows, chart labels and
+   form micro-copy. .brand span is the Archivo logo wordmark (kept as-is). */
+.brand em, .title-status, .clock-wrap, .clock, .theme-toggle,
+.nav-item, .nav-item span, .eyebrow, .label, .meta, .status, .pill,
+.details summary, .info, .visual-index, .field label, .field-error-f,
+.step, .steps .step, .guided-steps .step, [data-theme="light"] .steps .step,
+.metric .row span:first-child,
+.kpi-label, .kpi-note, .insight-head h2, .insight-panel h3,
+.insight-panel h4, .legend-item, .word-row, .check-item, .check-status,
+.example-tab, .example-q, .example-a, .stat-line, .insight-notes,
+.axis-label, .donut-cap, .chart-axis, .log, .qa-tag, .ts-badge-soon,
+.info::after {
+  font-size: var(--font-size-xs);
+}
+.qa-tag { height: auto; min-height: 18px; padding: 1px 5px; line-height: 1.35; }
+.chart-axis { font-family: var(--font-sans); }
+@media (max-width: 600px) {
+  .page-head h1, .message-screen h1 { font-size: var(--font-size-lg); }
+}
+@media (max-width: 480px) {
+  .donut-wrap { flex-wrap: wrap; }
+  .donut-wrap .viz-svg { max-width: 132px; }
 }

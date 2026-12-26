@@ -62,8 +62,11 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
-  for (const f of ['archivo-800-latin.woff2', 'archivo-400-latin.woff2', 'archivo-400-latin-ext.woff2', 'archivo-600-latin.woff2', 'archivo-600-latin-ext.woff2', 'archivo-700-latin.woff2', 'archivo-700-latin-ext.woff2', 'space-mono-400-latin.woff2', 'space-mono-700-latin.woff2', 'Archivo-OFL.txt', 'SpaceMono-OFL.txt']) {
+  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'source-sans-3-latin.woff2', 'source-sans-3-latin-ext.woff2', 'source-code-pro-latin.woff2', 'source-code-pro-latin-ext.woff2', 'Archivo-OFL.txt', 'SourceSans3-OFL.txt', 'SourceCodePro-OFL.txt']) {
     assert.ok(fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `vendored font ${f} exists`);
+  }
+  for (const f of ['ibm-plex-sans-400-latin.woff2', 'instrument-serif-400-latin.woff2', 'space-mono-400-latin.woff2', 'archivo-400-latin.woff2', 'archivo-600-latin.woff2', 'archivo-700-latin.woff2', 'SpaceMono-OFL.txt']) {
+    assert.ok(!fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `obsolete font ${f} removed`);
   }
 
   const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8');
@@ -255,7 +258,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(css.includes('compute-visual'), 'original compute-visual rule restored');
   assert.ok(css.includes('compute-die'), 'original image reference restored');
-  assert.ok(css.includes('@font-face') && css.includes('assets/fonts/space-mono-400-latin.woff2'), 'vendored fonts loaded via @font-face');
+  assert.ok(css.includes('@font-face') && css.includes('assets/fonts/source-sans-3-latin.woff2') && css.includes('assets/fonts/source-code-pro-latin.woff2'), 'vendored fonts loaded via @font-face');
   assert.ok(css.includes('ADDITIONS for the restored frontend'), 'new CSS kept in a marked additions section');
 
   // no generation step: ui/ IS the source; mock frontend and sync script are gone
@@ -276,7 +279,17 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
     .replace(/:root\s*\{[^}]*\}/g, '')
     .replace(/\[data-theme="light"\]\s*\{[^}]*\}/g, '');
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(withoutTokens), 'no hex outside token definitions in section 13');
-  assert.ok(css.includes('archivo-400-latin.woff2') && css.includes('archivo-700-latin-ext.woff2'), 'Archivo reading faces wired');
+  assert.ok(css.includes("font-family: 'Source Sans 3'") && css.includes("font-family: 'Source Code Pro'"), 'typography pairing wired');
+  assert.ok(css.includes('source-sans-3-latin-ext.woff2') && css.includes('source-code-pro-latin-ext.woff2'), 'latin-ext faces wired');
+  const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
+  assert.ok(faces.length >= 6, 'vendored @font-face blocks present');
+  assert.ok(faces.every((block) => block.includes('font-display: swap')), 'every @font-face declares font-display: swap');
+  const additions = css.split('ADDITIONS for the restored frontend')[1] || '';
+  assert.ok(!/Instrument Serif|IBM Plex Sans|Space Mono/.test(additions), 'obsolete families gone from CSS additions');
+  const tokens = fs.readFileSync(path.join(desktopRoot, 'ui', 'tokens.css'), 'utf8');
+  for (const token of ['--font-size-xs: 13px;', '--font-size-sm: 15px;', '--font-size-md: 18px;', '--font-size-lg: 24px;', '--font-size-xl: 36px;']) {
+    assert.ok(tokens.includes(token), `type scale token ${token}`);
+  }
   const lum = (hex) => {
     const h = hex.replace('#', '');
     const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)

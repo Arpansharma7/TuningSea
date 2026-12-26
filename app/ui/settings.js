@@ -58,26 +58,26 @@ window.TS = window.TS || {};
       const c = cats[key];
       if (!c) return '';
       return `<div class="storage-row"><div><div class="item-title">${h.esc(c.label || key)}</div>
-        <div class="meta">${h.esc(c.path || '')}${extra || ''}</div></div>
+        <div class="meta">${c.path ? `<code class="file-path">${h.esc(c.path)}</code>` : ''}${extra || ''}</div></div>
         <div class="storage-size">${h.esc(fmtSize(c.bytes))}</div>
         <div>${h.button('Open folder', `storage-open:${CATEGORY_KINDS[key] || 'root'}`, 'ghost small')}</div></div>`;
     };
     const modelRows = (ov.models || []).map((m) => `<div class="storage-row">
-        <div><div class="item-title">${h.esc(m.display_name || m.repo_id)}</div><div class="meta">${h.esc(m.repo_id)} · ${h.esc(m.path || '')}</div></div>
+        <div><div class="item-title">${h.esc(m.display_name || m.repo_id)}</div><div class="meta">${h.esc(m.repo_id)}${m.path ? ` · <code class="file-path">${h.esc(m.path)}</code>` : ''}</div></div>
         <div class="storage-size">${h.esc(fmtSize(m.bytes))}</div>
         <div>${m.downloading
           ? '<span class="status">Downloading…</span>'
           : h.button('Delete model', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
     const runRows = (ov.runs || []).map((r) => `<div class="storage-row">
         <div><div class="item-title">Run #${h.esc(r.id)} · ${h.esc(r.repo_id)}</div>
-        <div class="meta">${h.esc(r.status)} · checkpoints ${h.esc(fmtSize(r.checkpoints_bytes))} · adapter ${h.esc(fmtSize(r.adapter_bytes))} · ${h.esc(r.path || '')}${r.shared_output ? ' · shares its folder with a resumed run' : ''}</div></div>
+        <div class="meta">${h.esc(r.status)} · checkpoints ${h.esc(fmtSize(r.checkpoints_bytes))} · adapter ${h.esc(fmtSize(r.adapter_bytes))}${r.path ? ` · <code class="file-path">${h.esc(r.path)}</code>` : ''}${r.shared_output ? ' · shares its folder with a resumed run' : ''}</div></div>
         <div class="storage-size">${h.esc(fmtSize(r.bytes))}</div>
         <div>${r.active
           ? '<span class="status blocked" title="Stop or pause this run before deleting it">Running</span>'
           : h.button('Delete run', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
     const exportRows = (ov.exports || []).map((e) => `<div class="storage-row">
         <div><div class="item-title">Export #${h.esc(e.id)} · ${h.esc(e.kind)} · run #${h.esc(e.run_id)}</div>
-        <div class="meta">${h.esc(e.status)} · ${h.esc(e.dest_path || '')}</div></div>
+        <div class="meta">${h.esc(e.status)}${e.dest_path ? ` · <code class="file-path">${h.esc(e.dest_path)}</code>` : ''}</div></div>
         <div class="storage-size">${h.esc(fmtSize(e.bytes))}</div>
         <div>${e.active
           ? '<span class="status">In progress</span>'
@@ -95,8 +95,8 @@ window.TS = window.TS || {};
         <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
         <div>${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div></div>`;
     return `<div class="label stack-4">Storage on this computer</div>
-      <div class="meta">App data folder: ${h.esc(ov.managed_root || '')}<br>
-      ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: ${h.esc(ov.data_directory)}<br>` : ''}
+      <div class="meta">App data folder: ${ov.managed_root ? `<code class="file-path">${h.esc(ov.managed_root)}</code>` : ''}<br>
+      ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: <code class="file-path">${h.esc(ov.data_directory)}</code><br>` : ''}
       Total counted: <strong>${h.esc(fmtSize(ov.total_bytes))}</strong>${disk.free_bytes != null ? ` · ${h.esc(fmtSize(disk.free_bytes))} free on that drive` : ''}</div>
 
       ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? ` · includes ${fmtSize(cats.runtime.temp_bytes)} of temp download files` : '')}
@@ -371,7 +371,7 @@ window.TS = window.TS || {};
     const target = input.value.trim();
     state.pendingMove = target;
     h.openModal(`<div class="label">Move data folder</div>
-      <h2>Move the app data folder to ${h.esc(target)}?</h2>
+      <h2>Move the app data folder to <code class="file-path">${h.esc(target)}</code>?</h2>
       <p class="muted">TuningSea will copy the app data folder — your models, training runtime, app database and caches — to the new folder, verify every file, and only then remove the old copy. Datasets, exports and new training outputs move only when they are inside that app data folder; a separate datasets folder stays where it is. This can take a while for large models. Training, exports and downloads must not be running.</p>
       <div class="row stack-3"><span></span><span>${h.button('Cancel', 'storage-move-cancel', 'ghost small')} ${h.button('Move data here', 'storage-move-confirm', 'small')}</span></div>`);
   }
@@ -424,7 +424,7 @@ window.TS = window.TS || {};
       <h2>Delete this ${noun}?</h2>
       <p><strong>${h.esc(label)}</strong></p>
       ${size != null ? `<p class="muted">Size: ${h.esc(fmtSize(size))}</p>` : ''}
-      ${path ? `<p class="meta">${h.esc(path)}</p>` : ''}
+      ${path ? `<p class="meta"><code class="file-path">${h.esc(path)}</code></p>` : ''}
       <p class="muted">This permanently deletes its files on this computer. This cannot be undone.${kind === 'run' ? ' A run that is still running can never be deleted — stop or pause it first.' : ''}</p>
       <div class="row stack-3"><span></span><span>${h.button('Cancel', 'storage-delete-cancel', 'ghost small')} ${h.button('Delete', 'storage-delete-confirm', 'danger small')}</span></div>`);
   }

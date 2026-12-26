@@ -292,7 +292,7 @@ window.TS = window.TS || {};
         <span></span>${h.button('View details', `project-run-open:${r.id}`, 'ghost small')}</div>`).join('');
     const exports = (d.exports || []).map((e) => `<div class="project-row">
         <div><div class="item-title">${esc(e.kind || 'Export')} #${esc(e.id)}</div>
-        <div class="meta">${esc(e.dest_path || '—')}</div></div>
+        <div class="meta">${e.dest_path ? `<code class="file-path">${esc(e.dest_path)}</code>` : '—'}</div></div>
         <div><span class="status ${e.status === 'completed' ? 'complete' : ''}">${esc(e.status || '—')}</span></div>
         <span></span><span class="meta">${esc(fmtSize(e.size_bytes))}</span></div>`).join('');
     return `<div class="history-detail" id="project-detail">

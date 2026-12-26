@@ -284,9 +284,17 @@ window.TS = window.TS || {};
       : 'If you need help, save a diagnostics bundle from Settings - switch to Advanced there first.';
   }
 
+  function diagnosticsMessageHtml() {
+    const message = String(state.diagnostics.message || '');
+    const path = state.diagnostics.path ? String(state.diagnostics.path) : '';
+    const at = path ? message.indexOf(path) : -1;
+    if (at < 0) return esc(message);
+    return `${esc(message.slice(0, at))}<code class="file-path">${esc(path)}</code>${esc(message.slice(at + path.length))}`;
+  }
+
   function refreshDiagnosticsStatus() {
     const el = h.$('#diagnostics-status');
-    if (el) el.textContent = state.diagnostics.message;
+    if (el) el.innerHTML = diagnosticsMessageHtml();
     const btn = h.$('[data-action="diagnostics-save"]');
     if (btn) btn.disabled = state.diagnostics.busy;
   }
@@ -332,7 +340,7 @@ window.TS = window.TS || {};
     return `<div class="history-diagnostics">
       <p class="meta">Save a diagnostics bundle from this computer (no secrets, no datasets) if support asks for it.</p>
       <div class="row"><span>${h.button('Save diagnostics', 'diagnostics-save', 'small', d.busy)}</span>
-      <span class="meta" id="diagnostics-status" role="status">${esc(d.message)}</span></div>
+      <span class="meta" id="diagnostics-status" role="status">${diagnosticsMessageHtml()}</span></div>
     </div>`;
   }
 
@@ -419,7 +427,7 @@ window.TS = window.TS || {};
       <div class="meta">${esc(run.dataset_stem || '—')} · ${esc(run.tier || '—')} · ${esc(run.quantization || '—')}</div>
       <div class="meta">Started ${esc(fmtDate(run.started_at))} · Finished ${esc(fmtDate(run.finished_at))}${run.resume_of ? ` · Resumed from run #${esc(run.resume_of)}` : ''}</div>
       ${Array.isArray(run.resumed_by) && run.resumed_by.length ? `<div class="meta">Resumed by ${run.resumed_by.map((id) => `run #${esc(id)}`).join(', ')}</div>` : ''}
-      ${run.output_dir ? `<div class="meta">Output: ${esc(run.output_dir)}</div>` : ''}</div>
+      ${run.output_dir ? `<div class="meta">Output: <code class="file-path">${esc(run.output_dir)}</code></div>` : ''}</div>
       <div>${statusPillHtml(run.status)}</div></div>
       ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p><p class="muted">${esc(diagnosticsHelpText())} <button class="button ghost small" type="button" data-route="settings">Open Settings</button></p>${run.error_detail ? `<div class="row stack-2"><span></span><span>${h.button('Copy technical details', 'history-copy-error', 'ghost small')}</span></div>` : ''}</div>` : ''}
       <div class="row stack-3"><span></span><span>${actions.join(' ')}</span></div>

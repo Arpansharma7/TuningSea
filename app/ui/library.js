@@ -40,8 +40,9 @@ window.TS = window.TS || {};
     const status = String(record.status || '');
     if (status === 'completed') {
       const label = plain ? (h.simple().saveCopyReady || 'Your copy is saved here: {path}') : 'Saved here: {path}';
+      const labelHtml = label.split('{path}').map(esc).join(`<code class="file-path">${esc(record.dest_path || '')}</code>`);
       const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
-      return `<span class="status complete">Done</span> <span class="meta">${esc(label.replace('{path}', record.dest_path || ''))}</span>${del}`;
+      return `<span class="status complete">Done</span> <span class="meta">${labelHtml}</span>${del}`;
     }
     if (status === 'failed' || status === 'cancelled') {
       const offerAdapter = record.offer_adapter_only
@@ -250,7 +251,7 @@ window.TS = window.TS || {};
       return `<div class="library-row">
         <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
         <div>${esc(sizeGb)}</div>
-        <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta">${esc(i.output_dir)}</div>` : ''}</div>
+        <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta"><code class="file-path">${esc(i.output_dir)}</code></div>` : ''}</div>
         ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Use this model', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
       </div>`;
     }).join('');

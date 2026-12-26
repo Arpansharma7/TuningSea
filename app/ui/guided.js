@@ -212,7 +212,7 @@ window.TS = window.TS || {};
       `<section class="card span-12">
         ${usable ? `
           <p>${h.esc(S.saveReady || 'Your trained model is saved on this computer.')}</p>
-          <div class="metric"><div class="row"><span>${h.esc(S.saveHere || 'Saved here')}</span><span>${h.esc(item.output_dir)}</span></div></div>
+          <div class="metric"><div class="row"><span>${h.esc(S.saveHere || 'Saved here')}</span><span>${item.output_dir ? `<code class="file-path">${h.esc(item.output_dir)}</code>` : ''}</span></div></div>
           <div class="metric"><div class="row"><span>${h.esc(item.display_name)}</span><span>${h.esc(item.adapter.size_bytes ? (item.adapter.size_bytes / h.GB).toFixed(2) + ' GB' : '')}</span></div></div>
           <div data-export-panel="${h.esc(item.run_id)}:adapter" data-plain="1">${window.TS.library.exportStatusHtml(copyRecord, true)}</div>
           ${copyDone ? `

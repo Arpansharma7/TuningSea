@@ -313,16 +313,17 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Ultramarine ramps (root DESIGN.md): the recipe's shape is untouched,
-  // only the colours differ per theme — dark runs abyss (top) -> deep sea ->
-  // accent (bottom horizon glow); light runs accent-strong -> accent ->
-  // accent-soft. Palette index 3 paints the top of the card, index 0 the
-  // bottom (matches the original cream-top/purple-bottom recipe).
+  // Theme accent ramps (root DESIGN.md): dark runs a calm marine blue
+  // (hue 200) so it sits professionally on the abyss surfaces; light keeps
+  // the brand ultramarine. The recipe's shape is untouched — dark runs abyss
+  // (top) -> deep sea -> accent (bottom horizon glow); light runs
+  // accent-strong -> accent -> accent-soft. Palette index 3 paints the top
+  // of the card, index 0 the bottom (matches the original cream-top/purple-bottom recipe).
   const PALETTES = {
     dark: [
-      [0.14509803921568627, 0.38823529411764707, 1],                   // #2563ff accent (bottom)
-      [0.11764705882352941, 0.30980392156862746, 0.8470588235294118],  // #1e4fd8 accent-strong
-      [0.050980392156862744, 0.12156862745098039, 0.3215686274509804], // #0d1f52 deep sea
+      [0.0784313725490196, 0.4392156862745098, 0.6235294117647059],    // #14709f accent (bottom)
+      [0.06274509803921569, 0.36470588235294116, 0.5176470588235295],  // #105d84 accent-strong
+      [0.0392156862745098, 0.17254901960784313, 0.23921568627450981], // #0a2c3d deep sea
       [0.0196078431372549, 0.027450980392156862, 0.047058823529411764],// #05070c abyss (top)
     ],
     light: [

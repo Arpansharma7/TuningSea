@@ -17,24 +17,35 @@
 
 /* --- Theme-independent system: type, radius, motion ---------------------- */
 :root {
-  /* Type pairing: Instrument Serif (display) + IBM Plex Sans (UI) +
-     Space Mono (numbers/IDs) + Archivo Expanded 800 (wordmark only). */
-  --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
-  --font-ui: 'IBM Plex Sans', 'Segoe UI', Tahoma, sans-serif;
-  --font-data: 'Space Mono', ui-monospace, Menlo, Consolas, monospace;
+  /* Type pairing: Source Sans 3 carries every UI string (headings, body,
+     labels, buttons, numbers, data, KPI, charts); Source Code Pro is scoped
+     to code, file paths and logs; Archivo 800 is the logo wordmark only. */
+  --font-sans: 'Source Sans 3', 'Segoe UI', Tahoma, sans-serif;
+  --font-mono: 'Source Code Pro', ui-monospace, Menlo, Consolas, monospace;
+  --font-ui: var(--font-sans);
+  --font-display: var(--font-sans);
+  --font-data: var(--font-sans);
   --font-wordmark: 'Archivo', 'Arial Black', sans-serif;
+  --font-code: var(--font-mono);
 
   --font-reading: var(--font-ui);
-  --mono: var(--font-data);
+  --mono: var(--font-code);
   --display: var(--font-wordmark);
 
-  --font-size-display: 46px;
-  --font-size-title: 30px;
-  --font-size-headline: 20px;
-  --font-size-body: 14px;
-  --font-size-body-sm: 13px;
-  --font-size-caption: 12px;
-  --font-size-mono: 13px;
+  /* Type scale: 13 / 15 / 18 / 24 / 36 (13px is the UI minimum). */
+  --font-size-xs: 13px;
+  --font-size-sm: 15px;
+  --font-size-md: 18px;
+  --font-size-lg: 24px;
+  --font-size-xl: 36px;
+
+  --font-size-display: var(--font-size-xl);
+  --font-size-title: var(--font-size-lg);
+  --font-size-headline: var(--font-size-md);
+  --font-size-body: var(--font-size-sm);
+  --font-size-body-sm: var(--font-size-xs);
+  --font-size-caption: var(--font-size-xs);
+  --font-size-mono: var(--font-size-xs);
 
   --line-height-display: 1.04;
   --line-height-title: 1.14;
@@ -82,10 +93,10 @@
   --text-strong: #ffffff;
   --text-muted: #99a3b7;
 
-  --accent: #2563ff;
-  --accent-strong: #1d52d7;
-  --accent-soft: #80a4ff;
-  --accent-text: #80a4ff;
+  --accent: #14709f;
+  --accent-strong: #105d84;
+  --accent-soft: #80caef;
+  --accent-text: #80caef;
   --accent-contrast: #ffffff;
 
   --danger: #ff7c75;
@@ -103,15 +114,15 @@
   --wave-deep: #05070c;
 
   /* hero wordmark shimmer (bright white, visible wave dip) */
-  --hero-wordmark-a: #b8ccff;
+  --hero-wordmark-a: #bcdff0;
   --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #80a4ff;
+  --hero-wordmark-c: #80caef;
 
-  --focus: #80a4ff;
+  --focus: #80caef;
 
   --scrim: rgb(3 7 15 / 0.72);
   --tint-danger: rgb(255 124 117 / 0.13);
-  --tint-accent: rgb(37 99 255 / 0.16);
+  --tint-accent: rgb(20 112 159 / 0.16);
   --tint-success: rgb(69 201 135 / 0.14);
   --tint-warning: rgb(233 185 73 / 0.14);
 

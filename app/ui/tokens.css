@@ -77,7 +77,7 @@
   --mask-white: #ffffff;
 }
 
-/* --- DARK map: abyss surfaces, calm marine-blue accent ------------------- */
+/* --- DARK map: abyss surfaces, warm crimson accent ----------------------- */
 :root {
   color-scheme: dark;
 
@@ -93,10 +93,10 @@
   --text-strong: #ffffff;
   --text-muted: #99a3b7;
 
-  --accent: #14709f;
-  --accent-strong: #105d84;
-  --accent-soft: #80caef;
-  --accent-text: #80caef;
+  --accent: #c52b3a;
+  --accent-strong: #a32431;
+  --accent-soft: #e0a3a9;
+  --accent-text: #e0a3a9;
   --accent-contrast: #ffffff;
 
   --danger: #ff7c75;
@@ -110,19 +110,19 @@
   /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
   --chart-violet: #8b5cf6;
 
-  /* brand art: the wave gradient's deep stop stays abyss-dark in both themes */
-  --wave-deep: #05070c;
+  /* brand art: the wave gradient's deep stop stays warm abyss-dark in dark */
+  --wave-deep: #090608;
 
   /* hero wordmark shimmer (bright white, visible wave dip) */
-  --hero-wordmark-a: #bcdff0;
+  --hero-wordmark-a: #f0dbdd;
   --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #80caef;
+  --hero-wordmark-c: #e0a3a9;
 
-  --focus: #80caef;
+  --focus: #e0a3a9;
 
   --scrim: rgb(3 7 15 / 0.72);
   --tint-danger: rgb(255 124 117 / 0.13);
-  --tint-accent: rgb(20 112 159 / 0.16);
+  --tint-accent: rgb(197 43 58 / 0.16);
   --tint-success: rgb(69 201 135 / 0.14);
   --tint-warning: rgb(233 185 73 / 0.14);
 
@@ -171,7 +171,7 @@
   /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
   --chart-violet: #8b5cf6;
 
-  /* brand art: the wave gradient's deep stop stays abyss-dark in both themes */
+  /* brand art: the wave gradient's deep stop stays abyss-dark in light */
   --wave-deep: #05070c;
 
   /* hero wordmark shimmer (bright white, visible wave dip) */

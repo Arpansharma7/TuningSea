@@ -313,18 +313,18 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Theme accent ramps (root DESIGN.md): dark runs a calm marine blue
-  // (hue 200) so it sits professionally on the abyss surfaces; light keeps
-  // the brand ultramarine. The recipe's shape is untouched — dark runs abyss
-  // (top) -> deep sea -> accent (bottom horizon glow); light runs
+  // Theme accent ramps (root DESIGN.md): dark runs a warm crimson (hue 354)
+  // that reads as a professional red on the abyss surfaces; light keeps the
+  // brand ultramarine. The recipe's shape is untouched — dark runs abyss
+  // (top) -> deep wine -> accent (bottom horizon glow); light runs
   // accent-strong -> accent -> accent-soft. Palette index 3 paints the top
   // of the card, index 0 the bottom (matches the original cream-top/purple-bottom recipe).
   const PALETTES = {
     dark: [
-      [0.0784313725490196, 0.4392156862745098, 0.6235294117647059],    // #14709f accent (bottom)
-      [0.06274509803921569, 0.36470588235294116, 0.5176470588235295],  // #105d84 accent-strong
-      [0.0392156862745098, 0.17254901960784313, 0.23921568627450981], // #0a2c3d deep sea
-      [0.0196078431372549, 0.027450980392156862, 0.047058823529411764],// #05070c abyss (top)
+      [0.7725490196078432, 0.16862745098039217, 0.22745098039215686],  // #c52b3a accent (bottom)
+      [0.6392156862745098, 0.1411764705882353, 0.19215686274509805],   // #a32431 accent-strong
+      [0.21568627450980393, 0.08235294117647059, 0.09411764705882353], // #371518 deep wine
+      [0.03529411764705882, 0.023529411764705882, 0.03137254901960784],// #090608 warm abyss (top)
     ],
     light: [
       [0.8117647058823529, 0.8823529411764706, 1],                     // #cfe1ff accent-soft (bottom)

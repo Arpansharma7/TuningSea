@@ -1434,12 +1434,12 @@ html[data-theme] summary:focus-visible {
   -webkit-text-fill-color: transparent;
   color: transparent;
   filter: none;
-  animation: hero-sheen 4.5s ease-in-out infinite;
+  animation: hero-sheen 6s linear infinite;
 }
 @keyframes hero-sheen {
-  0% { background-position: 140% 0; }
-  55.56% { background-position: -140% 0; }
-  100% { background-position: -140% 0; }
+  0% { background-position: 100% 0; }
+  41.67% { background-position: 0% 0; }
+  100% { background-position: 0% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-wordmark-card .chrome-word,

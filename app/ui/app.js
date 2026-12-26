@@ -483,6 +483,11 @@ window.TS = window.TS || {};
       window.TS.data.selectDataset(e.target.value);
       return;
     }
+    if (e.target.id === 'eval-run-picker') {
+      window.TS.evaluation.selectRun(e.target.value);
+      window.TS.shell.render('evaluation');
+      return;
+    }
     if (e.target.id === 'model-quant') {
       window.TS.models.state.quantization = e.target.value;
       return;

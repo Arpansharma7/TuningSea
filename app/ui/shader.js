@@ -279,7 +279,7 @@ void main() {
 `;
 
   const UNIFORMS = {
-    // Recipe colours live in PALETTES (per-theme ultramarine ramps).
+    // Recipe colours live in PALETTES (per-theme accent ramps).
     colorCount: 4,
     scale: 1.320,
     intensity: 0.490,

@@ -246,8 +246,8 @@ window.TS = window.TS || {};
       <div class="label">Your computer</div>
       <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
 
-      <div style="margin-top:10px">${h.button('Check readiness now', 'preflight-check', 'ghost')}</div>
-      ${!collapsible && expanded ? '<div class="label" style="margin-top:10px">Details</div>' : ''}
+      <div class="stack-3">${h.button('Check readiness now', 'preflight-check', 'ghost')}</div>
+      ${!collapsible && expanded ? '<div class="label stack-3">Details</div>' : ''}
       ${expanded ? '<div class="machine-details-body">' : '<div class="machine-details-body" hidden>'}
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>

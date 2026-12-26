@@ -132,7 +132,7 @@ window.TS = window.TS || {};
     const total = e.total_rows || e.total_examples || 0;
     const pct = state.samplePercent == null ? 100 : state.samplePercent;
     const rows = sampleRowsForPct(pct);
-    const slider = total ? `<div class="field" style="margin-top:10px"><label for="train-sample-pct">Portion of dataset to train on</label><div class="row"><input type="range" id="train-sample-pct" min="1" max="100" step="1" value="${pct}" style="flex:1"><span id="train-sample-pct-label" class="meta">${pct}% · ${rows ? `about ${rows.toLocaleString()} examples` : `all ${total.toLocaleString()} examples`}</span></div></div>` : '';
+    const slider = total ? `<div class="field stack-3"><label for="train-sample-pct">Portion of dataset to train on</label><div class="row"><input type="range" id="train-sample-pct" min="1" max="100" step="1" class="range-grow" value="${pct}"><span id="train-sample-pct-label" class="meta">${pct}% · ${rows ? `about ${rows.toLocaleString()} examples` : `all ${total.toLocaleString()} examples`}</span></div></div>` : '';
     if (rows) {
       return `<div class="meta">Using ${pct}% of the dataset (${rows.toLocaleString()} examples): about ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>${slider}`;
     }
@@ -479,11 +479,11 @@ window.TS = window.TS || {};
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
       <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>
-      <div class="steps" style="grid-template-columns:1fr" aria-label="Training steps">${steps}</div>
+      <div class="steps steps-single" aria-label="Training steps">${steps}</div>
       ${job.error_plain ? `<p class="meta">${h.esc(job.error_plain)}</p>` : ''}
       ${errorDetailHtml(job)}
       <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><div>${controls.join(' ')}</div></div>
-      ${losses.length > 1 ? `<div class="label" style="margin-top:14px">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
+      ${losses.length > 1 ? `<div class="label stack-4">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
   }
 
   function modelOptionsHtml() {
@@ -544,18 +544,18 @@ window.TS = window.TS || {};
           <div class="field"><label for="train-project">Project</label><select id="train-project">${projectOptionsHtml()}</select></div>
           <div class="field"><label for="train-repo">Model</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
           ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
-          <div class="field" style="margin-top:10px"><label for="train-stem">Dataset name</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
-          <div class="field" style="margin-top:10px"><label for="train-tier">Computer level</label><select id="train-tier">
+          <div class="field stack-3"><label for="train-stem">Dataset name</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
+          <div class="field stack-3"><label for="train-tier">Computer level</label><select id="train-tier">
             ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
           </select></div>
-          <div class="field" style="margin-top:10px"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
+          <div class="field stack-3"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
             ${(() => { const gq = (window.TS.models.goalOverrides ? window.TS.models.goalOverrides().quantization : '') || '4bit'; return `<option value="4bit" ${gq === '4bit' ? 'selected' : ''}>4-bit (recommended)</option><option value="8bit" ${gq === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option><option value="none" ${gq === 'none' ? 'selected' : ''}>None (most memory)</option>`; })()}
           </select></div>
 
 
           <div id="train-estimate" class="meta" role="status">${estimateCached}</div>
           <div id="train-error" class="meta" role="alert"></div>
-          <div style="margin-top:12px">${h.button('Start training', 'train-start-advanced')}</div>
+          <div class="stack-3">${h.button('Start training', 'train-start-advanced')}</div>
         </section>`;
     const computerSection = computerSectionHtml(gpu);
     const jobSection = `<section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>`;

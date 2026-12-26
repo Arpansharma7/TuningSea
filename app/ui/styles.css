@@ -1731,3 +1731,113 @@ html[data-theme] summary:focus-visible {
   }
   #projects-history .project-row > :last-child { justify-self: start; }
 }
+
+/* ============================================================================
+   43. De-slop checklist pass (2026-12-26): one append-only section fixes the
+   17-rule audit without editing the frozen prefix or sections 1-42.
+   Tokens only - colour lives in tokens.css.
+   ============================================================================ */
+
+/* 43a. Shared spacing utilities (rules 1, 10): the 4/8 spacing scale replaces
+   one-off inline margins so every screen shares one alignment rhythm. */
+.stack-2 { margin-top: var(--space-2); }
+.stack-3 { margin-top: var(--space-3); }
+.stack-4 { margin-top: var(--space-4); }
+.row.row-block { margin-block: var(--space-3); }
+.field.field-grow { flex: 1 1 0; min-width: 0; }
+.field.field-compact { max-width: 320px; margin-bottom: var(--space-3); }
+.range-grow { flex: 1 1 0; min-width: 0; }
+.steps.steps-single { grid-template-columns: 1fr; }
+.steps.steps-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dhw-mask { mask-type: alpha; }
+
+/* 43b. Button labels stay on one line at every width (rule 5). */
+.button,
+.segmented-control > button,
+.proj-actions > summary,
+.nav-item span,
+.example-tab,
+.brand span,
+.brand em,
+.pill { white-space: nowrap; }
+
+/* 43c. Eased multi-stop gradients (rule 6): every active gradient uses
+   intermediate stops; the legacy two-stop hero/meter rules stay overridden. */
+.meter.gradient > i,
+[data-theme="light"] .meter.gradient > i {
+  background: linear-gradient(90deg,
+    var(--accent-strong) 0%,
+    color-mix(in srgb, var(--accent-strong) 45%, var(--accent)) 28%,
+    var(--accent) 52%,
+    color-mix(in srgb, var(--accent) 45%, var(--accent-soft)) 78%,
+    var(--accent-soft) 100%);
+}
+.hero-wordmark-card {
+  background-image: linear-gradient(180deg,
+    var(--surface-sunken) 0%,
+    color-mix(in srgb, var(--accent-strong) 10%, var(--surface-sunken)) 28%,
+    color-mix(in srgb, var(--accent-strong) 34%, var(--surface-sunken)) 60%,
+    color-mix(in srgb, var(--accent-strong) 55%, var(--surface-sunken)) 100%);
+}
+[data-theme="light"] .hero-wordmark-card {
+  background-image: linear-gradient(180deg,
+    var(--surface-raised) 0%,
+    color-mix(in srgb, var(--accent-soft) 8%, var(--surface-raised)) 34%,
+    color-mix(in srgb, var(--accent-soft) 22%, var(--surface-raised)) 68%,
+    color-mix(in srgb, var(--accent-soft) 34%, var(--surface-raised)) 100%);
+}
+.hero-wordmark-card::after {
+  background: radial-gradient(circle at 50% 48%,
+    color-mix(in srgb, var(--accent-soft) 12%, transparent) 0%,
+    color-mix(in srgb, var(--accent-soft) 6%, transparent) 18%,
+    color-mix(in srgb, var(--accent-soft) 2%, transparent) 32%,
+    transparent 46%);
+}
+[data-theme="light"] .hero-wordmark-card::after {
+  background: radial-gradient(circle at 50% 48%,
+    color-mix(in srgb, var(--accent) 7%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 3%, transparent) 18%,
+    color-mix(in srgb, var(--accent) 1%, transparent) 30%,
+    transparent 42%);
+}
+
+/* 43d. Code/data text uses slashed zero (rule 7). */
+.clock, .log, .big, .pill, .qa-tag, .kpi-value, .word-count, .check-count,
+.chart-axis, .axis-label, .donut-num, .storage-size, .stat-line,
+.metric .row span:last-child, .steps .step, .eyebrow, .label,
+code, kbd, samp, pre { font-variant-numeric: tabular-nums slashed-zero; }
+
+/* 43e. Full-screen sections use svh (rule 15); 43c fixes vh clamps. The
+   section 8 short-height sidebar min-height is cancelled on the horizontal
+   mobile nav (the desktop rail is height:100% of the svh shell). */
+body { min-height: 100svh; }
+.app-shell { min-height: 100svh; height: 100svh; max-height: 100svh; }
+@media (max-width: 768px) {
+  .sidebar { min-height: 0; max-height: none; }
+}
+@media (min-width: 769px) {
+  main { max-height: calc(100svh - 90px); }
+}
+@media (min-width: 769px) and (max-height: 699px) {
+  main { max-height: calc(100svh - 70px); }
+}
+.hero-wordmark-card { height: clamp(140px, 18svh, 240px); }
+.hero-wordmark-card .chrome-word.wordmark {
+  font-size: clamp(38px, 10svh, 118px);
+  margin-top: clamp(8px, 1.5svh, 18px);
+  margin-bottom: 12px;
+}
+.hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(34px, 9svh, 84px); }
+@media (max-width: 768px) {
+  .hero-wordmark-card .chrome-word.wordmark { font-size: clamp(30px, 11.5vw, 58px); }
+}
+
+/* 43f. Narrow-width safety at 320px (rule 12). */
+.toast { max-width: min(340px, calc(100vw - 40px)); }
+.log { overflow-wrap: anywhere; }
+
+/* 43g. Opening quotation marks hang outside the text edge (rule 17). */
+body, h1, h2, h3, p, li, blockquote, figcaption, summary,
+.verdict, .message-screen, .found-box, .goal-option {
+  hanging-punctuation: first allow-end last;
+}

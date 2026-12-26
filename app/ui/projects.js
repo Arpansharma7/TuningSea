@@ -300,10 +300,10 @@ window.TS = window.TS || {};
         <div class="meta">${esc(goalLabel(d.goal))}${d.dataset_stem ? ` · ${esc(d.dataset_stem)}` : ''}${d.archived ? ` · ${esc(P().segmentArchived || 'Archived')}` : ''}</div></div>
         <span>${h.button('Start tuning', `project-start-tuning:${d.id}`)}<details class="details proj-actions"><summary>More</summary><div class="proj-actions-menu">${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}</div></details> ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
       <div class="label">${esc(P().detailSteps || 'Steps')}</div>
-      <div class="steps" style="grid-template-columns:repeat(3,1fr)" aria-label="Project steps">${stepsHtml}</div>
-      <div class="label" style="margin-top:14px">${esc(P().detailRuns || 'Runs')}</div>
+      <div class="steps steps-three" aria-label="Project steps">${stepsHtml}</div>
+      <div class="label stack-4">${esc(P().detailRuns || 'Runs')}</div>
       ${runs || `<p class="meta">${esc(P().noRunsForProject || '')}</p>`}
-      <div class="label" style="margin-top:14px">${esc(P().detailExports || 'Exports')}</div>
+      <div class="label stack-4">${esc(P().detailExports || 'Exports')}</div>
       ${exports || `<p class="meta">${esc(P().noExportsForProject || '')}</p>`}
     </div>`;
   }
@@ -427,7 +427,7 @@ window.TS = window.TS || {};
         <div class="meta" id="project-name-helper">${esc(P().nameHelper || '')}</div></div>
       ${state.dialogKind === 'create' ? `<div class="field"><label>${esc(P().goalLabel || '')}</label><div>${goalOptionsHtml()}</div></div>` : ''}
       <div class="field-error-f" id="project-form-error" role="alert"></div>
-      <div class="row" style="margin-top:12px"><span></span><span>
+      <div class="row stack-3"><span></span><span>
         ${h.button(P().cancel || 'Cancel', 'project-dialog-cancel', 'ghost small')}
         ${h.button(submitLabel, submitAction, 'small')}</span></div>`;
   }
@@ -559,7 +559,7 @@ window.TS = window.TS || {};
       ${blocked ? `<div class="error-card" role="alert"><p id="project-delete-blocked">${esc(d.active_run ? (P().deleteActiveRun || '') : (P().deleteActiveExport || ''))}</p></div>` : ''}
       <p class="meta">${esc(P().deleteKeepsData || '')}</p>
       <div class="field-error-f" id="project-form-error" role="alert"></div>
-      <div class="row" style="margin-top:12px"><span></span><span>
+      <div class="row stack-3"><span></span><span>
         ${h.button(P().cancel || 'Cancel', 'project-dialog-cancel', 'ghost small')}
         <button class="button ${mode === 'files' ? 'danger' : ''} small" type="button" id="project-delete-confirm" data-action="project-delete-confirm" ${blocked ? 'disabled' : ''}>${esc(confirmLabel)}</button></span></div>`;
   }
@@ -646,7 +646,7 @@ window.TS = window.TS || {};
       .replace('{imported}', String(conflict.imported_stem || stem || ''));
     openDialog('import-conflict', `<div class="label">${esc(S().projectCurrent || 'Project')}</div>
       <h2 id="project-dialog-title">${esc(body)}</h2>
-      <div class="row" style="margin-top:12px"><span>${h.button(P().cancel || 'Cancel', 'project-import-cancel', 'ghost small')}</span><span>
+      <div class="row stack-3"><span>${h.button(P().cancel || 'Cancel', 'project-import-cancel', 'ghost small')}</span><span>
         ${h.button(S().importConflictReplace || 'Replace data', 'project-import-replace', 'ghost small')}
         ${h.button(S().importConflictNew || 'Start new project', 'project-import-new', 'small')}</span></div>`,
       '[data-action="project-import-new"]');

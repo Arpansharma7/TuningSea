@@ -216,7 +216,7 @@ window.TS = window.TS || {};
       <textarea id="library-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.chatPrompt)}</textarea></div>
       <div class="action-row-end">${h.button(state.chatBusy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), `library-ask:${item.run_id}`, 'small', state.chatBusy)}</div>
       ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}
-      ${state.chatResult ? `<div class="label" style="margin-top:14px">Your model's answer</div><div class="response">${esc(state.chatResult.answer || '—')}</div>` : ''}
+      ${state.chatResult ? `<div class="label stack-4">Your model's answer</div><div class="response">${esc(state.chatResult.answer || '—')}</div>` : ''}
     </section>`;
   }
 
@@ -228,9 +228,9 @@ window.TS = window.TS || {};
     return `<section class="card span-6"><div class="card-head"><div><div class="label">Export</div><h2>Take this model with you</h2></div></div>
       <div class="action-row"><span class="action-text"><span class="meta">Adapter</span> <span class="meta">small copy · needs the starting model · always available</span></span><span class="action-buttons">${h.button('Export adapter', `library-export:adapter:${item.run_id}`, 'small', Boolean(adapterActive || adapterRecord && adapterRecord.status === 'completed'))}</span></div>
       <div data-export-panel="${esc(item.run_id)}:adapter">${exportStatusHtml(adapterRecord, false)}</div>
-      <div class="action-row" style="margin-top:14px"><span class="action-text"><span class="meta">Merged model</span> <span class="meta">standalone copy · needs much more memory and disk</span></span><span class="action-buttons">${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
+      <div class="action-row stack-4"><span class="action-text"><span class="meta">Merged model</span> <span class="meta">standalone copy · needs much more memory and disk</span></span><span class="action-buttons">${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
       <div data-export-panel="${esc(item.run_id)}:merged">${exportStatusHtml(mergedRecord, false)}</div>
-      <div class="action-row" style="margin-top:14px"><span class="meta">Export formats</span><span class="action-buttons">${h.comingSoonButton('GGUF', 'ghost small')} ${h.comingSoonButton('Ollama', 'ghost small')} ${h.comingSoonButton('Local API', 'ghost small')}</span></div>
+      <div class="action-row stack-4"><span class="meta">Export formats</span><span class="action-buttons">${h.comingSoonButton('GGUF', 'ghost small')} ${h.comingSoonButton('Ollama', 'ghost small')} ${h.comingSoonButton('Local API', 'ghost small')}</span></div>
 
     </section>`;
   }

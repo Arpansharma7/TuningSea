@@ -70,31 +70,31 @@
 :root {
   color-scheme: dark;
 
-  --surface: #0a0e16;
-  --surface-raised: #121826;
-  --surface-sunken: #070a11;
+  --surface: #090d15;
+  --surface-raised: #121927;
+  --surface-sunken: #070b13;
 
-  --border: #6b7688;
-  --border-strong: #8a94a6;
-  --border-dim: #242c3d;
+  --border: #6b7589;
+  --border-strong: #8a93a5;
+  --border-dim: #242c3c;
 
-  --text: #e9edf5;
+  --text: #eaeef6;
   --text-strong: #ffffff;
-  --text-muted: #9ba5b8;
+  --text-muted: #99a3b7;
 
   --accent: #2563ff;
-  --accent-strong: #1e4fd8;
-  --accent-soft: #7fa8ff;
-  --accent-text: #7fa8ff;
+  --accent-strong: #1d52d7;
+  --accent-soft: #80a4ff;
+  --accent-text: #80a4ff;
   --accent-contrast: #ffffff;
 
-  --danger: #ff7c74;
-  --danger-text: #ff9a93;
-  --danger-fill: #e5534b;
-  --success: #46c98a;
-  --success-text: #5fd79b;
+  --danger: #ff7c75;
+  --danger-text: #ff9994;
+  --danger-fill: #e6544c;
+  --success: #45c987;
+  --success-text: #60d79c;
   --warning: #e9b949;
-  --warning-text: #f0c65e;
+  --warning-text: #f0c35c;
 
   /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
   --chart-violet: #8b5cf6;
@@ -103,22 +103,23 @@
   --wave-deep: #05070c;
 
   /* hero wordmark shimmer (bright white, visible wave dip) */
-  --hero-wordmark-a: #b9d4ff;
+  --hero-wordmark-a: #b8ccff;
   --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #7fb0ff;
+  --hero-wordmark-c: #80a4ff;
 
-  --focus: #7fa8ff;
+  --focus: #80a4ff;
 
-  --scrim: rgb(4 6 11 / 0.72);
-  --tint-danger: rgb(255 124 116 / 0.13);
+  --scrim: rgb(3 7 15 / 0.72);
+  --tint-danger: rgb(255 124 117 / 0.13);
   --tint-accent: rgb(37 99 255 / 0.16);
-  --tint-success: rgb(70 201 138 / 0.14);
+  --tint-success: rgb(69 201 135 / 0.14);
   --tint-warning: rgb(233 185 73 / 0.14);
 
-  /* Elevation in the dark theme reads as a hairline ring + deep shadow. */
-  --elevation-card: 0 0 0 1px rgb(233 237 245 / 0.06), 0 18px 40px rgb(0 0 0 / 0.45);
-  --elevation-pop: 0 0 0 1px rgb(233 237 245 / 0.10), 0 16px 36px rgb(0 0 0 / 0.55);
-  --elevation-dialog: 0 0 0 1px rgb(233 237 245 / 0.10), 0 32px 80px rgb(0 0 0 / 0.65);
+  /* Elevation in the dark theme reads as a hairline ring + deep shadow tinted
+     toward the abyss surface hue (not pure black). */
+  --elevation-card: 0 0 0 1px rgb(234 238 246 / 0.06), 0 18px 40px rgb(3 7 15 / 0.45);
+  --elevation-pop: 0 0 0 1px rgb(234 238 246 / 0.10), 0 16px 36px rgb(3 7 15 / 0.55);
+  --elevation-dialog: 0 0 0 1px rgb(234 238 246 / 0.10), 0 32px 80px rgb(3 7 15 / 0.65);
 
   --grain-opacity: 0.05;
   /* veil = surface colour at (1 - grain-opacity); the tile shows through
@@ -130,31 +131,31 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  --surface: #efe9dd;
-  --surface-raised: #f8f4eb;
-  --surface-sunken: #e7e0d1;
+  --surface: #eee8dc;
+  --surface-raised: #f8f4ec;
+  --surface-sunken: #e7dfcf;
 
   --border: #7b7466;
-  --border-strong: #57514a;
-  --border-dim: #cfc6b2;
+  --border-strong: #59544a;
+  --border-dim: #cfc5b1;
 
-  --text: #1a1712;
+  --text: #1b1812;
   --text-strong: #100e0a;
-  --text-muted: #55504a;
+  --text-muted: #555149;
 
   --accent: #2563ff;
-  --accent-strong: #1a4fd0;
-  --accent-soft: #4b7bff;
-  --accent-text: #1a4fd0;
+  --accent-strong: #1a4ed1;
+  --accent-soft: #4d7fff;
+  --accent-text: #1a4ed1;
   --accent-contrast: #ffffff;
 
   --danger: #b3261e;
-  --danger-text: #a7231b;
+  --danger-text: #a7221b;
   --danger-fill: #b3261e;
-  --success: #1b6e3c;
-  --success-text: #155c31;
+  --success: #1b6f3c;
+  --success-text: #155b31;
   --warning: #8a5a00;
-  --warning-text: #7a4d00;
+  --warning-text: #7a5000;
 
   /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
   --chart-violet: #8b5cf6;
@@ -163,22 +164,23 @@
   --wave-deep: #05070c;
 
   /* hero wordmark shimmer (bright white, visible wave dip) */
-  --hero-wordmark-a: #d6e8ff;
+  --hero-wordmark-a: #d6e2ff;
   --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #8fbbff;
+  --hero-wordmark-c: #8fafff;
 
-  --focus: #1a4fd8;
+  --focus: #194fd7;
 
-  --scrim: rgb(26 23 18 / 0.42);
+  --scrim: rgb(28 24 16 / 0.42);
   --tint-danger: rgb(179 38 30 / 0.09);
   --tint-accent: rgb(37 99 255 / 0.10);
-  --tint-success: rgb(27 110 60 / 0.11);
+  --tint-success: rgb(27 111 60 / 0.11);
   --tint-warning: rgb(138 90 0 / 0.11);
 
-  /* Elevation in the light theme reads as soft paper shadow, no ring. */
-  --elevation-card: 0 1px 2px rgb(26 23 18 / 0.06), 0 14px 32px rgb(26 23 18 / 0.10);
-  --elevation-pop: 0 1px 2px rgb(26 23 18 / 0.08), 0 16px 36px rgb(26 23 18 / 0.16);
-  --elevation-dialog: 0 2px 6px rgb(26 23 18 / 0.08), 0 32px 72px rgb(26 23 18 / 0.22);
+  /* Elevation in the light theme reads as soft paper shadow tinted toward the
+     warm surface hue, no ring. */
+  --elevation-card: 0 1px 2px rgb(28 24 16 / 0.06), 0 14px 32px rgb(28 24 16 / 0.10);
+  --elevation-pop: 0 1px 2px rgb(28 24 16 / 0.08), 0 16px 36px rgb(28 24 16 / 0.16);
+  --elevation-dialog: 0 2px 6px rgb(28 24 16 / 0.08), 0 32px 72px rgb(28 24 16 / 0.22);
 
   --grain-opacity: 0.07;
   --grain-veil: color-mix(in srgb, var(--surface) calc(100% - var(--grain-opacity) * 100%), transparent);
@@ -213,6 +215,6 @@
   /* Shared grain layer: a tiled noise tile veiled by the surface colour so
      --grain-opacity is the only knob that changes between themes. */
   --grain-tile: url('assets/images/grain.png');
-  --grain-card: linear-gradient(var(--grain-veil), var(--grain-veil)), var(--grain-tile);
-  --grain-page: linear-gradient(var(--grain-veil), var(--grain-veil)), var(--grain-tile);
+  --grain-card: linear-gradient(180deg, var(--grain-veil) 0%, var(--grain-veil) 50%, var(--grain-veil) 100%), var(--grain-tile);
+  --grain-page: linear-gradient(180deg, var(--grain-veil) 0%, var(--grain-veil) 50%, var(--grain-veil) 100%), var(--grain-tile);
 }

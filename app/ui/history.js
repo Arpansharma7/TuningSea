@@ -395,7 +395,7 @@ window.TS = window.TS || {};
       const label = k.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
       return metricRow(label, presetValueText(preset[k]));
     }).join('');
-    return `<div class="label" style="margin-top:14px">Preset</div>${rows}`;
+    return `<div class="label stack-4">Preset</div>${rows}`;
   }
 
   function renderRunDetailHtml(run) {
@@ -414,15 +414,15 @@ window.TS = window.TS || {};
       actions.push(h.button('Open in Evaluation', `history-open-evaluation:${run.id}`, 'ghost small'));
     }
     actions.push(h.button('Close details', 'history-close-detail', 'ghost small'));
-    return `<div class="card-head" style="margin-top:16px"><div><div class="label">Run #${esc(run.id == null ? '—' : run.id)}</div>
+    return `<div class="card-head stack-4"><div><div class="label">Run #${esc(run.id == null ? '—' : run.id)}</div>
       <h2>${esc(run.repo_id || '—')}</h2>
       <div class="meta">${esc(run.dataset_stem || '—')} · ${esc(run.tier || '—')} · ${esc(run.quantization || '—')}</div>
       <div class="meta">Started ${esc(fmtDate(run.started_at))} · Finished ${esc(fmtDate(run.finished_at))}${run.resume_of ? ` · Resumed from run #${esc(run.resume_of)}` : ''}</div>
       ${Array.isArray(run.resumed_by) && run.resumed_by.length ? `<div class="meta">Resumed by ${run.resumed_by.map((id) => `run #${esc(id)}`).join(', ')}</div>` : ''}
       ${run.output_dir ? `<div class="meta">Output: ${esc(run.output_dir)}</div>` : ''}</div>
       <div>${statusPillHtml(run.status)}</div></div>
-      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p><p class="muted">${esc(diagnosticsHelpText())} <button class="button ghost small" type="button" data-route="settings">Open Settings</button></p>${run.error_detail ? `<div class="row" style="margin-top:8px"><span></span><span>${h.button('Copy technical details', 'history-copy-error', 'ghost small')}</span></div>` : ''}</div>` : ''}
-      <div class="row" style="margin-top:10px"><span></span><span>${actions.join(' ')}</span></div>
+      ${run.error_plain ? `<div class="error-card" role="alert"><p>${esc(run.error_plain)}</p><p class="muted">${esc(diagnosticsHelpText())} <button class="button ghost small" type="button" data-route="settings">Open Settings</button></p>${run.error_detail ? `<div class="row stack-2"><span></span><span>${h.button('Copy technical details', 'history-copy-error', 'ghost small')}</span></div>` : ''}</div>` : ''}
+      <div class="row stack-3"><span></span><span>${actions.join(' ')}</span></div>
       ${presetHtml(run)}`;
   }
 

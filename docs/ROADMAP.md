@@ -6,8 +6,9 @@ agent must not fake them. Debt detail lives in `docs/TECHNICAL_DEBT.md`
 (TD-xx); audit findings in `docs/UI_AUDIT.md` (AUDIT); contracts as CTL-*
 in `docs/ARCHITECTURE.md`.
 
-## Current state (updated 2026-12-15)
+## Current state (updated 2026-12-26)
 
+- **UI de-slop checklist audit (2026-12-26, branch `harden/production-pass`):** audited `app/ui/` against the 17-rule list and fixed token ramps/shadows (`tokens.css`), multi-stop active gradients, `svh` full-screen sizing, 320px overflow guards, one-line button labels, data/code `slashed-zero`, shared spacing utilities replacing inline one-offs, and meta/OG/Twitter tags with a real 1200x630 `og-preview.png` (`index.html`). No leading-quote copy exists, so rule 17 is CSS-only (`hanging-punctuation`). Layout audit at 320x640, 768x900, 1440x900 in both themes: no document/main/element overflow, no wrapped labels, toast fits, hero wordmark fits. Gates: `npm run check` PASS, `npm run lint:python` PASS, `pytest -q -m "not slow"` 368 passed / 2 deselected, `node --test` 69/69 pass, `check_contrast.cjs` 0 failures, `npm run e2e:dev` 92 PASS / ALL PASS (also fixed the stale `project-create` -> `project-new` selector and active-segment reset in the monkey double-submit e2e). Not verified: animation frame pacing, `hanging-punctuation` browser support in Electron. Stock `focus_pass.cjs` reports CHECK only because its Tab wrap counts `BODY` as an invisible-outline stop; instrumented run showed solid outlines on all interactive stops and dialog trap/Esc pass.
 - **Branch of truth:** `main` on the remote (`origin/main` at `7eb2e92`,
   "Update README.md" after PR #16 merged integration backup retention,
   when this block was written). Always `git fetch` first — a stale local

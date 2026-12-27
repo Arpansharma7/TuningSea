@@ -1,7 +1,7 @@
 <div align="center">
 
-# TuningSea Studio 
-<img src="docs/images/logo.png" alt="TuningSea Studio" width="40" />
+# TuningSea Studio <img src="docs/images/logo.png" alt="TuningSea Studio" width="30" />
+
 **Train an AI model on your own data. On your own PC. No terminal.**
 
 TuningSea Studio is a Windows desktop app that guides you in fine-tuning a language model. Everything runs locally, so your data never leaves your machine.

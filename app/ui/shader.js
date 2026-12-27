@@ -279,25 +279,25 @@ void main() {
 `;
 
   const UNIFORMS = {
-    // Recipe colours live in PALETTES (per-theme ultramarine ramps).
+    // Recipe colours live in PALETTES (per-theme accent ramps).
     colorCount: 4,
     scale: 1.320,
-    intensity: 0.490,
+    intensity: 0.72,
     paramA: 0.840,
-    warp: 0.006,
+    warp: 0.12,
     detail: 1.728,
-    contrast: 1.077,
-    brightness: 0.030,
-    saturation: 1.400,
+    contrast: 1.18,
+    brightness: 0.02,
+    saturation: 1.5,
     hue: 0.0000,
     vignette: 0.000,
-    blur: 0.0400,
-    grain: 0.350,
+    blur: 0.02,
+    grain: 0.28,
     seed: 4984.0,
     rotate: 3.3685,
     offsetX: -0.130,
     offsetY: 0.050,
-    drift: 0.400,
+    drift: 0.55,
     // Cursor modes are off in this preset; the uniform stays at zero
     // presence, so no pointer listeners are attached.
     cursorEnabled: false,
@@ -305,7 +305,7 @@ void main() {
     cursorStrength: 0.540,
     cursorRadius: 0.555,
     oklab: 1.0,
-    timeScale: -0.670,
+    timeScale: -0.95,
   };
 
   const pendingContextReleases = new WeakMap();
@@ -313,23 +313,24 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Ultramarine ramps (root DESIGN.md): the recipe's shape is untouched,
-  // only the colours differ per theme — dark runs abyss (top) -> deep sea ->
-  // accent (bottom horizon glow); light runs accent-strong -> accent ->
-  // accent-soft. Palette index 3 paints the top of the card, index 0 the
-  // bottom (matches the original cream-top/purple-bottom recipe).
+  // Theme accent ramps (root DESIGN.md): dark runs a warm crimson (hue 354)
+  // that reads as a professional red on the abyss surfaces; light keeps the
+  // brand ultramarine. The recipe's shape is untouched — dark runs abyss
+  // (top) -> deep wine -> accent (bottom horizon glow); light runs
+  // accent-strong -> accent -> accent-soft. Palette index 3 paints the top
+  // of the card, index 0 the bottom (matches the original cream-top/purple-bottom recipe).
   const PALETTES = {
     dark: [
-      [0.14509803921568627, 0.38823529411764707, 1],                   // #2563ff accent (bottom)
-      [0.11764705882352941, 0.30980392156862746, 0.8470588235294118],  // #1e4fd8 accent-strong
-      [0.050980392156862744, 0.12156862745098039, 0.3215686274509804], // #0d1f52 deep sea
-      [0.0196078431372549, 0.027450980392156862, 0.047058823529411764],// #05070c abyss (top)
+      [0.8627450980392157, 0.22745098039215686, 0.3058823529411765],   // #dc3a4e vivid crimson (bottom)
+      [0.6392156862745098, 0.1411764705882353, 0.19215686274509805],   // #a32431 accent-strong
+      [0.2901960784313726, 0.09411764705882353, 0.12549019607843137],  // #4a1820 wine mid
+      [0.03529411764705882, 0.023529411764705882, 0.03137254901960784],// #090608 warm abyss (top)
     ],
     light: [
-      [0.8117647058823529, 0.8823529411764706, 1],                     // #cfe1ff accent-soft (bottom)
-      [0.4980392156862745, 0.6588235294117647, 1],                     // #7fa8ff accent-soft
+      [0.6235294117647059, 0.7843137254901961, 1],                     // #9fc8ff bright flow (bottom)
+      [0.30980392156862746, 0.5254901960784314, 1],                    // #4f86ff mid
       [0.14509803921568627, 0.38823529411764707, 1],                   // #2563ff accent
-      [0.11764705882352941, 0.30980392156862746, 0.8470588235294118],  // #1e4fd8 accent-strong (top)
+      [0.07058823529411765, 0.22745098039215686, 0.6039215686274509],  // #123a9a deep (top)
     ],
   };
 

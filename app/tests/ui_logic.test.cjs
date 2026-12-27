@@ -987,6 +987,37 @@ test('HARDEN: a failed runs load never tells the user to finish a training run',
   assert.ok(!view2.innerHTML.includes('Finish a training run first'), 'and still never blames the user');
 });
 
+test('EVAL: does not auto-select a model; explicit selector picks a run', async () => {
+  const view = fakeDomNode('div');
+  const jobs = [
+    { id: 12, status: 'completed', repo_id: 'org/big-model', finished_at: '2026-01-02T00:00:00Z' },
+    { id: 9, status: 'completed', repo_id: 'org/small-model', finished_at: '2026-01-01T00:00:00Z' },
+  ];
+  const loaded = loadUiModule('evaluation.js', {
+    api: {
+      available: () => true,
+      ok: (res) => Boolean(res && res.status === 200 && res.data),
+      trainingJobs: async () => ({ status: 200, data: { jobs } }),
+      trainingJob: async (id) => ({ status: 200, data: jobs.find((j) => j.id === Number(id)) || null }),
+    },
+    elements: { '#view': view },
+  });
+  await loaded.TS.evaluation.renderScreen();
+  const html = view.innerHTML;
+  assert.match(html, /eval-run-picker/, 'renders a model selector');
+  assert.match(html, /Choose a trained model/, 'selector has an explicit placeholder');
+  assert.match(html, /Select a trained model above/, 'asks the user to choose, not auto-pick');
+  assert.equal(loaded.TS.evaluation.state.selectedRunId, null, 'no run selected automatically');
+  assert.doesNotMatch(html, /eval-ask-advanced/, 'ask form is hidden until a model is chosen');
+
+  loaded.TS.evaluation.selectRun(9);
+  await loaded.TS.evaluation.renderScreen();
+  const html2 = view.innerHTML;
+  assert.match(html2, /Run #9/, 'selected run is shown');
+  assert.match(html2, /eval-ask-advanced/, 'ask form appears after explicit selection');
+  assert.equal(loaded.TS.evaluation.state.selectedRunId, 9);
+});
+
 test('HARDEN: the real loadErrorCard in helpers.js is alert + retry + escaped', () => {
   const windowObj = { TS: {}, localStorage: { getItem: () => null, setItem: () => {} },
     matchMedia: () => ({ matches: false }), addEventListener: () => {} };

@@ -357,8 +357,8 @@ window.TS = window.TS || {};
         ${h.esc(S.dataDrop || '')}<br><span class="meta">${h.esc(S.orBrowse || '')}</span>
       </div>
       <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
-      <div class="meta" id="data-import-status" role="status" style="margin-top:10px"></div>
-      <div class="meta" style="margin-top:6px">${h.esc(S.goodExamples || '')}</div>`;
+      <div class="meta stack-3" id="data-import-status" role="status"></div>
+      <div class="meta stack-2">${h.esc(S.goodExamples || '')}</div>`;
   }
 
   let importing = false;

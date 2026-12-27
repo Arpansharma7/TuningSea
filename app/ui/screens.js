@@ -149,12 +149,12 @@ window.TS = window.TS || {};
       <mask id="dhw-grid" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520">
         <rect width="1280" height="520" fill="url(#dhw-dots)" />
       </mask>
-      <mask id="dhw-sea-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520" style="mask-type:alpha">
+      <mask id="dhw-sea-mask" class="dhw-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520">
         <g mask="url(#dhw-grid)">
           <path class="dhw-mask-white" filter="url(#dhw-dither)" d="${WAVE}" />
         </g>
       </mask>
-      <mask id="dhw-foam-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520" style="mask-type:alpha">
+      <mask id="dhw-foam-mask" class="dhw-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520">
         <g mask="url(#dhw-grid)">
           <path class="dhw-mask-white" filter="url(#dhw-dither)" d="${FOAM}" />
         </g>
@@ -169,11 +169,11 @@ window.TS = window.TS || {};
   </svg>`;
 
   function nextStepCardHtml(ns) {
-    const itemRows = ns.items.map((it) => `<div class="row" style="margin-top:10px"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Start tuning', `project-start-tuning:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
-    const timelineHtml = ns.timeline ? `<div class="steps project-steps" aria-label="Project timeline" style="margin-top:16px">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? 'Done ' : `Step ${i + 1} · `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
+    const itemRows = ns.items.map((it) => `<div class="row stack-3"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Start tuning', `project-start-tuning:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
+    const timelineHtml = ns.timeline ? `<div class="steps project-steps stack-4" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? 'Done ' : `Step ${i + 1} · `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
     return `<section class="card span-8" id="next-step-card">
           <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
-          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta" style="margin-top:10px">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div style="margin-top:12px">${h.button('Start guided setup', 'guided-start')}</div>`}
+          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta stack-3">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div class="stack-3">${h.button('Start guided setup', 'guided-start')}</div>`}
         </section>`;
   }
 

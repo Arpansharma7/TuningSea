@@ -40,8 +40,9 @@ window.TS = window.TS || {};
     const status = String(record.status || '');
     if (status === 'completed') {
       const label = plain ? (h.simple().saveCopyReady || 'Your copy is saved here: {path}') : 'Saved here: {path}';
+      const labelHtml = label.split('{path}').map(esc).join(`<code class="file-path">${esc(record.dest_path || '')}</code>`);
       const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
-      return `<span class="status complete">Done</span> <span class="meta">${esc(label.replace('{path}', record.dest_path || ''))}</span>${del}`;
+      return `<span class="status complete">Done</span> <span class="meta">${labelHtml}</span>${del}`;
     }
     if (status === 'failed' || status === 'cancelled') {
       const offerAdapter = record.offer_adapter_only
@@ -216,7 +217,7 @@ window.TS = window.TS || {};
       <textarea id="library-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.chatPrompt)}</textarea></div>
       <div class="action-row-end">${h.button(state.chatBusy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), `library-ask:${item.run_id}`, 'small', state.chatBusy)}</div>
       ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}
-      ${state.chatResult ? `<div class="label" style="margin-top:14px">Your model's answer</div><div class="response">${esc(state.chatResult.answer || '—')}</div>` : ''}
+      ${state.chatResult ? `<div class="label stack-4">Your model's answer</div><div class="response">${esc(state.chatResult.answer || '—')}</div>` : ''}
     </section>`;
   }
 
@@ -228,9 +229,9 @@ window.TS = window.TS || {};
     return `<section class="card span-6"><div class="card-head"><div><div class="label">Export</div><h2>Take this model with you</h2></div></div>
       <div class="action-row"><span class="action-text"><span class="meta">Adapter</span> <span class="meta">small copy · needs the starting model · always available</span></span><span class="action-buttons">${h.button('Export adapter', `library-export:adapter:${item.run_id}`, 'small', Boolean(adapterActive || adapterRecord && adapterRecord.status === 'completed'))}</span></div>
       <div data-export-panel="${esc(item.run_id)}:adapter">${exportStatusHtml(adapterRecord, false)}</div>
-      <div class="action-row" style="margin-top:14px"><span class="action-text"><span class="meta">Merged model</span> <span class="meta">standalone copy · needs much more memory and disk</span></span><span class="action-buttons">${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
+      <div class="action-row stack-4"><span class="action-text"><span class="meta">Merged model</span> <span class="meta">standalone copy · needs much more memory and disk</span></span><span class="action-buttons">${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
       <div data-export-panel="${esc(item.run_id)}:merged">${exportStatusHtml(mergedRecord, false)}</div>
-      <div class="action-row" style="margin-top:14px"><span class="meta">Export formats</span><span class="action-buttons">${h.comingSoonButton('GGUF', 'ghost small')} ${h.comingSoonButton('Ollama', 'ghost small')} ${h.comingSoonButton('Local API', 'ghost small')}</span></div>
+      <div class="action-row stack-4"><span class="meta">Export formats</span><span class="action-buttons">${h.comingSoonButton('GGUF', 'ghost small')} ${h.comingSoonButton('Ollama', 'ghost small')} ${h.comingSoonButton('Local API', 'ghost small')}</span></div>
 
     </section>`;
   }
@@ -250,7 +251,7 @@ window.TS = window.TS || {};
       return `<div class="library-row">
         <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
         <div>${esc(sizeGb)}</div>
-        <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta">${esc(i.output_dir)}</div>` : ''}</div>
+        <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta"><code class="file-path">${esc(i.output_dir)}</code></div>` : ''}</div>
         ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Use this model', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
       </div>`;
     }).join('');

@@ -767,8 +767,9 @@ async function main() {
   // double-submit: open create, click confirm twice quickly
   await evalJs(`(() => { document.querySelectorAll('dialog[open]').forEach(d=>{try{d.close()}catch{}}); return true; })()`);
   await evalJs("window.TS.shell.navigate('projects')");
-  await waitFor("document.querySelector('h1')?.textContent.includes('Projects') && !!document.querySelector('[data-action=\"project-create\"]')", 'projects for double-submit', 30);
-  await click('[data-action="project-create"]');
+  await evalJs("(() => { const b = document.querySelector('[data-action=\"project-segment:0\"]'); if (b) b.click(); return true; })()");
+  await waitFor("document.querySelector('h1')?.textContent.includes('Projects') && window.TS.projects.state.segment === '0' && !!document.querySelector('[data-action=\"project-new\"]')", 'projects for double-submit', 30);
+  await click('[data-action="project-new"]');
   const modalOpened = await waitFor("!!document.querySelector('#project-name')", 'create modal for double-submit', 15);
   if (modalOpened) {
     await evalJs("(() => { const i=document.querySelector('#project-name'); if(i){ i.value='Monkey Double'; i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new Event('change',{bubbles:true})); } return true; })()");

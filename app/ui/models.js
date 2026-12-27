@@ -258,7 +258,7 @@ window.TS = window.TS || {};
       <div class="grid">
         <section class="card span-8">
           <div class="card-head"><div><div class="label">Base models</div><h2>approved models</h2></div></div>
-          <div class="field" style="max-width:320px;margin-bottom:12px"><label for="model-quant">Quantization (applies when training starts)</label>
+          <div class="field field-compact"><label for="model-quant">Quantization (applies when training starts)</label>
             <select id="model-quant">
               <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (memory-saving, recommended)</option>
               <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (needs about twice the graphics memory)</option>

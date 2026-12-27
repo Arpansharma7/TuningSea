@@ -15,12 +15,13 @@ window.TS = window.TS || {};
     error: '',
     prompt: '',
     selectedRunId: null,
+    runs: [],          // completed runs available for the selector
   };
 
   let askSeq = 0;
 
   function selectRun(runId) {
-    const next = runId == null ? null : Number(runId);
+    const next = runId == null || runId === '' ? null : Number(runId);
     if (state.selectedRunId !== next) {
       askSeq += 1;
       state.selectedRunId = next;
@@ -46,6 +47,42 @@ window.TS = window.TS || {};
       state.runsError = true;
       return null;
     }
+  }
+
+  async function completedRuns() {
+    try {
+      const res = await api.trainingJobs();
+      const jobs = (res.data && res.data.jobs) || [];
+      if (!api.ok(res)) {
+        state.runsError = true;
+        state.runs = [];
+        return [];
+      }
+      state.runsError = false;
+      state.runs = jobs.filter((j) => j.status === 'completed');
+      return state.runs;
+    } catch {
+      state.runsError = true;
+      state.runs = [];
+      return [];
+    }
+  }
+
+  function runLabel(run) {
+    if (!run) return '';
+    const model = run.repo_id ? String(run.repo_id).split('/').pop() : 'Model';
+    const when = run.finished_at ? new Date(run.finished_at).toLocaleString() : '';
+    const suffix = when ? ' (' + when + ')' : '';
+    return 'Run #' + run.id + ' - ' + model + suffix;
+  }
+
+  function modelPickerHtml(runs, selectedId) {
+    const options = ['<option value="">Choose a trained model</option>']
+      .concat(runs.map((r) => '<option value="' + esc(r.id) + '"' + (Number(r.id) === Number(selectedId) ? ' selected' : '') + '>' + esc(runLabel(r)) + '</option>'))
+      .join('');
+    return '<div class="field field-compact"><label for="eval-run-picker">Trained model</label>'
+      + '<select id="eval-run-picker">' + options + '</select>'
+      + '<p class="meta">Pick which trained model to compare with the starting model.</p></div>';
   }
 
   function compareHtml(result) {
@@ -110,33 +147,43 @@ window.TS = window.TS || {};
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
-    // Honor a preselected completed run (e.g. Open in Evaluation from
-    // History) when it is still completed; otherwise fall back to newest.
+    const runs = await completedRuns();
+    if (h.isStale(generation)) return;
+
+    // Honor an explicit selection (e.g. Open in Evaluation from History) only
+    // when it is still a completed run. Never auto-pick a model at launch.
     let run = null;
     const preselected = state.selectedRunId;
     if (preselected != null) {
-      try {
-        const res = await api.trainingJob(preselected);
-        if (res.status === 200 && res.data && res.data.status === 'completed') run = res.data;
-      } catch { /* fall back below */ }
-      if (h.isStale(generation)) return;
+      run = runs.find((j) => Number(j.id) === Number(preselected)) || null;
+      if (!run) {
+        try {
+          const res = await api.trainingJob(preselected);
+          if (res.status === 200 && res.data && res.data.status === 'completed') run = res.data;
+        } catch { /* selection stays empty */ }
+        if (h.isStale(generation)) return;
+      }
     }
-    if (!run) run = await completedRun();
+    if (run) selectRun(run.id);
+    else if (preselected != null) selectRun(null);
     if (h.isStale(generation)) return;
-    selectRun(run ? run.id : null);
-    if (h.isStale(generation)) return;
+
+    const picker = runs.length ? modelPickerHtml(runs, state.selectedRunId) : '';
     view.innerHTML = `<div class="page">
       ${h.pageHead('Check your trained model', 'Evaluation', '', '')}
       <div class="grid">
-        ${run ? `
-        <section class="card span-12"><div class="card-head"><div><div class="label">Run #${esc(run.id)} ? ${esc(run.repo_id)}</div><h2>Ask both models the same question</h2></div><span class="status complete">Trained</span></div>
-          <p class="muted">Both models answer the question below.</p>
-          ${promptFormHtml('eval-ask-advanced', { askLabel: 'Your question', askButton: 'Ask both models', askingText: 'Asking both models...' })}
-          ${compareHtml(state.result)}
-        </section>`
-        : `<section class="card span-12">${state.runsError
-          ? h.loadErrorCard('Your training runs could not be loaded.')
-          : h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`}
+        ${state.runsError
+          ? `<section class="card span-12">${h.loadErrorCard('Your training runs could not be loaded.')}</section>`
+          : !runs.length
+            ? `<section class="card span-12">${h.emptyState('No trained model yet', 'Finish a training run first, then compare the starting model with yours here.')}</section>`
+            : `<section class="card span-12"><div class="card-head"><div><div class="label">Compare models</div><h2>Ask both models the same question</h2></div>${run ? '<span class="status complete">Trained</span>' : ''}</div>
+                ${picker}
+                ${run
+                  ? `<p class="muted">Both models answer the question below.</p>
+                     ${promptFormHtml('eval-ask-advanced', { askLabel: 'Your question', askButton: 'Ask both models', askingText: 'Asking both models...' })}
+                     ${compareHtml(state.result)}`
+                  : `<p class="muted">Select a trained model above to ask both models the same question.</p>`}
+              </section>`}
       </div>
     </div>`;
     h.finishRender(view);

@@ -30,7 +30,7 @@ window.TS = window.TS || {};
     view.innerHTML = `<div class="card error-card" role="alert">
       <p>${h.esc(message || 'Something went wrong showing this screen.')}</p>
       <p class="muted">You can try again. Your files and projects were not changed.</p>
-      <div class="row" style="margin-top:10px"><span></span><span>
+      <div class="row stack-3"><span></span><span>
         <button data-action="screen-reload" class="ghost">Reload this screen</button>
       </span></div>
     </div>`;
@@ -481,6 +481,11 @@ window.TS = window.TS || {};
   document.addEventListener('change', (e) => {
     if (e.target.id === 'dataset-picker') {
       window.TS.data.selectDataset(e.target.value);
+      return;
+    }
+    if (e.target.id === 'eval-run-picker') {
+      window.TS.evaluation.selectRun(e.target.value);
+      window.TS.shell.render('evaluation');
       return;
     }
     if (e.target.id === 'model-quant') {

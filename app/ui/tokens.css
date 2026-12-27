@@ -1,231 +1,247 @@
-/* ============================================================================
-   TuningSea Studio — design tokens
-   The single source of truth for colour, elevation and grain. Loaded after
-   styles.css (index.html link order) so these values win over the legacy
-   :root / [data-theme="light"] declarations in styles.css sections 1-41.
+﻿/* ============================================================================
+   TuningSea Studio â€” design tokens (precise instrument)
 
-   Contract (DESIGN.md):
-   - One semantic map per theme. Dark is the default map in :root (the app
-     boots dark; helpers.applyTheme sets data-theme="light" when asked).
-   - Type, spacing, radii and motion are theme-independent and live in the
-     first block: only colour, elevation and grain differ between themes.
-   - Component CSS may use tokens only — no raw colour literals outside this
-     file (enforced by scripts/check_design_tokens.cjs in `npm run check`).
-   - Every text pair below was verified >= 4.5:1 and every control/border
-     pair >= 3:1 against its own surface in BOTH themes.
+   Single source of truth for colour, type, spacing, radius and motion.
+   Loaded after styles.css so these values win over legacy declarations.
+
+   Contract:
+   - Canonical colour tokens live in one semantic map per theme: dark in :root
+     (default) and light in [data-theme="light"].
+   - Components use tokens only; raw colour literals live in this file only
+     (enforced by scripts/check_design_tokens.cjs).
+   - Text pairs are >= 4.5:1; control borders and focus rings are >= 3:1.
+   - Shadows appear only on menus and dialogs.
    ============================================================================ */
 
-/* --- Theme-independent system: type, radius, motion ---------------------- */
+/* --- Theme-independent system: type, spacing, radius, motion ------------- */
 :root {
-  /* Type pairing: Source Sans 3 carries every UI string (headings, body,
-     labels, buttons, numbers, data, KPI, charts); Source Code Pro is scoped
-     to code, file paths and logs; Archivo 800 is the logo wordmark only. */
-  --font-sans: 'Source Sans 3', 'Segoe UI', Tahoma, sans-serif;
-  --font-mono: 'Source Code Pro', ui-monospace, Menlo, Consolas, monospace;
-  --font-ui: var(--font-sans);
-  --font-display: var(--font-sans);
-  --font-data: var(--font-sans);
-  --font-wordmark: 'Archivo', 'Arial Black', sans-serif;
-  --font-code: var(--font-mono);
+  /* Type: IBM Plex Sans for all UI text (400 / 600); IBM Plex Mono for logs & code only. */
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', Tahoma, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
 
-  --font-reading: var(--font-ui);
-  --mono: var(--font-code);
-  --display: var(--font-wordmark);
+  /* Type scale (size / line-height): page title 28/36, section 18/26,
+     body 14/20, caption 12/16. 12px is the UI minimum. */
+  --text-caption: 12px;
+  --text-body: 14px;
+  --text-section: 18px;
+  --text-page: 28px;
+  --leading-caption: 16px;
+  --leading-body: 20px;
+  --leading-section: 26px;
+  --leading-page: 36px;
 
-  /* Type scale: 13 / 15 / 18 / 24 / 36 (13px is the UI minimum). */
-  --font-size-xs: 13px;
-  --font-size-sm: 15px;
+  /* Legacy size names kept alive for earlier sections. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
   --font-size-md: 18px;
-  --font-size-lg: 24px;
-  --font-size-xl: 36px;
-
-  --font-size-display: var(--font-size-xl);
-  --font-size-title: var(--font-size-lg);
-  --font-size-headline: var(--font-size-md);
-  --font-size-body: var(--font-size-sm);
-  --font-size-body-sm: var(--font-size-xs);
-  --font-size-caption: var(--font-size-xs);
-  --font-size-mono: var(--font-size-xs);
-
-  --line-height-display: 1.04;
-  --line-height-title: 1.14;
-  --line-height-body: 1.6;
+  --font-size-lg: 28px;
+  --font-size-xl: 28px;
+  --font-size-display: var(--text-page);
+  --font-size-title: var(--text-page);
+  --font-size-headline: var(--text-section);
+  --font-size-body: var(--text-body);
+  --font-size-body-sm: var(--text-body);
+  --font-size-caption: var(--text-caption);
+  --font-size-mono: var(--text-caption);
+  --line-height-display: 36px;
+  --line-height-title: 36px;
+  --line-height-section: 26px;
+  --line-height-body: 20px;
+  --line-height-caption: 16px;
 
   --weight-regular: 400;
-  --weight-medium: 500;
+  --weight-medium: 400;
   --weight-semibold: 600;
-  --weight-bold: 700;
+  --weight-bold: 600;
 
-  --tracking-label: 0.08em;
-  --tracking-tight: -0.01em;
+  --tracking-label: 0.04em;
+  --tracking-tight: 0;
 
-  --radius-xs: 4px;
-  --radius-control: 8px;
-  --radius-card: 14px;
+  /* Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 / 48. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Radius: 6 controls, 10 cards, full pills. */
+  --radius-control: 6px;
+  --radius-card: 10px;
   --radius-pill: 999px;
-  /* legacy names (frozen prefix) -> system radii */
+  --radius-card-f: var(--radius-card);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
   --r-control: var(--radius-control);
   --r-card: var(--radius-card);
 
-  --motion-fast: 120ms;
-  --motion-normal: 200ms;
-  --motion-slow: 320ms;
-  --ease-standard: cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* Control height and layout constants. */
+  --control-height: 36px;
+  --sidebar-width: 88px;
+  --content-max: 1440px;
+  --side-panel-width: 320px;
 
-  /* Functional white for SVG alpha/luminance masks (hero wave art): not a
-     theme colour — masks need opaque white regardless of theme. */
+  /* Motion: 120-180ms, only in response to user actions. */
+  --motion-fast: 120ms;
+  --motion-normal: 160ms;
+  --motion-slow: 180ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
   --mask-white: #ffffff;
 }
 
-/* --- DARK map: abyss surfaces, warm crimson accent ----------------------- */
+/* --- DARK map: calm ink surfaces, single crimson accent ------------------ */
 :root {
   color-scheme: dark;
 
-  --surface: #090d15;
-  --surface-raised: #121927;
-  --surface-sunken: #070b13;
+  --bg: #0e1118;
+  --surface: #151a23;
+  --raised: #1c222d;
+  --border: #2a3140;
+  --control-border: #6b7688;
+  --text: #f2f4f7;
+  --muted: #9aa4b5;
+  --accent: #c92c42;
+  --success: #4cc38a;
+  --warning: #e5b454;
+  --danger: #ff8a8a;
 
-  --border: #6b7589;
-  --border-strong: #8a93a5;
-  --border-dim: #242c3c;
-
-  --text: #eaeef6;
-  --text-strong: #ffffff;
-  --text-muted: #99a3b7;
-
-  --accent: #c52b3a;
-  --accent-strong: #a32431;
-  --accent-soft: #e0a3a9;
-  --accent-text: #e0a3a9;
+  --accent-hover: #b32439;
+  --accent-strong: #b32439;
+  --accent-soft: #f08a96;
+  --accent-text: #f08a96;
   --accent-contrast: #ffffff;
 
-  --danger: #ff7c75;
-  --danger-text: #ff9994;
-  --danger-fill: #e6544c;
-  --success: #45c987;
-  --success-text: #60d79c;
-  --warning: #e9b949;
-  --warning-text: #f0c35c;
+  --danger-text: #ff8a8a;
+  --danger-fill: #c92c42;
+  --success-text: #4cc38a;
+  --warning-text: #e5b454;
 
-  /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
-  --chart-violet: #8b5cf6;
+  --focus: #82b1ff;
 
-  /* brand art: the wave gradient's deep stop stays warm abyss-dark in dark */
-  --wave-deep: #090608;
+  /* Categorical chart ramp: accent, slate, mist. */
+  --chart-1: #c92c42;
+  --chart-2: #7c8ca8;
+  --chart-3: #c9d1df;
+  --chart-violet: #7c8ca8;
 
-  /* hero wordmark shimmer (bright white, visible wave dip) */
-  --hero-wordmark-a: #f0dbdd;
+  /* Legacy surface aliases. */
+  --surface-raised: var(--raised);
+  --surface-sunken: var(--bg);
+  --border-strong: var(--control-border);
+  --border-dim: var(--border);
+  --text-strong: var(--text);
+  --text-muted: var(--muted);
+
+  --scrim: rgb(8 10 16 / 0.72);
+  --tint-danger: rgb(255 138 138 / 0.12);
+  --tint-accent: rgb(201 44 66 / 0.16);
+  --tint-success: rgb(76 195 138 / 0.12);
+  --tint-warning: rgb(229 180 84 / 0.12);
+
+  /* Elevation: cards are flat; shadows only for menus and dialogs. */
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.6);
+  --elevation-card: none;
+  --elevation-pop: var(--shadow-menu);
+  --elevation-dialog: var(--shadow-dialog);
+
+  --wave-deep: #0e1118;
+  --hero-wordmark-a: #f2f4f7;
   --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #e0a3a9;
-
-  --focus: #e0a3a9;
-
-  --scrim: rgb(3 7 15 / 0.72);
-  --tint-danger: rgb(255 124 117 / 0.13);
-  --tint-accent: rgb(197 43 58 / 0.16);
-  --tint-success: rgb(69 201 135 / 0.14);
-  --tint-warning: rgb(233 185 73 / 0.14);
-
-  /* Elevation in the dark theme reads as a hairline ring + deep shadow tinted
-     toward the abyss surface hue (not pure black). */
-  --elevation-card: 0 0 0 1px rgb(234 238 246 / 0.06), 0 18px 40px rgb(3 7 15 / 0.45);
-  --elevation-pop: 0 0 0 1px rgb(234 238 246 / 0.10), 0 16px 36px rgb(3 7 15 / 0.55);
-  --elevation-dialog: 0 0 0 1px rgb(234 238 246 / 0.10), 0 32px 80px rgb(3 7 15 / 0.65);
-
-  --grain-opacity: 0.05;
-  /* veil = surface colour at (1 - grain-opacity); the tile shows through
-     exactly --grain-opacity of the time, so one knob controls both themes */
-  --grain-veil: color-mix(in srgb, var(--surface) calc(100% - var(--grain-opacity) * 100%), transparent);
+  --hero-wordmark-c: #9aa4b5;
+  --grain-opacity: 0;
 }
 
-/* --- LIGHT map: warm paper surfaces, ink text ---------------------------- */
+/* --- LIGHT map: cool paper surfaces, same crimson accent ----------------- */
 [data-theme="light"] {
   color-scheme: light;
 
-  --surface: #eee8dc;
-  --surface-raised: #f8f4ec;
-  --surface-sunken: #e7dfcf;
-
-  --border: #7b7466;
-  --border-strong: #59544a;
-  --border-dim: #cfc5b1;
-
-  --text: #1b1812;
-  --text-strong: #100e0a;
-  --text-muted: #555149;
-
+  --bg: #eef1f5;
+  --surface: #f8fafc;
+  --raised: #ffffff;
+  --border: #d5dbe4;
+  --control-border: #5f6b7e;
+  --text: #10151e;
+  --muted: #4f5a6b;
   --accent: #2563ff;
-  --accent-strong: #1a4ed1;
-  --accent-soft: #4d7fff;
-  --accent-text: #1a4ed1;
+  --success: #1e7a4b;
+  --warning: #8a5a00;
+  --danger: #b4232c;
+
+  --accent-hover: #1e51d1;
+  --accent-strong: #1e51d1;
+  --accent-soft: #2563ff;
+  --accent-text: #1d4ed8;
   --accent-contrast: #ffffff;
 
-  --danger: #b3261e;
-  --danger-text: #a7221b;
-  --danger-fill: #b3261e;
-  --success: #1b6f3c;
-  --success-text: #155b31;
-  --warning: #8a5a00;
-  --warning-text: #7a5000;
+  --danger-text: #9e1f27;
+  --danger-fill: #b4232c;
+  --success-text: #17643d;
+  --warning-text: #6f4700;
 
-  /* chart categorical (theme-stable meaning; see DESIGN.md -> Charts) */
-  --chart-violet: #8b5cf6;
+  --focus: #1d4ed8;
 
-  /* brand art: the wave gradient's deep stop stays abyss-dark in light */
-  --wave-deep: #05070c;
+  --chart-1: #2563ff;
+  --chart-2: #7c8ca8;
+  --chart-3: #c9d1df;
+  --chart-violet: #7c8ca8;
 
-  /* hero wordmark shimmer (bright white, visible wave dip) */
-  --hero-wordmark-a: #d6e2ff;
-  --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #8fafff;
+  --surface-raised: var(--raised);
+  --surface-sunken: var(--bg);
+  --border-strong: var(--control-border);
+  --border-dim: var(--border);
+  --text-strong: var(--text);
+  --text-muted: var(--muted);
 
-  --focus: #194fd7;
-
-  --scrim: rgb(28 24 16 / 0.42);
-  --tint-danger: rgb(179 38 30 / 0.09);
+  --scrim: rgb(16 21 30 / 0.42);
+  --tint-danger: rgb(180 35 44 / 0.09);
   --tint-accent: rgb(37 99 255 / 0.10);
-  --tint-success: rgb(27 111 60 / 0.11);
-  --tint-warning: rgb(138 90 0 / 0.11);
+  --tint-success: rgb(30 122 75 / 0.10);
+  --tint-warning: rgb(138 90 0 / 0.10);
 
-  /* Elevation in the light theme reads as soft paper shadow tinted toward the
-     warm surface hue, no ring. */
-  --elevation-card: 0 1px 2px rgb(28 24 16 / 0.06), 0 14px 32px rgb(28 24 16 / 0.10);
-  --elevation-pop: 0 1px 2px rgb(28 24 16 / 0.08), 0 16px 36px rgb(28 24 16 / 0.16);
-  --elevation-dialog: 0 2px 6px rgb(28 24 16 / 0.08), 0 32px 72px rgb(28 24 16 / 0.22);
+  --shadow-menu: 0 8px 24px rgb(16 21 30 / 0.14);
+  --shadow-dialog: 0 24px 64px rgb(16 21 30 / 0.22);
+  --elevation-card: none;
+  --elevation-pop: var(--shadow-menu);
+  --elevation-dialog: var(--shadow-dialog);
 
-  --grain-opacity: 0.07;
-  --grain-veil: color-mix(in srgb, var(--surface) calc(100% - var(--grain-opacity) * 100%), transparent);
+  --wave-deep: #eef1f5;
+  --hero-wordmark-a: #10151e;
+  --hero-wordmark-b: #10151e;
+  --hero-wordmark-c: #4f5a6b;
+  --grain-opacity: 0;
 }
 
 /* --- Legacy names kept alive (frozen prefix + sections 1-41) --------------
-   Resolved on <html>, so one block serves both themes: the light map above
-   wins on the element that carries data-theme="light". */
+   Resolved on <html> so one block serves both themes. */
 :root {
-  --bg: var(--surface);
-  --panel: var(--surface-raised);
-  --inset: var(--surface-sunken);
+  --panel: var(--surface);
+  --inset: var(--bg);
   --line: var(--border);
-  --outline: var(--border-strong);
+  --outline: var(--control-border);
   --fg: var(--text);
-  --mut: var(--text-muted);
-  --hi: var(--text-strong);
+  --mut: var(--muted);
+  --hi: var(--text);
   --active: var(--accent);
   --on-active: var(--accent-contrast);
   --on-accent: var(--accent-contrast);
-  --secondary: var(--text-muted);
-  --text-faint: var(--text-muted);
+  --secondary: var(--muted);
+  --text-faint: var(--muted);
   --sea: var(--accent);
   --sea-soft: var(--accent-soft);
   --sea-deep: var(--accent-strong);
   --sea-violet: var(--accent-strong);
-  --divider: var(--border-dim);
-  --shadow-card: var(--elevation-card);
+  --divider: var(--border);
+  --shadow-card: none;
   --shadow-dialog: var(--elevation-dialog);
-  --visual-copy: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  --visual-copy: var(--surface);
 
-  /* Shared grain layer: a tiled noise tile veiled by the surface colour so
-     --grain-opacity is the only knob that changes between themes. */
-  --grain-tile: url('assets/images/grain.png');
-  --grain-card: linear-gradient(180deg, var(--grain-veil) 0%, var(--grain-veil) 50%, var(--grain-veil) 100%), var(--grain-tile);
-  --grain-page: linear-gradient(180deg, var(--grain-veil) 0%, var(--grain-veil) 50%, var(--grain-veil) 100%), var(--grain-tile);
+  /* Noise texture removed: grain layers resolve flat. */
+  --grain-tile: none;
+  --grain-card: none;
+  --grain-page: none;
 }
+

@@ -192,37 +192,82 @@ window.TS = window.TS || {};
   // --- list / detail HTML ---------------------------------------------- //
 
   function segmentHtml() {
-    const seg = (id, label) =>
-      `<button type="button" data-action="project-segment:${id}" aria-pressed="${state.segment === id}">${esc(label)}</button>`;
-    return `<span class="segmented-control" role="group" aria-label="Project list">${seg('0', P().segmentActive || 'Active')}${seg('1', P().segmentArchived || 'Archived')}</span>`;
+    return h.segmented([
+      { value: '0', label: P().segmentActive || 'Active' },
+      { value: '1', label: P().segmentArchived || 'Archived' },
+    ], state.segment, (v) => `project-segment:${v}`, { label: 'Project list' });
   }
 
-  function projectStatus(project) {
-    if (project.archived) return `<span class="pill">${esc(P().segmentArchived || 'Archived')}</span>`;
-    if (!project.run_count) return `<span class="pill">${esc(P().notStarted || 'Not started')}</span>`;
-    const status = String(project.latest_status || '');
-    const cls = status === 'completed' ? 'complete' : status === 'failed' ? 'blocked' : '';
-    const bits = [`${project.run_count} ${project.run_count === 1 ? 'run' : (P().runsWord || 'runs')}`];
-    if (project.export_count) bits.push(`${project.export_count} ${(P().exportsWord || 'exports')}`);
-    return `<span class="status ${cls}">${esc(status || '—')}</span><div class="meta">${esc(bits.join(' · '))}</div>`;
+  const STEP_LABELS = ['Add data', 'Pick model', 'Train', 'Evaluate', 'Export'];
+
+  function stepStates(flags, status) {
+    const done = [flags.data, flags.model, flags.train, flags.evaluate, flags.export];
+    let current = done.findIndex((d) => !d);
+    const states = done.map((d, i) => {
+      if (d) return 'done';
+      if (i === current) return 'current';
+      return 'upcoming';
+    });
+    let label = 'Done';
+    if (current === 0) label = 'Add data';
+    else if (current === 1) label = 'Pick a model';
+    else if (current === 2) {
+      label = status === 'running' || status === 'starting' ? 'Training'
+        : ['paused', 'interrupted', 'stopped'].includes(status) ? 'Paused'
+          : status === 'failed' ? 'Needs attention' : 'Train';
+    } else if (current === 3) label = 'Evaluate';
+    else if (current === 4) label = 'Export';
+    const tone = label === 'Done' ? 'success'
+      : label === 'Needs attention' ? 'warning'
+        : label === 'Paused' ? 'neutral' : 'neutral';
+    return { steps: STEP_LABELS.map((l, i) => ({ label: l, state: states[i] })), label, tone };
+  }
+
+  function projectFlags(project) {
+    const statuses = project.statuses || {};
+    return {
+      data: Boolean(project.dataset_stem),
+      model: Number(project.run_count || 0) > 0,
+      train: Number(statuses.completed || 0) > 0,
+      evaluate: project.best_validation_pass_rate != null,
+      export: Number(project.export_count || 0) > 0,
+    };
   }
 
   function projectRowHtml(project) {
     const isActive = Number(project.id) === Number(state.activeId) && !project.archived;
-    return `<div class="project-row${isActive ? ' is-active' : ''}">
-      <div class="project-name"><span class="item-title">${esc(project.name)}</span>${isActive ? ` <span class="pill">${esc(P().activeBadge || 'Active')}</span>` : ''}</div>
+    const st = String(project.latest_status || '');
+    const info = stepStates(projectFlags(project), st);
+    const archived = Boolean(project.archived);
+    const moreItems = [
+      h.menuItem(P().rename || 'Rename', `project-rename:${project.id}`),
+      h.menuItem(archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${project.id}`),
+      '<div class="menu-divider" role="separator"></div>',
+      h.menuItem(P().delete || 'Delete', `project-delete:${project.id}`, { danger: true }),
+    ].join('');
+    const meta = `${goalLabel(project.goal)} · ${project.dataset_stem ? esc(project.dataset_stem) : 'No dataset yet'}`;
+    return `<div class="project-row${isActive ? ' is-active' : ''}" data-project-id="${esc(project.id)}">
+      <div class="project-row-main">
+        <div class="project-row-head">
+          <button type="button" class="project-name-link" data-action="project-open:${project.id}" title="Open project details">${esc(project.name)}</button>
+          ${archived ? h.statusPill(P().segmentArchived || 'Archived', 'neutral') : ''}
+          ${isActive ? h.statusPill(P().activeBadge || 'Active', 'accent') : h.statusPill(info.label, info.tone)}
+        </div>
+        <div class="project-row-meta meta">${meta}</div>
+        ${h.stepper(info.steps, { className: 'project-stepper', label: `${project.name} progress` })}
+      </div>
       <div class="project-row-actions">
-        ${h.button(P().open || 'Open', `project-open:${project.id}`, 'ghost small')}
-        ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'ghost small')}
+        ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'secondary', archived)}
+        ${h.menu('More', moreItems, { ariaLabel: `More actions for ${project.name}` })}
       </div>
     </div>`;
   }
 
   function listSectionHtml() {
-    const head = `<div class="card-head"><div><div class="label">${esc(P().listLabel || 'Projects on this computer')}</div><h2>Your projects</h2></div>
-      <span>${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${segmentHtml()} ${h.button(P().refresh || 'Refresh', 'project-refresh', 'ghost small', state.loading)}</span></div>`;
+    const head = `<div class="card-head"><h2>${esc(P().listTitle || 'Your projects')}</h2>
+      <span class="card-head-tools">${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${segmentHtml()} ${h.iconButton(P().refresh || 'Refresh', 'project-refresh', 'refresh', 'secondary small', state.loading)}</span></div>`;
     const notice = state.notice
-      ? `<div class="ts-banner" role="status"><span>${esc(state.notice)}</span>${h.button('×', 'project-notice-close', 'ghost small')}</div>`
+      ? `<div class="ts-banner notice-banner" role="status"><span>${esc(state.notice)}</span>${h.button('Dismiss', 'project-notice-close', 'ghost small')}</div>`
       : '';
     // An opened project replaces the whole list until Close: no other
     // project rows render underneath its detail in this segment.
@@ -238,7 +283,7 @@ window.TS = window.TS || {};
       body = `<p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects…</p>`;
       if (!state.loading) loadProjects();
     } else if (state.error) {
-      body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Reload projects', 'project-retry', 'ghost small')}</div>`;
+      body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Reload projects', 'project-retry', 'secondary small')}</div>`;
     } else if (state.projects.length) {
       const rows = state.projects.slice().sort((a, b) => {
         const aa = Number(a.id) === Number(state.activeId) ? 1 : 0;
@@ -246,7 +291,7 @@ window.TS = window.TS || {};
         if (bb !== aa) return bb - aa; // active project on top
         return 0; // preserve server order (newest/updated first)
       }).filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId));
-      body = rows.map(projectRowHtml).join('');
+      body = `<div class="project-list">${rows.map(projectRowHtml).join('')}</div>`;
     } else if (state.segment === '1') {
       body = h.emptyState(P().noArchivedTitle || 'Nothing archived', P().noArchivedBody || '');
     } else if (state.hasArchived) {
@@ -255,14 +300,10 @@ window.TS = window.TS || {};
       body = h.emptyState(
         P().noProjectsTitle || 'No projects yet',
         P().noProjectsBody || '',
-        h.button(P().newProject || 'New project', 'project-new'),
+        h.button(P().newProject || 'New project', 'project-new', 'primary'),
       );
     }
     return `${head}${notice}${body}`;
-  }
-
-  function stepChip(label, stateName) {
-    return `<div class="step ${stateName}">${stateName === 'done' ? '✓ ' : ''}${esc(label)}</div>`;
   }
 
   function detailHtml() {
@@ -276,35 +317,52 @@ window.TS = window.TS || {};
       if (listed && Boolean(listed.archived) !== (state.segment === '1')) return '';
     }
     if (state.detailLoading || !state.detail) {
-      return `<div class="history-detail" id="project-detail"><p class="muted">${h.dotMatrix('scan', 'Loading project')}Loading project…</p></div>`;
+      return `<div class="history-detail project-detail" id="project-detail"><p class="muted">${h.dotMatrix('scan', 'Loading project')}Loading project…</p></div>`;
     }
     const d = state.detail;
     const steps = d.steps || {};
-    const stepsHtml = [
-      stepChip(P().stepData || 'Add data', steps.has_dataset ? 'done' : 'active'),
-      stepChip(P().stepModel || 'Pick model', steps.has_model ? 'done' : (steps.has_dataset ? 'active' : '')),
-      stepChip(P().stepTrain || 'Train', steps.has_completed_run ? 'done' : (steps.has_model ? 'active' : '')),
-    ].join('');
-    const runs = (d.runs || []).map((r) => `<div class="project-row">
+    const info = stepStates({
+      data: Boolean(steps.has_dataset),
+      model: Boolean(steps.has_model),
+      train: Boolean(steps.has_completed_run),
+      evaluate: d.best_validation_pass_rate != null,
+      export: Number(d.export_count || 0) > 0,
+    }, String(d.latest_status || ''));
+    const runs = (d.runs || []).map((r) => {
+      const tone = r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'neutral';
+      return `<div class="project-detail-row">
         <div><div class="item-title">Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
         <div class="meta">${esc(r.dataset_stem || '—')} · ${esc(fmtDate(r.started_at))}</div></div>
-        <div><span class="status ${r.status === 'completed' ? 'complete' : r.status === 'failed' ? 'blocked' : ''}">${esc(r.status || '—')}</span></div>
-        <span></span>${h.button('View details', `project-run-open:${r.id}`, 'ghost small')}</div>`).join('');
-    const exports = (d.exports || []).map((e) => `<div class="project-row">
+        ${h.statusPill(r.status || '—', tone)}
+        ${h.button('View details', `project-run-open:${r.id}`, 'secondary small')}</div>`;
+    }).join('');
+    const exports = (d.exports || []).map((e) => `<div class="project-detail-row">
         <div><div class="item-title">${esc(e.kind || 'Export')} #${esc(e.id)}</div>
         <div class="meta">${e.dest_path ? `<code class="file-path">${esc(e.dest_path)}</code>` : '—'}</div></div>
-        <div><span class="status ${e.status === 'completed' ? 'complete' : ''}">${esc(e.status || '—')}</span></div>
-        <span></span><span class="meta">${esc(fmtSize(e.size_bytes))}</span></div>`).join('');
-    return `<div class="history-detail" id="project-detail">
-      <div class="card-head"><div><h2>${esc(d.name)}</h2>
-        <div class="meta">${esc(goalLabel(d.goal))}${d.dataset_stem ? ` · ${esc(d.dataset_stem)}` : ''}${d.archived ? ` · ${esc(P().segmentArchived || 'Archived')}` : ''}</div></div>
-        <span>${h.button('Start tuning', `project-start-tuning:${d.id}`)}<details class="details proj-actions"><summary>More</summary><div class="proj-actions-menu">${h.button(P().rename || 'Rename', `project-rename:${d.id}`, 'ghost small')}${h.button(d.archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`, 'ghost small')}${h.button(P().delete || 'Delete', `project-delete:${d.id}`, 'danger small')}</div></details> ${h.button(P().close || 'Close', 'project-detail-close', 'ghost small')}</span></div>
-      <div class="label">${esc(P().detailSteps || 'Steps')}</div>
-      <div class="steps steps-three" aria-label="Project steps">${stepsHtml}</div>
-      <div class="label stack-4">${esc(P().detailRuns || 'Runs')}</div>
-      ${runs || `<p class="meta">${esc(P().noRunsForProject || '')}</p>`}
-      <div class="label stack-4">${esc(P().detailExports || 'Exports')}</div>
-      ${exports || `<p class="meta">${esc(P().noExportsForProject || '')}</p>`}
+        ${h.statusPill(e.status || '—', e.status === 'completed' ? 'success' : 'neutral')}
+        <span class="meta">${esc(fmtSize(e.size_bytes))}</span></div>`).join('');
+    const archived = Boolean(d.archived);
+    const moreItems = [
+      h.menuItem(P().rename || 'Rename', `project-rename:${d.id}`),
+      h.menuItem(archived ? (P().unarchive || 'Unarchive') : (P().archive || 'Archive'), `project-archive:${d.id}`),
+      '<div class="menu-divider" role="separator"></div>',
+      h.menuItem(P().delete || 'Delete', `project-delete:${d.id}`, { danger: true }),
+    ].join('');
+    return `<div class="history-detail project-detail" id="project-detail">
+      <div class="project-detail-head">
+        ${h.iconTextButton('Close', 'project-detail-close', 'close', 'ghost small')}
+        <div class="project-detail-title"><h2>${esc(d.name)}</h2>
+          <div class="meta">${esc(goalLabel(d.goal))} · ${esc(d.dataset_stem || 'No dataset yet')}</div></div>
+        <div class="project-detail-actions">
+          ${h.stepper(info.steps, { className: 'project-stepper', label: `${d.name} progress` })}
+          ${h.button('Start tuning', `project-start-tuning:${d.id}`, 'secondary', archived)}
+          ${h.menu('More', moreItems, { ariaLabel: `More actions for ${d.name}` })}
+        </div>
+      </div>
+      <div class="detail-section"><h3 class="section-label">${esc(P().detailRuns || 'Runs')}</h3>
+        ${runs || `<p class="meta">${esc(P().noRunsForProject || '')}</p>`}</div>
+      <div class="detail-section"><h3 class="section-label">${esc(P().detailExports || 'Exports')}</h3>
+        ${exports || `<p class="meta">${esc(P().noExportsForProject || '')}</p>`}</div>
     </div>`;
   }
 

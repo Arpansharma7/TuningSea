@@ -547,6 +547,7 @@ function createWindow() {
     show: false,
     autoHideMenuBar: true,
     title: 'TuningSea Studio',
+    icon: path.join(__dirname, 'ui', 'assets', 'images', process.platform === 'win32' ? 'app-icon.ico' : 'dark.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

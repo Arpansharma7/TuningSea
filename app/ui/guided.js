@@ -64,7 +64,7 @@ window.TS = window.TS || {};
     const job = window.TS.training.state.job;
     if (job && job.status === 'completed') return 'try';
     if (job) return 'train';
-    if (!window.TS.data.state.result) return 'data';
+    if (!window.TS.data.datasetStem()) return 'data';
     if (!window.TS.models.selectedModelId()) return 'goal';
     return 'train';
   }
@@ -244,6 +244,10 @@ window.TS = window.TS || {};
       }
       if (state.step === 'computer') { await renderComputer(generation); return; }
       if (state.step === 'data') {
+        if (typeof window.TS.data.ensureDatasets === 'function') {
+          try { await window.TS.data.ensureDatasets({ silent: true }); } catch { /* the step shows the retry */ }
+        }
+        if (h.isStale(generation)) return;
         view.innerHTML = pageWrap('data', 'Guided setup', S.dataTitle || 'Add data', '', window.TS.data.guidedStepHtml());
         h.finishRender(view); return;
       }

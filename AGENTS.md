@@ -35,7 +35,7 @@ Engine              LlamaFactory pinned by git commit (app/pyproject.toml, app/u
 | `app/tests/` | Node (`app/tests/backend.test.cjs`), Python (`app/tests/python/`), Electron e2e (`app/tests/e2e/`) | Real user data (temp dirs only); generated output belongs in ignored `app/out/` |
 | `app/scripts/` | Build/measure/bench/guard scripts with CLI-arg numbers only | Hard-coded benchmark counts or machine-specific paths |
 | `docs/` | One home per fact (map below); screenshots under `docs/screenshots/` | Duplicated truth, second task lists, stale handoff notes |
-| `.github/` | CI workflows (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`, `.github/workflows/roadmap-guard.yml`) + `.github/pull_request_template.md` | Secrets |
+| `.github/` | CI workflows (`.github/workflows/nightly.yml`, `.github/workflows/roadmap-guard.yml`) + `.github/pull_request_template.md` | Secrets |
 | repo root | `AGENTS.md`, `CLAUDE.md`, `README.md`, `LICENSE`, `app/`, `docs/` | Application source outside `app/`; generated `app/.venv/`, `app/node_modules/`, `app/runtime/`, `app/out/` (all git-ignored) |
 
 Docs map — one source of truth per fact: this file (rules/commands),

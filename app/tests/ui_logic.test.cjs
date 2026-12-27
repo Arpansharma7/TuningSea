@@ -37,9 +37,19 @@ function makeH(elements) {
     closeModal: () => {},
     button: (text, action, type = '', disabled = false) =>
       `<button data-action="${escText(action)}" ${disabled ? 'disabled' : ''}>${escText(text)}</button>`,
+    iconButton: (label, action, iconName, type = '', disabled = false) =>
+      `<button class="button icon-btn ${escText(type)}" data-action="${escText(action)}" type="button" aria-label="${escText(label)}" ${disabled ? 'disabled' : ''}></button>`,
+    iconTextButton: (label, action, iconName, type = '', disabled = false) =>
+      `<button class="button ${escText(type)}" data-action="${escText(action)}" type="button" ${disabled ? 'disabled' : ''}>${escText(label)}</button>`,
+    iconSvg: () => '',
     meter: () => '<meter></meter>',
     chart: () => '<chart></chart>',
     info: (label) => String(label || ''),
+    segmented: (options, value, actionFor) => `<div class="segmented">${(options||[]).map((o)=>`<button type="button" data-action="${escText(o.action || (typeof actionFor==='function'?actionFor(o.value):''))}" aria-pressed="${String(o.value)===String(value)}">${escText(o.label||o.value)}</button>`).join('')}</div>`,
+    statusPill: (text) => `<span class="status-pill">${escText(text)}</span>`,
+    stepper: (steps) => `<ol class="stepper">${(steps||[]).map((s)=>`<li class="stepper-step is-${escText(s.state||'upcoming')}"><span class="stepper-label">${escText(s.label||'')}</span></li>`).join('')}</ol>`,
+    menu: (label, itemsHtml) => `<div class="menu-wrap" data-menu><button type="button" class="menu-trigger" data-action="menu-toggle">${escText(label)}</button><div class="menu" role="menu" hidden>${itemsHtml}</div></div>`,
+    menuItem: (label, action) => `<button type="button" class="menu-item" role="menuitem" data-action="${escText(action)}">${escText(label)}</button>`,
     emptyState: (title, copy, actionHtml = '') => `<div class="empty-state"><div><h3>${escText(title)}</h3><p>${escText(copy || '')}</p>${actionHtml || ''}</div></div>`,
     loadErrorCard: (copy) => `<div class="error-card" role="alert"><p>${escText(copy || '')}</p><button class="button small" data-action="screen-reload" type="button">Try again</button></div>`,
     pageHead: (a, b, c) => `<h1>${escText(b || a)}</h1>`,
@@ -1045,6 +1055,7 @@ test('HARDEN: the real loadErrorCard in helpers.js is alert + retry + escaped', 
   assert.match(html, /&amp;/, 'ampersand escaped');
   assert.doesNotMatch(html, /<bad>/, 'raw html not injected');
 });
+
 
 // --- Phase 4d: state x event proofs for the backend lifecycle machine ---
 

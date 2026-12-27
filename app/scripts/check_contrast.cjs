@@ -38,38 +38,40 @@ const ratio = (a, b) => {
 
 const PAIRS = [
   // [fg token, bg token, min, kind]
+  ['--text', '--bg', 4.5, 'text'],
   ['--text', '--surface', 4.5, 'text'],
-  ['--text', '--surface-raised', 4.5, 'text'],
-  ['--text', '--surface-sunken', 4.5, 'text'],
-  ['--text-strong', '--surface', 4.5, 'text'],
-  ['--text-strong', '--surface-raised', 4.5, 'text'],
-  ['--text-muted', '--surface', 4.5, 'text'],
-  ['--text-muted', '--surface-raised', 4.5, 'text'],
-  ['--text-muted', '--surface-sunken', 4.5, 'text'],
-  ['--border', '--surface', 3, 'ui'],
-  ['--border', '--surface-raised', 3, 'ui'],
-  ['--border-strong', '--surface-raised', 3, 'ui'],
-  ['--border-strong', '--surface-sunken', 3, 'ui'],
+  ['--text', '--raised', 4.5, 'text'],
+  ['--muted', '--bg', 4.5, 'text'],
+  ['--muted', '--surface', 4.5, 'text'],
+  ['--muted', '--raised', 4.5, 'text'],
+  // Control boundaries are the strong border; the subtle hairline is
+  // decorative only and never the sole boundary of a control.
+  ['--control-border', '--bg', 3, 'ui'],
+  ['--control-border', '--surface', 3, 'ui'],
+  ['--control-border', '--raised', 3, 'ui'],
   ['--accent-contrast', '--accent', 4.5, 'text'],
+  ['--accent-text', '--bg', 4.5, 'text'],
   ['--accent-text', '--surface', 4.5, 'text'],
-  ['--accent-text', '--surface-raised', 4.5, 'text'],
-  ['--accent-text', '--surface-sunken', 4.5, 'text'],
+  ['--accent-text', '--raised', 4.5, 'text'],
   ['--accent', '--surface', 3, 'ui'],
-  ['--accent', '--surface-raised', 3, 'ui'],
+  ['--danger', '--surface', 4.5, 'text'],
+  ['--danger', '--raised', 4.5, 'text'],
+  ['--success', '--surface', 4.5, 'text'],
+  ['--success', '--raised', 4.5, 'text'],
+  ['--warning', '--surface', 4.5, 'text'],
+  ['--warning', '--raised', 4.5, 'text'],
   ['--danger-text', '--surface', 4.5, 'text'],
-  ['--danger-text', '--surface-raised', 4.5, 'text'],
-  ['--danger', '--surface-raised', 3, 'ui'],
+  ['--danger-text', '--raised', 4.5, 'text'],
   ['--success-text', '--surface', 4.5, 'text'],
-  ['--success-text', '--surface-raised', 4.5, 'text'],
-  ['--success', '--surface-raised', 3, 'ui'],
+  ['--success-text', '--raised', 4.5, 'text'],
   ['--warning-text', '--surface', 4.5, 'text'],
-  ['--warning-text', '--surface-raised', 4.5, 'text'],
+  ['--warning-text', '--raised', 4.5, 'text'],
+  ['--focus', '--bg', 3, 'ui'],
   ['--focus', '--surface', 3, 'ui'],
-  ['--focus', '--surface-raised', 3, 'ui'],
-  ['--focus', '--surface-sunken', 3, 'ui'],
+  ['--focus', '--raised', 3, 'ui'],
   // Focus ring drawn AROUND an accent-filled control sits on the surface
   // (checked above); the ring drawn ON the accent fill switches to
-  // --accent-contrast (component rule, DESIGN.md -> Components).
+  // --accent-contrast (component rule).
   ['--accent-contrast', '--accent', 3, 'ui'],
 ];
 

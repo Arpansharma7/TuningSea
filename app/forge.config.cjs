@@ -64,6 +64,7 @@ module.exports = {
     asar: true,
     name: 'TuningSea Studio',
     executableName: 'TuningSea Studio',
+    icon: path.join(__dirname, 'ui', 'assets', 'images', 'app-icon'),
     // The Python backend cannot run from inside app.asar, so ts_backend/ is
     // shipped beside it as an extraResource (resources/ts_backend) and main
     // spawns `python -m ts_backend` with cwd=resources when packaged.
@@ -105,7 +106,9 @@ module.exports = {
       name: '@electron-forge/maker-squirrel',
       config: {
         name: 'tuningsea_studio',
-        setupExe: 'TuningSea-Studio-Setup.exe'
+        setupExe: 'TuningSea-Studio-Setup.exe',
+        setupIcon: path.join(__dirname, 'ui', 'assets', 'images', 'app-icon.ico'),
+        iconUrl: 'file:///' + path.join(__dirname, 'ui', 'assets', 'images', 'app-icon.ico').replace(/\\/g, '/')
       }
     },
     {

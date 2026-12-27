@@ -11,7 +11,7 @@ window.TS = window.TS || {};
   const api = window.TS.api;
 
   const state = {
-    cache: null, storage: null, pendingDelete: null, pendingMove: null,
+    cache: null, storage: null, pendingDelete: null, pendingMove: null, _storageDirty: false,
     reduceMotion: (() => { try { return localStorage.getItem('tuningsea-reduce-motion') === '1'; } catch { return false; } })(),
   };
   let tokenBusy = false;
@@ -109,7 +109,7 @@ window.TS = window.TS || {};
       ${catRow('database')}
       ${backupsRow}
       ${catRow('other')}
-      <div class="stack-2">${h.button('Open data folder', 'storage-open:root', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
+      <div class="stack-2">${h.iconTextButton('Open data folder', 'storage-open:root', 'folder', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
       ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.')}
       ${listBlock('Training runs', runRows, 'No training runs yet.')}
       ${listBlock('Exports', exportRows, 'No exports yet.')}`;
@@ -131,26 +131,32 @@ window.TS = window.TS || {};
     const startRoute = (() => { try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; } })();
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
+    const storageDirty = Boolean(state._storageDirty);
     return `<div class="page settings-page">
       ${h.pageHead('App preferences', 'Settings', 'This computer and local storage.')}
       <div class="grid">
         <section class="card span-8">
-          <div class="label">Mode</div>
-          <div class="row row-block">
-            <span class="muted">Step-by-step or full controls.</span>
-            <span>${h.button('Guided (Simple)', 'mode-simple', mode === 'simple' ? 'small' : 'ghost small')} ${h.button('Advanced', 'mode-advanced', mode === 'advanced' ? 'small' : 'ghost small')}</span>
+          <div class="settings-list">
+          <div class="setting-row">
+            <div><div class="item-title">Mode</div><div class="muted">Step-by-step or full controls.</div></div>
+            ${h.segmented([
+              { value: 'simple', label: 'Guided', action: 'mode-simple' },
+              { value: 'advanced', label: 'Advanced', action: 'mode-advanced' },
+            ], mode, null, { label: 'Mode' })}
           </div>
-          <div class="label stack-4">Appearance</div>
-          <div class="row row-block">
-            <span class="muted">Choose a look.</span>
+          <div class="setting-row">
+            <div><div class="item-title">Appearance</div><div class="muted">Choose a look.</div></div>
             <span>${themeSwitch}</span>
           </div>
-          ${mode === 'simple' ? `<div class="label stack-4">When TuningSea opens</div>
-          <div class="row row-block">
-            <span class="muted">Show on launch.</span>
-            <span>${h.button('Projects', 'start-route-projects', startRoute === 'projects' ? 'small' : 'ghost small')} ${h.button('Guided', 'start-route-guided', startRoute === 'guided' ? 'small' : 'ghost small')}</span>
+          ${mode === 'simple' ? `<div class="setting-row">
+            <div><div class="item-title">When TuningSea opens</div><div class="muted">Show on launch.</div></div>
+            ${h.segmented([
+              { value: 'projects', label: 'Projects', action: 'start-route-projects' },
+              { value: 'guided', label: 'Guided', action: 'start-route-guided' },
+            ], startRoute, null, { label: 'When TuningSea opens' })}
           </div>
           <div class="setting-row"><div><div class="item-title">Reduce motion</div><div class="muted">Turn off animated effects.</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
+          </div>
           ${mode === 'advanced' ? `<div class="label stack-4">Privacy and reliability</div>
           ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
           ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
@@ -163,12 +169,12 @@ window.TS = window.TS || {};
           <div class="label stack-4">Storage location</div>
           <div class="field stack-3">
             <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
-            <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" />
+            <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" data-action="settings-path-input" />
           </div>
           <div class="meta">Models, the database and caches stay in the app data folder.${mode === 'advanced' ? (sameStorageRoot ? ' “Move data folder” below moves everything together.' : ' “Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.') : ''}</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
           ${updated}
-          <div class="stack-3">${h.button('Save storage location', 'settings-save')}</div>
+          <div class="stack-3">${h.button('Save storage location', 'settings-save', 'secondary', !storageDirty)}</div>
           ${mode === 'advanced' ? `<div class="label stack-4">Checkpoints after a run finishes</div>
           <div class="row row-block">
             <span class="muted">Save space. The trained adapter is always kept.</span>
@@ -239,6 +245,7 @@ window.TS = window.TS || {};
         if (h.isStale(generation)) return;
         if (api.ok(res) && typeof res.data.data_directory === 'string') {
           state.cache = cacheFrom(res.data);
+        state._storageDirty = false;
           if (res.data.mode && window.TS.guided) window.TS.guided.state.mode = res.data.mode === 'advanced' ? 'advanced' : 'simple';
         } else {
           view.innerHTML = h.messageScreen('Settings could not be loaded',
@@ -606,6 +613,18 @@ window.TS = window.TS || {};
       if (btn) btn.disabled = false;
     }
   }
+
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'data-directory') {
+      const original = state.cache ? String(state.cache.data_directory || '') : '';
+      const dirty = String(e.target.value || '').trim() !== original.trim();
+      if (dirty !== state._storageDirty) {
+        state._storageDirty = dirty;
+        const btn = h.$('[data-action="settings-save"]');
+        if (btn) btn.disabled = !dirty;
+      }
+    }
+  });
 
   window.TS.settings = {
     state, invalidate, renderSettings, saveSettings, saveToken, showError, setTheme, setStartRoute, setReduceMotion,

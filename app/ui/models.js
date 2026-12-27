@@ -225,51 +225,63 @@ window.TS = window.TS || {};
     const hw = window.TS.machine.state.hardware;
     const fits = rec ? rec.fits : {};
     const installedMap = (state.download && state.download.installed) || {};
-    const isDownloaded = (id) => Boolean(installedMap[id] && installedMap[id].downloaded);
-    const isDownloading = (id) => Boolean(
-      state.download && state.download.state === 'downloading' && state.download.repo_id === id,
-    );
-    const rows = catalog.map((m) => `<div class="model-row">
-        <div><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.id)}</div><div class="muted">${h.esc(m.params_b)}B · ${(m.size_bytes / h.GB).toFixed(1)} GB · ~${h.esc(m.est_4bit_gb)} GB at 4-bit</div></div>
-        <div><span class="label">License</span><div>${h.esc(m.license)}</div><div class="meta">Template: ${h.esc(m.template)}${m.gated ? ' · gated' : ''}</div></div>
-        <div><span class="status ${fits[m.id] ? 'complete' : ''}">${rec ? (fits[m.id] ? 'Estimated to fit' : 'Too big for this computer') : 'Checking fit...'}</span></div>
-        ${isDownloaded(m.id)
-          ? `<span class="status complete">Downloaded</span> ${h.button('Delete model', `storage-delete-model:${m.id}`, 'danger small')}`
-          : isDownloading(m.id)
-            ? h.button('Downloading…', `model-download:${m.id}`, 'small', true)
-            : h.button('Download model', `model-download:${m.id}`, 'small')}
-      </div>`).join('');
+    const isDownloadedFn = (id) => Boolean(installedMap[id] && installedMap[id].downloaded);
+    const isDownloading = (id) => Boolean(state.download && state.download.state === 'downloading' && state.download.repo_id === id);
+    const quant = state.quantization || '4bit';
+    const vramKey = quant === 'none' ? 'est_none_gb' : quant === '8bit' ? 'est_8bit_gb' : 'est_4bit_gb';
+    const quantLabel = quant === 'none' ? 'full precision' : quant === '8bit' ? '8-bit' : '4-bit';
+    const rows = catalog.map((m) => {
+      const tooBig = rec ? !fits[m.id] : false;
+      const downloaded = isDownloadedFn(m.id);
+      const downloading = isDownloading(m.id);
+      const pct = (state.download && state.download.repo_id === m.id) ? Math.max(0, Math.min(100, Number(state.download.percent || 0))) : 0;
+      const fitCell = rec
+        ? (fits[m.id] ? '<span class="fit-ok">Fits</span>' : '<span class="fit-no">Too big for this computer</span>')
+        : '<span class="meta">Checking…</span>';
+      const action = downloaded
+        ? `<div class="model-action-cell"><span class="status-pill status-pill--success">Downloaded</span>${h.menu('More', h.menuItem('Delete model', `storage-delete-model:${m.id}`, { danger: true }), { ariaLabel: `More actions for ${m.display_name}` })}</div>`
+        : downloading
+          ? `<div class="model-action-cell"><div class="model-download-progress"><span class="meta">Downloading ${pct}%</span>${h.meter(pct, 'accent', `Download progress: ${pct}%`)}</div></div>`
+          : h.button(tooBig ? 'Too big' : 'Download', `model-download:${m.id}`, 'secondary small', tooBig);
+      return `<tr class="${tooBig && !downloaded ? 'model-row--dim' : ''}">
+        <td data-label="Model"><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.params_b)}B parameters</div></td>
+        <td data-label="Size"><span class="tabular">${(m.size_bytes / h.GB).toFixed(1)} GB</span></td>
+        <td data-label="VRAM at ${h.esc(quantLabel)}"><span class="tabular">~${h.esc(m[vramKey] ?? m.est_4bit_gb)} GB</span></td>
+        <td data-label="License">${h.esc(m.license || '—')}${m.gated ? '<div class="meta">Gated</div>' : ''}</td>
+        <td data-label="Fit">${fitCell}${tooBig && !downloaded ? '<div class="meta">Not enough graphics memory.</div>' : ''}</td>
+        <td data-label="Action" class="model-action">${action}</td>
+      </tr>`;
+    }).join('');
     const recModel = rec && rec.model ? catalog.find((m) => m.id === rec.model.id) : null;
     const gpuGb = hw && hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
-    const recPct = recModel && gpuGb ? Math.min(100, Math.round((recModel.est_4bit_gb / gpuGb) * 100)) : null;
-    const recommended = recModel ? `<section class="card">
-        <div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2>
-        <p>Best estimated fit for this computer from the approved catalog.</p>
-        <div class="metric"><div class="row"><span>Graphics memory needed</span><strong>About ${h.esc(recModel.est_4bit_gb)} GB</strong></div>${recPct != null ? h.meter(recPct, false, `Estimated graphics memory use: ${recPct}%`) : ''}</div>
-        <p class="muted">Memory-saving training is on. ${h.info('memory-saving training', 'Keeps the base model compact so it fits on this computer.')}</p>
-        ${isDownloaded(recModel.id)
-          ? `<p><span class="status complete">Downloaded</span> <span class="meta">Ready to use.</span> ${h.button('Delete model', `storage-delete-model:${recModel.id}`, 'danger small')}</p>`
+    const recVram = recModel ? (recModel[vramKey] ?? recModel.est_4bit_gb) : null;
+    const recPct = recModel && gpuGb && recVram ? Math.min(100, Math.round((recVram / gpuGb) * 100)) : null;
+    const recommended = recModel ? `<section class="card model-recommendation">
+        <div class="card-head"><div><div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2></div>${h.statusPill('Best fit', 'success')}</div>
+        <p class="muted">Best estimated fit for this computer from the approved catalog.</p>
+        <div class="metric"><div class="row"><span>Graphics memory needed (${h.esc(quantLabel)})</span><strong class="tabular">About ${h.esc(recVram)} GB</strong></div>${recPct != null ? h.meter(recPct, 'accent', `Estimated graphics memory use: ${recPct}%`) : ''}</div>
+        <p class="meta">Memory-saving training is on. ${h.info('memory-saving training', 'Keeps the base model compact so it fits on this computer.')}</p>
+        ${isDownloadedFn(recModel.id)
+          ? `<div class="model-action-cell"><span class="status-pill status-pill--success">Downloaded</span><span class="meta">Ready to use.</span></div>`
           : isDownloading(recModel.id)
-            ? h.button('Downloading…', `model-download:${recModel.id}`, 'full', true)
-            : h.button('Download recommended model', `model-download:${recModel.id}`, 'full')}
-      </section>` : '';
+            ? `<div class="model-download-progress"><span class="meta">Downloading ${Math.max(0, Math.min(100, Number((state.download || {}).percent || 0)))}%</span>${h.meter(Math.max(0, Math.min(100, Number((state.download || {}).percent || 0))), 'accent', 'Download progress')}</div>`
+            : h.button('Download recommended model', `model-download:${recModel.id}`, 'primary')}
+      </section>` : `<section class="card model-recommendation"><div class="label">Recommended</div><p class="muted">${rec ? 'No recommended model for this computer yet.' : 'Checking this computer for a recommendation…'}</p></section>`;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Choose a base model', 'Models', '')}
+      ${h.pageHead('Choose a base model', 'Models', 'Approved base models that can run on this computer.')}
       <div class="grid">
         <section class="card span-8">
-          <div class="card-head"><div><div class="label">Base models</div><h2>approved models</h2></div></div>
-          <div class="field field-compact"><label for="model-quant">Quantization (applies when training starts)</label>
-            <select id="model-quant">
-              <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (memory-saving, recommended)</option>
-              <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (needs about twice the graphics memory)</option>
-              <option value="none" ${state.quantization === 'none' ? 'selected' : ''}>None (full precision, needs the most memory)</option>
-            </select></div>
-    
+          <div class="card-head"><div><h2>Approved models</h2><p class="meta">Only approved models are shown. Downloads are verified.</p></div>
+            <div class="field field-compact"><label for="model-quant">Quantization</label>
+              <select id="model-quant" class="select">
+                <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (recommended)</option>
+                <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option>
+                <option value="none" ${state.quantization === 'none' ? 'selected' : ''}>None (most memory)</option>
+              </select></div>
+          </div>
           <div id="model-panel">${panelHtml()}</div>
-          ${rows || (state.catalogError
-            ? h.loadErrorCard('The model list could not be loaded.')
-            : '<p class="muted">No models available right now.</p>')}
-          <div class="meta">Downloads are resumable and verified against the catalog. Gated models need a Hugging Face token (Settings → Hugging Face token), stored in the OS secure store and never logged.</div>
+          ${catalog.length ? `<div class="table-wrap"><table class="models-table"><thead><tr><th>Model</th><th>Size</th><th>VRAM at ${h.esc(quantLabel)}</th><th>License</th><th>Fit</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : (state.catalogError ? h.loadErrorCard('The model list could not be loaded.') : '<p class="muted">No models available right now.</p>')}
+          <p class="meta">Gated models need a Hugging Face token in Settings. Tokens are stored in the OS secure store and never logged.</p>
         </section>
         ${recommended}
       </div>

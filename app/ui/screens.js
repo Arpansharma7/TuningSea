@@ -85,7 +85,9 @@ window.TS = window.TS || {};
       }
       return { items, overflow: 0, title, status, ready, timeline };
     }
-    const hasData = Boolean(window.TS.data.state.result);
+    const hasData = Boolean(window.TS.data && (typeof window.TS.data.datasetStem === 'function'
+      ? window.TS.data.datasetStem()
+      : window.TS.data.state.result));
     const hasModel = Boolean(window.TS.models.selectedModelId());
     const job = window.TS.training.state.job;
     const completed = Boolean(job && job.status === 'completed');
@@ -118,9 +120,6 @@ window.TS = window.TS || {};
     return { items: [], overflow: 0, title, copy, status, ready, timeline: null };
   }
 
-  // Dither-wave hero art (owner-supplied snippet, ported from the React
-  // dither-wave.jsx): same paths, gradient, dot grid, filters and masks as
-  // an inline SVG string instead of a component. Styles: styles.css §10.
   const WAVE = 'M-200 -60H1480V250C1380 215 1150 200 1040 250C960 290 940 330 860 350C700 395 560 400 420 360C280 320 120 300 -200 340Z';
   const FOAM = 'M-200 -60H1480V282C1380 247 1150 232 1040 282C960 322 940 362 860 382C700 427 560 432 420 392C280 352 120 332 -200 372Z';
   const SOLID = 'M-200 -60H1480V140C1380 105 1150 90 1040 140C960 180 940 220 860 240C700 285 560 290 420 250C280 210 120 190 -200 230Z';
@@ -131,34 +130,18 @@ window.TS = window.TS || {};
         <stop class="dh-wave-mid" offset=".55" />
         <stop class="dh-wave-pale" offset="1" />
       </linearGradient>
-      <pattern id="dhw-dots" width="5" height="5" patternUnits="userSpaceOnUse">
-        <rect class="dhw-mask-white" width="3.6" height="3.6" />
-      </pattern>
+      <pattern id="dhw-dots" width="5" height="5" patternUnits="userSpaceOnUse"><rect class="dhw-mask-white" width="3.6" height="3.6" /></pattern>
       <filter id="dhw-dither" x="-10%" y="-20%" width="120%" height="160%" colorInterpolationFilters="sRGB">
         <feGaussianBlur in="SourceAlpha" stdDeviation="30" result="blur" />
         <feTurbulence type="fractalNoise" baseFrequency="0.21" numOctaves="1" seed="11" result="noise" />
         <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.7 0 0 0 -0.35" result="grain" />
         <feComposite in="blur" in2="grain" operator="arithmetic" k1="0" k2="1" k3="1" k4="-1" result="sum" />
-        <feComponentTransfer in="sum">
-          <feFuncA type="linear" slope="60" intercept="0" />
-        </feComponentTransfer>
+        <feComponentTransfer in="sum"><feFuncA type="linear" slope="60" intercept="0" /></feComponentTransfer>
       </filter>
-      <filter id="dhw-soft" x="-10%" y="-20%" width="120%" height="160%">
-        <feGaussianBlur stdDeviation="22" />
-      </filter>
-      <mask id="dhw-grid" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520">
-        <rect width="1280" height="520" fill="url(#dhw-dots)" />
-      </mask>
-      <mask id="dhw-sea-mask" class="dhw-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520">
-        <g mask="url(#dhw-grid)">
-          <path class="dhw-mask-white" filter="url(#dhw-dither)" d="${WAVE}" />
-        </g>
-      </mask>
-      <mask id="dhw-foam-mask" class="dhw-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520">
-        <g mask="url(#dhw-grid)">
-          <path class="dhw-mask-white" filter="url(#dhw-dither)" d="${FOAM}" />
-        </g>
-      </mask>
+      <filter id="dhw-soft" x="-10%" y="-20%" width="120%" height="160%"><feGaussianBlur stdDeviation="22" /></filter>
+      <mask id="dhw-grid" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520"><rect width="1280" height="520" fill="url(#dhw-dots)" /></mask>
+      <mask id="dhw-sea-mask" class="dhw-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520"><g mask="url(#dhw-grid)"><path class="dhw-mask-white" filter="url(#dhw-dither)" d="${WAVE}" /></g></mask>
+      <mask id="dhw-foam-mask" class="dhw-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="520"><g mask="url(#dhw-grid)"><path class="dhw-mask-white" filter="url(#dhw-dither)" d="${FOAM}" /></g></mask>
     </defs>
     <rect class="dh-wave-top" width="1280" height="200" />
     <g transform="translate(0 100)">
@@ -168,52 +151,38 @@ window.TS = window.TS || {};
     </g>
   </svg>`;
 
-  function nextStepCardHtml(ns) {
-    const itemRows = ns.items.map((it) => `<div class="row stack-3"><span><strong>${h.esc(it.name)}</strong> <span class="meta">— ${h.esc(it.text)}</span></span><span>${it.projectId != null ? h.button('Start tuning', `project-start-tuning:${it.projectId}`, 'ghost small') : ''} ${it.jobId != null ? h.button('Runs', `project-run-open:${it.jobId}`, 'ghost small') : ''}</span></div>`).join('');
-    const timelineHtml = ns.timeline ? `<div class="steps project-steps stack-4" aria-label="Project timeline">${ns.timeline.steps.map((s, i) => `<div class="step ${s.state}">${s.state === 'done' ? 'Done ' : `Step ${i + 1} · `}${h.esc(s.label)}</div>`).join('')}</div>` : '';
-    return `<section class="card span-8" id="next-step-card">
-          <div class="card-head"><div><div class="label">Next step</div><h2>${h.esc(ns.title)}</h2></div><span class="status ${ns.ready ? 'complete' : ''}">${h.esc(ns.status)}</span></div>
-          ${ns.items.length ? `${itemRows}${ns.overflow ? `<p class="meta stack-3">+${ns.overflow} more below</p>` : ''}${timelineHtml}` : `<p class="muted">${h.esc(ns.copy)}</p><div class="stack-3">${h.button('Start guided setup', 'guided-start')}</div>`}
-        </section>`;
-  }
-
   async function renderProjects() {
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
-    // Paint first from cached state; hardware/projects/jobs fill in
-    // behind the paint below (localized swaps, no full re-render).
     const hw = window.TS.machine.state.hardware;
-    const ns = nextStepState(window.TS.training.state.jobs || []);
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Your workspace', 'Projects', 'Your local models and runs.', h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new'))}
+      ${h.pageHead('Your workspace', 'Projects', 'Your local models and training runs.', `<span class="page-head-actions">${h.button('Start guided setup', 'guided-start', 'ghost')}${h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new', 'primary')}</span>`)}
       <div class="grid">
-        <section class="card span-12 hero-panel hero-wordmark-card${window.TS.history && window.TS.history.state.total > 0 ? ' hero-collapsed' : ''}">
+        <section class="card span-12 hero-panel hero-wordmark-card${(window.TS.history && window.TS.history.state && window.TS.history.state.total > 0) ? ' hero-collapsed' : ''}">
           ${heroWaveArt}
           <canvas class="hero-shader" aria-hidden="true"></canvas>
           <div class="chrome-word wordmark">Tuning Sea</div>
         </section>
-        ${nextStepCardHtml(ns)}
-        ${hw ? window.TS.machine.machineSense(hw, window.TS.machine.state.preflight)
-          : `<section class="card" id="machine-card"><div class="label">Your computer</div>
-             <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`}
-        <section class="card span-8" id="projects-history">
-          <div class="card-head"><div><div class="label">Projects on this computer</div><h2>Your projects</h2></div></div>
-          <p class="muted">${h.dotMatrix('wave', 'Loading project history')}Loading your project history…</p>
+      </div>
+      <div class="page-grid projects-layout">
+        <section class="card projects-card" id="projects-history" aria-label="Your projects">
+          <div class="card-head"><h2>Your projects</h2></div>
+          <p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects…</p>
         </section>
+        <aside class="side-panel" aria-label="Computer">
+          ${hw ? window.TS.machine.machineSense(hw, window.TS.machine.state.preflight)
+            : window.TS.machine.checkingCard()}
+        </aside>
       </div>
     </div>`;
     h.finishRender(view);
-    // Waves shader background (classic-script WebGL port): paints over the
-    // SVG wave art; when WebGL is unavailable the mount returns null and the
-    // SVG stays visible as the fallback.
     const heroCanvas = view.querySelector('.hero-shader');
     if (heroCanvas && window.TS.shader && window.TS.shader.mount(heroCanvas)) {
       const heroCard = heroCanvas.closest('.hero-wordmark-card');
       if (heroCard) heroCard.classList.add('shader-on');
     }
-    // Background fills (localized swaps): hardware and projects/jobs load in
-    // parallel so slow hardware detection never blocks the rest of the screen.
+    // Background hardware fill is localized to the computer panel.
     (async () => {
       if (!api.available()) return;
       let hwError = '';
@@ -223,31 +192,11 @@ window.TS = window.TS || {};
       if (mc && window.TS.machine.state.hardware && !mc.querySelector('[data-action="preflight-check"]')) {
         mc.outerHTML = window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight);
       } else if (mc && hwError && !window.TS.machine.state.hardware) {
-        mc.outerHTML = `<section class="card" id="machine-card"><div class="label">Your computer</div><p class="muted">Couldn't check this computer yet (${h.esc(hwError)}).</p>${h.button('Restart local service', 'backend-retry')}</section>`;
+        mc.className = 'card computer-panel';
+        mc.innerHTML = `<div class="card-head"><h2>Your computer</h2></div><p class="muted">Couldn't check this computer yet.</p>${h.button('Restart local service', 'backend-retry', 'secondary')}`;
       }
     })();
-    (async () => {
-      if (!api.available()) return;
-      try { await window.TS.models.ensureDownloadStatus(); } catch { /* step state stays honest */ }
-      try { await window.TS.training.ensureJob(); } catch { /* step state stays honest */ }
-      let allJobs = window.TS.training.state.jobs || [];
-      try {
-        const res = await api.trainingJobs();
-        if (api.ok(res)) allJobs = (res.data && res.data.jobs) || [];
-      } catch { /* per-project statuses still come from the projects list */ }
-      try { if (window.TS.projects && window.TS.projects.loadProjects) await window.TS.projects.loadProjects(); } catch { /* card falls back to session guidance */ }
-      if (!allJobs.length) {
-        try {
-          const retry = await api.trainingJobs();
-          if (api.ok(retry)) allJobs = (retry.data && retry.data.jobs) || [];
-        } catch { /* per-project statuses still come from the projects list */ }
-      }
-      if (h.isStale(generation)) return;
-      const card = h.$('#next-step-card');
-      if (card) card.outerHTML = nextStepCardHtml(nextStepState(allJobs));
-    })();
-    // Real history (slice 7): the hero / Next step / machine cards above are
-    // already painted; fill the history section once the backend answers.
+    // Real projects live in one list card filled once project history loads.
     const historyHost = h.$('#projects-history', view);
     const hist = window.TS.history;
     if (historyHost && hist && typeof hist.renderProjectsHistoryHtml === 'function'
@@ -257,8 +206,6 @@ window.TS = window.TS || {};
         if (h.isStale(generation)) return;
         const el = h.$('#projects-history', view);
         if (el) hist.renderProjectsHistoryHtml(el);
-        const hero = h.$('.hero-wordmark-card', view);
-        if (hero) hero.classList.toggle('hero-collapsed', hist.state.total > 0);
       };
       let loading;
       try {

@@ -20,6 +20,7 @@ window.TS = window.TS || {};
     datasetsError: false,
     selectedStem: '',
     stats: null,   // measured insights for selectedStem
+    statsStem: '', // stem the current stats/null error belongs to
     statsLoading: false,
     statsError: false,
     previewSplit: 'train',
@@ -27,9 +28,78 @@ window.TS = window.TS || {};
   };
 
   let statsSeq = 0;
+  let datasetsPromise = null;
 
+  function importedStem(result) {
+    const r = result || state.result;
+    return r ? String(r.file_name || '').replace(/\.[^.]+$/, '') : '';
+  }
+
+  function activeProjectStem() {
+    const p = window.TS.projects && typeof window.TS.projects.activeProject === 'function'
+      ? window.TS.projects.activeProject() : null;
+    return p && p.dataset_stem ? String(p.dataset_stem) : '';
+  }
+
+  function selectedDataset() {
+    return state.datasets.find((d) => d.stem === state.selectedStem) || null;
+  }
+
+  // Active stem for training/guided: an explicit saved-dataset selection wins,
+  // then the last import of this session, then the active project's dataset
+  // (so opening Guided after a restart still knows which data the project uses).
   function datasetStem() {
-    return state.result ? String(state.result.file_name || '').replace(/\.[^.]+$/, '') : '';
+    if (state.selectedStem) return state.selectedStem;
+    const imported = importedStem();
+    if (imported) return imported;
+    return activeProjectStem();
+  }
+
+  function defaultTrainingStem(preferred = '') {
+    const has = (stem) => Boolean(stem) && (!state.datasetsLoaded || state.datasets.some((d) => d.stem === stem));
+    if (preferred && has(preferred)) return String(preferred);
+    if (!state.datasetsLoaded) return preferred ? String(preferred) : datasetStem();
+    const active = activeProjectStem();
+    if (has(active)) return active;
+    if (has(state.selectedStem)) return state.selectedStem;
+    const imported = importedStem();
+    if (has(imported)) return imported;
+    if (state.datasets.length === 1) return state.datasets[0].stem;
+    return '';
+  }
+
+  function datasetOptionsHtml(selected) {
+    const V = insights();
+    if (!state.datasetsLoaded) {
+      const label = state.datasetsError ? (V.tryAgain || 'Try again') : (V.loadingDatasets || 'Loading');
+      return `<option value="">${h.esc(label)}</option>`;
+    }
+    if (!state.datasets.length) {
+      return `<option value="">${h.esc(V.noDatasets || '')}</option>`;
+    }
+    const value = selected == null ? defaultTrainingStem() : String(selected);
+    const parts = [];
+    if (!value) parts.push(`<option value="" selected>${h.esc(V.chooseDataset || '')}</option>`);
+    let matched = false;
+    for (const d of state.datasets) {
+      matched = matched || d.stem === value;
+      parts.push(`<option value="${h.esc(d.stem)}"${d.stem === value ? ' selected' : ''}>${h.esc(d.stem)}</option>`);
+    }
+    if (value && !matched) {
+      parts.push(`<option value="${h.esc(value)}" selected>${h.esc(line(V.datasetUnavailable || '', { name: value }))}</option>`);
+    }
+    return parts.join('');
+  }
+
+  function datasetHintText(selected) {
+    const V = insights();
+    if (state.datasetsError && !state.datasets.length) return V.listFailed || '';
+    if (!state.datasetsLoaded) return V.loadingDatasets || '';
+    if (!state.datasets.length) return V.trainingEmpty || '';
+    const d = state.datasets.find((item) => item.stem === selected);
+    if (d) return line(V.datasetHint || '', { examples: fmt(d.examples), size: bytesLabel(d.bytes) });
+    if (selected) return line(V.datasetHintMissing || '', { name: selected });
+    return V.chooseDataset || '';
   }
 
   function insights() {
@@ -80,10 +150,9 @@ window.TS = window.TS || {};
     return V.checkInfo || '';
   }
 
-  // Categorical chart palette (DESIGN.md -> Charts): distinct hues that mean
-  // the same thing in both themes; never derive categories from theme aliases
-  // (--sea used to collide with --accent in light, making two segments equal).
-  const SPLIT_COLORS = { train: 'var(--accent)', validation: 'var(--chart-violet)', held_out: 'var(--warning)', all: 'var(--text-muted)' };
+  // Categorical chart palette. Use token vars (no raw hex in JS) so the
+  // design-token guard stays green; values map to accent / #7C8CA8 / #C9D1DF.
+  const SPLIT_COLORS = { train: 'var(--chart-1)', validation: 'var(--chart-2)', held_out: 'var(--chart-3)', all: 'var(--text-muted)' };
 
   // --- small SVG builders (no chart library; CSP keeps everything local) ---
   function donutSvg(splits) {
@@ -170,13 +239,14 @@ window.TS = window.TS || {};
     const health = Number(stats.quality.score) || 0;
     const healthClass = health >= 80 ? 'good' : health >= 55 ? 'fair' : 'poor';
     const healthWord = health >= 80 ? V.healthGood : health >= 55 ? V.healthFair : V.healthPoor;
-    const kpi = (label, value, extra = '') => `<div class="kpi"><span class="kpi-value">${h.esc(value)}</span><span class="kpi-label">${h.esc(label)}</span>${extra}</div>`;
+    const healthTone = health >= 80 ? 'success' : 'warning';
+    const kpi = (label, value, extra = '') => `<div class="kpi"><span class="kpi-value tabular">${h.esc(value)}</span><span class="kpi-label">${h.esc(label)}</span>${extra}</div>`;
     return `<div class="kpi-strip">
       ${kpi(V.kpiExamples || '', fmt(stats.examples))}
       ${kpi(V.kpiQuestionWords || '', fmt(stats.vocabulary.avg_question_words))}
       ${kpi(V.kpiAnswerWords || '', fmt(stats.vocabulary.avg_answer_words))}
       ${kpi(V.kpiUniqueWords || '', fmt(stats.vocabulary.unique_words))}
-      <div class="kpi kpi-health kpi-${healthClass}"><span class="kpi-value">${health}</span><span class="kpi-label">${h.esc(V.kpiHealth || '')}</span>${h.meter(health, false, V.kpiHealth || 'Health')}<span class="kpi-note">${h.esc(healthWord || '')} · ${h.esc(V.healthHint || '')}</span></div>
+      <div class="kpi kpi-health kpi-${healthClass}"><span class="kpi-value tabular">${health}</span><span class="kpi-label">${h.esc(V.kpiHealth || '')}</span>${h.meter(health, healthTone, V.kpiHealth || 'Health')}<span class="kpi-note">${h.esc(healthWord || '')}</span></div>
     </div>`;
   }
 
@@ -232,32 +302,74 @@ window.TS = window.TS || {};
       <div class="insight-notes">${notesHtml(stats)}</div>`;
   }
 
-  function pickerHtml() {
+  function splitBreakdown(d) {
+    const order = ['train', 'validation', 'held_out'];
+    return order
+      .filter((name) => d.splits && d.splits[name])
+      .map((name) => `${splitLabel(name)} ${fmt(d.splits[name])}`)
+      .join(' · ');
+  }
+
+  function datasetChoiceHtml(d) {
     const V = insights();
-    if (!state.datasets.length) return '';
-    const options = state.datasets.map((d) => `<option value="${h.esc(d.stem)}" ${d.stem === state.selectedStem ? 'selected' : ''}>${h.esc(d.stem)} · ${fmt(d.examples)}</option>`).join('');
-    return `<label class="insight-picker"><span class="label">${h.esc(V.picker || '')}</span><select id="dataset-picker">${options}</select></label>`;
+    const active = d.stem === state.selectedStem;
+    const examples = line(V.examplesCount || '', { n: fmt(d.examples) });
+    return `<button type="button" class="dataset-choice${active ? ' is-selected' : ''}" data-action="dataset-select:${h.esc(d.stem)}" aria-pressed="${active}">
+      <span class="dataset-choice-mark" aria-hidden="true"></span>
+      <span class="dataset-choice-text">
+        <span class="dataset-choice-name">${h.esc(d.stem)}</span>
+        <span class="dataset-choice-meta">${h.esc(examples)} · ${h.esc(bytesLabel(d.bytes))}</span>
+      </span>
+    </button>`;
+  }
+
+  function chooserHtml() {
+    const V = insights();
+    return `<aside class="dataset-chooser" aria-label="${h.esc(V.savedDatasets || '')}">
+      <div class="dataset-chooser-head"><span class="label">${h.esc(V.savedDatasets || '')}</span><span class="dataset-chooser-count" aria-hidden="true">${state.datasets.length}</span></div>
+      <div class="dataset-choices" id="dataset-picker" role="group" aria-label="${h.esc(V.savedDatasets || '')}">${state.datasets.map(datasetChoiceHtml).join('')}</div>
+    </aside>`;
+  }
+
+  function detailHeadHtml(d) {
+    const V = insights();
+    const splitText = splitBreakdown(d);
+    return `<div class="dataset-detail-head">
+      <div>
+        <h3 class="dataset-detail-name">${h.esc(d.stem)}</h3>
+        <div class="dataset-detail-meta"><span>${h.esc(line(V.examplesCount || '', { n: fmt(d.examples) }))}</span><span>${h.esc(bytesLabel(d.bytes))}</span></div>
+      </div>
+      ${splitText ? `<div class="dataset-detail-splits">${h.esc(splitText)}</div>` : ''}
+    </div>`;
   }
 
   function insightsHtml() {
     if (!api.available()) return '';
     const V = insights();
-    const head = `<div class="card-head insight-head"><div><div class="label">${h.esc(V.title || '')}</div><h2>${h.esc(V.subtitle || '')}</h2></div><div class="insight-tools">${pickerHtml()}</div></div>`;
+    const current = selectedDataset();
+    const tools = state.datasetsLoaded && state.selectedStem
+      ? h.iconTextButton(V.measureAgain || 'Measure again', 'dataset-refresh', 'refresh', 'ghost small')
+      : '';
+    const head = `<div class="card-head insight-head"><div><div class="label">${h.esc(V.title || '')}</div><h2>${h.esc(V.subtitle || '')}</h2></div><div class="insight-tools">${tools}</div></div>`;
     let body = '';
     if (state.datasetsError) {
-      body = `<div class="error-card" role="alert"><p>${h.esc(V.listFailed || '')}</p>${h.button(V.refresh || '', 'dataset-refresh')}</div>`;
+      body = `<div class="error-card" role="alert"><p>${h.esc(V.listFailed || '')}</p>${h.button(V.tryAgain || 'Try again', 'dataset-refresh', 'small')}</div>`;
     } else if (!state.datasetsLoaded) {
-      body = `<p class="insight-loading">${h.dotMatrix('wave', V.loading || 'Loading')}${h.esc(V.loading || '')}</p>`;
+      body = `<p class="insight-loading">${h.dotMatrix('wave', V.loadingDatasets || 'Loading')}${h.esc(V.loadingDatasets || '')}</p>`;
     } else if (!state.datasets.length) {
       body = h.emptyState(V.noDatasets || '', V.noDatasetsBody || '');
-    } else if (!state.selectedStem) {
-      body = h.emptyState(V.pickDataset || 'Choose a dataset to see its details', V.pickDatasetBody || 'Select a dataset above, or upload a new one to see its measured details.');
-    } else if (state.statsError) {
-      body = `<div class="error-card" role="alert"><p>${h.esc(V.loadFailed || '')}</p>${h.button(V.refresh || '', 'dataset-refresh')}</div>`;
-    } else if (state.statsLoading || !state.stats) {
-      body = `<p class="insight-loading">${h.dotMatrix('wave', V.loading || 'Loading')}${h.esc(V.loading || '')}</p>`;
     } else {
-      body = statsHtml(state.stats);
+      let detail = '';
+      if (!state.selectedStem || !current) {
+        detail = h.emptyState(V.chooseTitle || '', V.chooseBody || '');
+      } else if (state.statsError) {
+        detail = `<div class="error-card" role="alert"><p>${h.esc(V.loadFailed || '')}</p>${h.button(V.tryAgain || 'Try again', 'dataset-retry-stats', 'small')}</div>`;
+      } else if (state.statsLoading || !state.stats) {
+        detail = `<p class="insight-loading">${h.dotMatrix('wave', V.loading || 'Loading')}${h.esc(line(V.measuring || V.loading || '', { name: current.stem }))}</p>`;
+      } else {
+        detail = `${detailHeadHtml(current)}${statsHtml(state.stats)}`;
+      }
+      body = `<div class="dataset-workspace${current ? ' has-selection' : ''}">${chooserHtml()}<div class="dataset-detail">${detail}</div></div>`;
     }
     return `<section class="card span-12 dataset-insights" id="dataset-insights">${head}${body}</section>`;
   }
@@ -267,6 +379,7 @@ window.TS = window.TS || {};
     const seq = ++statsSeq;
     state.statsLoading = true;
     state.statsError = false;
+    state.statsStem = stem;
     try {
       const res = await api.datasetStats(stem);
       if (seq !== statsSeq) return;
@@ -279,53 +392,114 @@ window.TS = window.TS || {};
     }
   }
 
-  async function refreshDatasets(preferred) {
-    if (!api.available() || state.datasetsLoading) return;
+  async function refreshDatasets(preferred, options = {}) {
+    if (!api.available()) return state.datasets;
+    if (state.datasetsLoading && datasetsPromise) return datasetsPromise;
     state.datasetsLoading = true;
     state.datasetsError = false;
-    try {
-      const res = await api.datasets();
-      if (api.ok(res)) {
-        state.datasets = res.data.datasets || [];
-        state.datasetsLoaded = true;
-        // Only auto-select when the user explicitly picked/imported a dataset
-        // in this session. Never auto-show an old dataset's visualization on
-        // application start (even if an active project points to it).
-        const wanted = preferred || state.selectedStem || '';
-        state.selectedStem = (wanted && state.datasets.some((d) => d.stem === wanted)) ? wanted : '';
-        if (state.selectedStem) {
-          await loadStats(state.selectedStem);
+    const run = (async () => {
+      try {
+        const res = await api.datasets();
+        if (api.ok(res)) {
+          state.datasets = Array.isArray(res.data && res.data.datasets) ? res.data.datasets : [];
+          state.datasetsLoaded = true;
+          // Only auto-select when the user explicitly picked/imported a dataset
+          // in this session. Never auto-show an old dataset's visualization on
+          // application start (even if an active project points to it).
+          const wanted = preferred != null && preferred !== '' ? String(preferred) : state.selectedStem;
+          const exists = Boolean(wanted) && state.datasets.some((d) => d.stem === wanted);
+          if (exists) {
+            const changed = wanted !== state.selectedStem;
+            state.selectedStem = wanted;
+            if (changed) {
+              statsSeq += 1;
+              state.stats = null;
+              state.statsStem = '';
+              state.statsLoading = false;
+              state.statsError = false;
+              state.previewSplit = 'train';
+            }
+            if (!state.stats && !state.statsLoading && !state.statsError) {
+              await loadStats(wanted);
+            }
+          } else {
+            statsSeq += 1;
+            state.selectedStem = '';
+            state.stats = null;
+            state.statsStem = '';
+            state.statsLoading = false;
+            state.statsError = false;
+          }
         } else {
-          state.stats = null;
-          state.statsError = false;
-          state.statsLoading = false;
+          state.datasetsError = true;
         }
-      } else {
+      } catch {
         state.datasetsError = true;
+      } finally {
+        state.datasetsLoading = false;
+        datasetsPromise = null;
       }
-    } catch {
-      state.datasetsError = true;
-    } finally {
-      state.datasetsLoading = false;
-    }
-    if (window.TS.shell) window.TS.shell.render();
+      if (!options.silent && window.TS.shell) window.TS.shell.render();
+      return state.datasets;
+    })();
+    datasetsPromise = run;
+    return run;
+  }
+
+  function ensureDatasets(options = {}) {
+    if (!api.available()) return Promise.resolve(state.datasets);
+    if (state.datasetsLoaded) return Promise.resolve(state.datasets);
+    if (datasetsPromise) return datasetsPromise;
+    return refreshDatasets(state.selectedStem, options);
   }
 
   async function selectDataset(stem) {
-    if (!stem || stem === state.selectedStem) return;
-    state.selectedStem = stem;
+    const wanted = String(stem || '');
+    if (!wanted) return;
+    if (state.datasetsLoaded && !state.datasets.some((d) => d.stem === wanted)) {
+      if (state.selectedStem === wanted) {
+        statsSeq += 1;
+        state.selectedStem = '';
+        state.stats = null;
+        state.statsStem = '';
+        state.statsLoading = false;
+        state.statsError = false;
+        if (window.TS.shell) window.TS.shell.render();
+      }
+      return;
+    }
+    if (wanted === state.selectedStem && ((state.stats && !state.statsError) || state.statsLoading)) return;
+    state.selectedStem = wanted;
     state.stats = null;
+    state.statsStem = '';
+    state.statsError = false;
     state.previewSplit = 'train';
-    await loadStats(stem);
+    if (window.TS.shell) window.TS.shell.render();
+    await loadStats(wanted);
     if (window.TS.shell) window.TS.shell.render();
   }
 
-  function refreshInsights() {
+  async function retryStats() {
+    if (!state.selectedStem) return;
+    state.stats = null;
+    state.statsStem = '';
+    state.statsError = false;
+    if (window.TS.shell) window.TS.shell.render();
+    await loadStats(state.selectedStem);
+    if (window.TS.shell) window.TS.shell.render();
+  }
+
+  async function refreshInsights() {
+    if (datasetsPromise) { try { await datasetsPromise; } catch { /* retry below */ } }
     statsSeq += 1;  // discard any in-flight stats response
     state.datasetsLoaded = false;
     state.datasetsError = false;
     state.stats = null;
-    if (window.TS.shell) window.TS.shell.render();
+    state.statsStem = '';
+    state.statsError = false;
+    state.statsLoading = false;
+    state.previewSplit = 'train';
+    return refreshDatasets(state.selectedStem);
   }
 
   // --- import ---------------------------------------------------------
@@ -339,14 +513,22 @@ window.TS = window.TS || {};
   }
 
   function summaryHtml() {
-    if (!state.result) return '';
     const S = h.simple();
-    const r = state.result;
+    if (state.result) {
+      const r = state.result;
+      return `<div class="found-box" role="status">
+        <p><strong>${h.esc(line(S.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong></p>
+        <p>${h.esc(line(S.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
+        <p>${h.esc(line(S.readyLine || '{usable} examples are ready to use.', { usable: r.usable }))}</p>
+        ${r.small_data ? `<p><strong>${h.esc(S.smallDataWarning || '')}</strong></p>` : ''}
+      </div>
+      ${h.button(S.continueButton || 'Continue', 'simple-data-continue', 'big-action')}`;
+    }
+    const selected = selectedDataset();
+    if (!selected) return '';
     return `<div class="found-box" role="status">
-      <p><strong>${h.esc(line(S.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong></p>
-      <p>${h.esc(line(S.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
-      <p>${h.esc(line(S.readyLine || '{usable} examples are ready to use.', { usable: r.usable }))}</p>
-      ${r.small_data ? `<p><strong>${h.esc(S.smallDataWarning || '')}</strong></p>` : ''}
+      <p><strong>${h.esc(S.savedExamplesReady || '')}</strong></p>
+      <p>${h.esc(selected.stem)} · ${h.esc(line(S.savedExamplesLine || '{n} examples ready to use.', { n: fmt(selected.examples) }))}</p>
     </div>
     ${h.button(S.continueButton || 'Continue', 'simple-data-continue', 'big-action')}`;
   }
@@ -366,12 +548,12 @@ window.TS = window.TS || {};
   // Dataset rules A1/A2: the backend binding auto-creates a project when
   // none is active, sets an empty project's data, or reports a conflict
   // (project already has results on another dataset) for the user to settle.
-  function afterImport(result) {
+  function afterImport(result, stem) {
     const binding = result && result.project_binding;
     if (!binding || !window.TS.projects) return;
     window.TS.projects.noteBinding(binding);
     if (binding.action === 'conflict') {
-      window.TS.projects.openImportConflict(binding, datasetStem());
+      window.TS.projects.openImportConflict(binding, stem || importedStem(result));
     }
   }
 
@@ -384,13 +566,18 @@ window.TS = window.TS || {};
     try {
       const res = await api.importDataset(path);
       if (api.ok(res)) {
+        const stem = importedStem(res.data);
         state.result = res.data;
-        afterImport(res.data);
+        afterImport(res.data, stem);
         // The new dataset becomes the measured one in the insights section.
-        state.selectedStem = datasetStem();
+        statsSeq += 1;
+        state.selectedStem = stem;
         state.datasetsLoaded = false;
         state.datasetsError = false;
         state.stats = null;
+        state.statsStem = '';
+        state.statsLoading = false;
+        state.statsError = false;
         state.previewSplit = 'train';
         // Uploaded: the panel closes and the insights take the screen.
         state.showImport = false;
@@ -472,11 +659,26 @@ window.TS = window.TS || {};
     h.finishRender(view);
   }
 
+  function guidedSavedHtml() {
+    if (!api.available()) return '';
+    const S = h.simple();
+    if (state.datasetsError) {
+      return `<div class="guided-saved"><p class="meta">${h.esc(S.savedExamplesLoadFailed || '')} ${h.button(S.errorRetry || 'Try again', 'dataset-refresh', 'ghost small')}</p></div>`;
+    }
+    if (!state.datasets.length) return '';
+    return `<div class="guided-saved">
+      <div class="dataset-chooser-head"><span class="label">${h.esc(S.savedExamplesTitle || '')}</span></div>
+      <p class="meta">${h.esc(S.savedExamplesBody || '')}</p>
+      <div class="dataset-choices dataset-choices--guided" role="group" aria-label="${h.esc(S.savedExamplesTitle || '')}">${state.datasets.map(datasetChoiceHtml).join('')}</div>
+    </div>`;
+  }
+
   // Guided "Add data" step body (guided.js wraps it in page-head + steps).
   function guidedStepHtml() {
     const S = h.simple();
     return `<section class="card span-12">
       <p class="muted">${h.esc(S.dataBody || '')}</p>
+      ${guidedSavedHtml()}
       ${importControlsHtml()}
       ${errorHtml()}
       ${summaryHtml()}
@@ -484,9 +686,11 @@ window.TS = window.TS || {};
   }
 
   window.TS.data = {
-    state, datasetStem, errorHtml, summaryHtml, importControlsHtml,
+    state, datasetStem, importedStem, selectedDataset, defaultTrainingStem,
+    datasetOptionsHtml, datasetHintText,
+    errorHtml, summaryHtml, importControlsHtml,
     runImport, pickFile, handleDroppedFile, toggleImport,
     renderScreen, guidedStepHtml,
-    refreshDatasets, selectDataset, refreshInsights,
+    refreshDatasets, ensureDatasets, selectDataset, retryStats, refreshInsights,
   };
 })();

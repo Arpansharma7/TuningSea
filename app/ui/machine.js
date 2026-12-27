@@ -206,7 +206,7 @@ window.TS = window.TS || {};
     return { color, sentence, offer, specs };
   }
 
-  function machineSense(hw, preflight, expanded = true, collapsible = true) {
+  function machineSense(hw, preflight, expanded = true, collapsible = true, opts = {}) {
     const ms = hw.machine_sense;
     const gpu = hw.gpu;
     const disk = hw.disk.data_directory;
@@ -215,13 +215,15 @@ window.TS = window.TS || {};
     const vramUsed = vramTotal != null && vramFree != null ? vramTotal - vramFree : null;
     const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
     const vramPct = vramUsed != null && vramTotal ? pct(vramUsed, vramTotal) : 0;
-
-    const storagePct = pct(disk.used_bytes, disk.total_bytes);
-    const tierLabels = { high: 'High tier', medium: 'Medium tier', low: 'Low tier', unsupported: 'Unsupported' };
-    const gpuName = gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected';
+    const hasDiskTotal = disk.total_bytes != null && Number(disk.total_bytes) > 0;
+    const storagePct = hasDiskTotal ? pct(disk.used_bytes || 0, disk.total_bytes) : 0;
+    const tierLabels = { high: 'High', medium: 'Medium', low: 'Low', unsupported: 'Unsupported' };
+    const tierTone = ms.tier === 'unsupported' ? 'danger' : ms.tier === 'low' ? 'warning' : 'success';
+    const tierPill = ms.tier === 'unsupported' ? 'Cannot train yet' : ms.tier === 'low' ? 'Limited training' : 'Ready to train';
+    const gpuName = gpu.present ? (gpu.name || 'Graphics processor') : 'No graphics processor detected';
     const checkedAt = new Date(hw.checked_at);
-    const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support (not installed)' : f.fits ? 'Fits' : 'Too big');
-    const fitRows = (ms.fit || []).filter((f) => f.fits && !f.needs_4bit_support).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span>${fitStatus(f)}</span></div>`).join('');
+    const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support' : f.fits ? 'Fits' : 'Too big');
+    const fitRows = (ms.fit || []).filter((f) => f.fits && !f.needs_4bit_support).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span class="fit-ok">Fits</span></div>`).join('');
     const warnings = (ms.warnings || []).map((w) => `<div class="meta">${h.esc(w)}</div>`).join('');
     const usableGpu = Boolean(gpu.present && gpu.cuda_available);
     const qloraRow = !usableGpu
@@ -231,41 +233,45 @@ window.TS = window.TS || {};
         ${ms.qlora.available ? '' : `<div id="runtime-panel">${window.TS.runtime ? window.TS.runtime.panelHtml() : ''}</div>`}
       </div>`;
     const fitHtml = !usableGpu
-      ? '<div class="meta">Fit estimates need an NVIDIA graphics card.</div>'
+      ? '<p class="meta">Fit estimates need an NVIDIA graphics card.</p>'
       : ms.tier === 'unsupported'
-        ? '<div class="meta">Every listed model needs more graphics memory than this card has.</div>'
+        ? '<p class="meta">Every listed model needs more graphics memory than this card has.</p>'
         : fitRows
-          ? `<div class="metric"><div class="row"><span>Estimate: what fits</span><span></span></div>${fitRows}</div>`
-          : '<div class="meta">No listed model fits this computer.</div>';
+          ? `<div class="metric computer-fit"><div class="row"><span class="label">What fits</span><span></span></div>${fitRows}</div>`
+          : '<p class="meta">No listed model fits this computer.</p>';
     const preflightHtml = !preflight ? '' : `
       <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
       ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
       ${preflight.blockers.map((b) => `<div class="meta"><strong>Blocked:</strong> ${h.esc(b.message)}</div>`).join('')}
       ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning:</strong> ${h.esc(w.message)}</div>`).join('')}`;
-    return `<section class="card" id="machine-card">
-      <div class="label">Your computer</div>
-      <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><div class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</div></div></div>
-
-      <div class="stack-3">${h.button('Check readiness now', 'preflight-check', 'ghost')}</div>
-      ${!collapsible && expanded ? '<div class="label stack-3">Details</div>' : ''}
-      ${expanded ? '<div class="machine-details-body">' : '<div class="machine-details-body" hidden>'}
-      <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
-      <div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpuName)}</span></div></div>
-      <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</span><span>${vramUsed != null ? `${h.gb(vramUsed)} / ${h.gb(vramTotal)} GB` : 'not detected'}</span></div>${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}</div>
-      <div class="metric"><div class="row"><span>Free storage</span><span>${h.gb(disk.free_bytes)} GB</span></div>${h.meter(storagePct, false, `Storage used: ${storagePct}%`)}</div>
+    const id = opts.id || 'machine-card';
+    const cls = ['card', 'computer-panel', opts.className || ''].filter(Boolean).join(' ');
+    return `<section class="${cls}" id="${h.esc(id)}">
+      <div class="card-head"><h2>Your computer</h2>${h.statusPill(tierPill, tierTone)}</div>
+      <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><p class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</p></div></div>
+      <dl class="computer-specs">
+        <div><dt>Graphics card</dt><dd>${h.esc(gpuName)}</dd></div>
+        <div><dt>Graphics memory ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</dt><dd>${vramUsed != null ? `${h.gb(vramUsed)} of ${h.gb(vramTotal)} GB used` : 'Not detected'}</dd></div>
+        ${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}
+        <div><dt>Free storage</dt><dd>${disk.free_bytes != null ? `${h.gb(disk.free_bytes)} GB free` : 'Not detected'}</dd></div>
+        ${hasDiskTotal ? h.meter(storagePct, false, `Storage used: ${storagePct}%`) : ''}
+      </dl>
       ${fitHtml}
-      ${qloraRow}
       ${warnings}
+      <div class="computer-actions">${h.button('Check readiness again', 'preflight-check', 'secondary')}${collapsible ? `<button type="button" class="button ghost btn-ghost btn-sm machine-details-toggle" data-action="machine-details-toggle" aria-expanded="${expanded ? 'true' : 'false'}">${expanded ? 'Hide details' : 'Show details'}</button>` : ''}</div>
+      <div class="machine-details-body"${expanded ? '' : ' hidden'}>
+      <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
+      ${qloraRow}
       ${preflightHtml}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
       </div>
-      ${collapsible ? `<button type="button" class="machine-details-toggle" data-action="machine-details-toggle" aria-expanded="${expanded ? 'true' : 'false'}">${expanded ? '▾ Hide details' : '▸ Show details'}</button>` : ''}
     </section>`;
   }
 
   // Honest placeholder while the real measurement is in flight (no mock numbers).
-  function checkingCard() {
-    return `<section class="card" id="machine-card"><div class="label">Your computer</div>
+  function checkingCard(id = 'machine-card', className = '') {
+    const cls = ['card', 'computer-panel', className].filter(Boolean).join(' ');
+    return `<section class="${cls}" id="${h.esc(id)}"><div class="card-head"><h2>Your computer</h2></div>
       <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`;
   }
 
@@ -280,12 +286,14 @@ window.TS = window.TS || {};
     const expanded = detailsBody ? !detailsBody.hidden : true;
     const collapsible = card ? Boolean(card.querySelector('.machine-details-toggle')) : true;
     const original = card ? card.outerHTML : '';
+    const cardId = card ? card.id : 'machine-card';
+    const extraClass = card ? Array.from(card.classList).filter((c) => c === 'span-4' || c === 'span-8' || c === 'span-6' || c === 'span-12').join(' ') : '';
     const restore = () => {
-      const cur = h.$('#machine-card');
+      const cur = h.$('#' + cardId);
       if (cur && original) cur.outerHTML = original;
     };
     const startedAt = Date.now();
-    if (card) card.outerHTML = checkingCard();
+    if (card) card.outerHTML = checkingCard(cardId, extraClass);
     try {
       const pfRes = await api.preflight();
       if (pfRes.status !== 200 || !pfRes.data) {
@@ -300,8 +308,8 @@ window.TS = window.TS || {};
       // when the backend answers instantly (same floor as projects).
       const waitMs = 2000 - (Date.now() - startedAt);
       if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
-      const fresh = h.$('#machine-card');
-      if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight, expanded, collapsible);
+      const fresh = h.$('#' + cardId);
+      if (fresh && state.hardware) fresh.outerHTML = machineSense(state.hardware, state.preflight, expanded, collapsible, { id: cardId, className: extraClass });
       else if (window.TS.shell) window.TS.shell.render();
       h.toast(pfRes.data.ok ? 'Readiness check complete.' : 'Readiness check found blockers.');
     } catch (err) {
@@ -317,7 +325,7 @@ window.TS = window.TS || {};
     const opening = body.hidden;
     body.hidden = !opening;
     btn.setAttribute('aria-expanded', String(opening));
-    btn.textContent = opening ? '▾ Hide details' : '▸ Show details';
+    btn.textContent = opening ? 'Hide details' : 'Show details';
   }
 
   async function retryBackend() {

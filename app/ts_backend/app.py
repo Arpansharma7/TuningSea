@@ -114,7 +114,7 @@ async def _enforce_envelope(response: Response) -> Response:
     """
     if not response.headers.get("content-type", "").startswith("application/json"):
         # An empty 2xx with no JSON content type is treated as an empty
-        # success (e.g. 204) so both nets agree (see HARDENING.md table).
+        # success (e.g. 204) so both nets agree (envelope decision table).
         if 200 <= response.status_code < 300:
             body = getattr(response, "body", None) or b""
             if not body.strip():

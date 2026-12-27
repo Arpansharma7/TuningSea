@@ -109,6 +109,11 @@ window.TS = window.TS || {};
     const stem = stemEl ? String(stemEl.value || '').trim() : '';
     const tier = tierEl ? tierEl.value || 'low' : 'low';
     const quant = quantEl ? quantEl.value : '';
+    const hintEl = h.$('#train-stem-hint');
+    if (hintEl && window.TS.data && typeof window.TS.data.datasetHintText === 'function'
+      && !(window.TS.data.state && window.TS.data.state.datasetsError)) {
+      hintEl.textContent = window.TS.data.datasetHintText(stem);
+    }
     if (!repoId || !stem) {
       state.estimate = null;
       state.estimateKey = '';
@@ -126,20 +131,27 @@ window.TS = window.TS || {};
     return Math.max(1, Math.round((total * pct) / 100));
   }
 
+  function formatDuration(minutes) {
+    const m = Math.max(0, Math.round(Number(minutes) || 0));
+    if (m < 60) return `${m} min`;
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem ? `${hrs} h ${rem} min` : `${hrs} h`;
+  }
+
   function estimateHtml() {
     const e = state.estimate;
     if (!e) return '';
     const total = e.total_rows || e.total_examples || 0;
     const pct = state.samplePercent == null ? 100 : state.samplePercent;
     const rows = sampleRowsForPct(pct);
-    const slider = total ? `<div class="field stack-3"><label for="train-sample-pct">Portion of dataset to train on</label><div class="row"><input type="range" id="train-sample-pct" min="1" max="100" step="1" class="range-grow" value="${pct}"><span id="train-sample-pct-label" class="meta">${pct}% · ${rows ? `about ${rows.toLocaleString()} examples` : `all ${total.toLocaleString()} examples`}</span></div></div>` : '';
-    if (rows) {
-      return `<div class="meta">Using ${pct}% of the dataset (${rows.toLocaleString()} examples): about ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>${slider}`;
-    }
-    if (e.large) {
-      return `<div class="meta"><strong>Large dataset:</strong> about ${h.esc(e.estimated_minutes)} minutes (about ${h.esc(e.total_steps)} steps) with all ${total.toLocaleString()} examples. Choose a portion below to train on less.</div>${slider}`;
-    }
-    return `<div class="meta">About ${h.esc(e.total_steps)} steps · about ${h.esc(e.estimated_minutes)} minutes (estimate).</div>${slider}`;
+    const usedRows = rows || total || 0;
+    const slider = total ? `<div class="field"><label for="train-sample-pct">Portion of data to train on</label><div class="slider-row"><input type="range" id="train-sample-pct" min="1" max="100" step="1" class="range-grow" value="${pct}"><span id="train-sample-pct-label" class="meta">${pct}%${usedRows ? ` · ${usedRows.toLocaleString()} examples` : ''}</span></div></div>` : '';
+    const duration = formatDuration(e.estimated_minutes);
+    const count = usedRows ? `${usedRows.toLocaleString()} examples` : 'this dataset';
+    const steps = e.total_steps ? ` · about ${Number(e.total_steps).toLocaleString()} steps` : '';
+    const note = rows ? `Using ${pct}% of the data.` : (e.large ? 'Large dataset. You can train on a smaller portion.' : 'Estimate based on your computer and selected data.');
+    return `<div class="estimate-callout" role="status"><div class="estimate-callout-title">Estimated training time</div><div class="estimate-callout-value">About ${h.esc(duration)} for ${h.esc(count)}</div><div class="meta">${h.esc(note)}${h.esc(steps)}.</div></div>${slider}`;
   }
 
   function onSamplePctInput(value, apply) {
@@ -505,11 +517,25 @@ window.TS = window.TS || {};
   }
 
   function computerSectionHtml(gpu) {
-    return `<section class="card" id="runs-computer-card"><div class="label">Your computer</div>
-          ${gpu ? `<div class="metric"><div class="row"><span>Graphics card</span><span>${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</span></div></div>
-          <div class="metric"><div class="row"><span>Graphics memory (VRAM) ${h.info('graphics memory', 'Memory on your graphics card used during training.')}</span><span>${gpu.vram_total_bytes != null ? `${h.gb(gpu.vram_total_bytes - (gpu.vram_free_bytes || 0))} / ${h.gb(gpu.vram_total_bytes)} GB used` : 'n/a'}</span></div></div>
-          <div class="meta">GPU usage and temperature — Coming soon.</div>` : '<p class="muted">Hardware unavailable.</p>'}
+    const hw = window.TS.machine && window.TS.machine.state ? window.TS.machine.state.hardware : null;
+    if (hw && window.TS.machine && typeof window.TS.machine.machineSense === 'function') {
+      return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, true, true, { id: 'machine-card', className: 'span-4' });
+    }
+    return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2>Your computer</h2></div>
+          ${gpu ? `<p class="muted">${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</p>` : '<p class="muted">Hardware unavailable.</p>'}
         </section>`;
+  }
+
+  function syncDatasetSelect() {
+    const el = h.$('#train-stem');
+    const dataMod = window.TS.data;
+    if (!el || !dataMod || typeof dataMod.datasetOptionsHtml !== 'function') return;
+    const current = String(el.value || '');
+    const want = current || (typeof dataMod.defaultTrainingStem === 'function' ? dataMod.defaultTrainingStem() : '');
+    el.innerHTML = dataMod.datasetOptionsHtml(want);
+    if (Array.isArray(el.options) && Array.from(el.options).some((o) => o.value === want)) el.value = want;
+    const hint = h.$('#train-stem-hint');
+    if (hint && typeof dataMod.datasetHintText === 'function') hint.textContent = dataMod.datasetHintText(want);
   }
 
   async function renderScreen() {
@@ -524,10 +550,15 @@ window.TS = window.TS || {};
     // Paint-critical state only: the current job (fast, cached after
     // first load). Catalog/download/projects/estimate fill in behind
     // the paint below (cold catalog alone measured ~9s).
+    const dataMod = window.TS.data || {};
+    const datasetsReady = typeof dataMod.ensureDatasets === 'function'
+      ? dataMod.ensureDatasets({ silent: true }).catch(() => {})
+      : Promise.resolve();
     try {
       await Promise.all([
         ensureJob().catch(() => {}),
         api.trainingJobs().then((res) => { if (api.ok(res)) state.jobs = (res.data && res.data.jobs) || []; }).catch(() => {}),
+        datasetsReady,
       ]);
     } catch { /* panels below explain */ }
     if (h.isStale(generation)) return;
@@ -537,25 +568,38 @@ window.TS = window.TS || {};
     const options = modelOptionsHtml();
     const estimateCached = state.estimate && state.estimateKey
       && state.estimateKey.startsWith([selectedRepoId, window.TS.data.datasetStem(), tier].join('|')) ? estimateHtml() : '';
+    const preferredStem = state.startAgain && state.startAgain.dataset_stem ? String(state.startAgain.dataset_stem) : '';
+    const stemValue = preferredStem || (typeof dataMod.defaultTrainingStem === 'function'
+      ? dataMod.defaultTrainingStem()
+      : (typeof dataMod.datasetStem === 'function' ? dataMod.datasetStem() : ''));
+    const stemOptions = typeof dataMod.datasetOptionsHtml === 'function'
+      ? dataMod.datasetOptionsHtml(stemValue)
+      : `<option value="${h.esc(stemValue)}" selected>${h.esc(stemValue)}</option>`;
+    const stemHint = typeof dataMod.datasetHintText === 'function' ? dataMod.datasetHintText(stemValue) : '';
+    const datasetsError = Boolean(dataMod.state && dataMod.state.datasetsError);
+    const retryLabel = (window.STRINGS && window.STRINGS.insights && window.STRINGS.insights.tryAgain) || 'Try again';
     const gpu = hw ? hw.gpu : null;
     const losses = lossesOf(state.job);
+    const tierLabels = { low: 'Low', medium: 'Medium', high: 'High', unsupported: 'Unsupported' };
     const formSection = `<section class="card span-8" id="new-run-form">
-          <div class="card-head"><div><div class="label">Start training</div><h2>New run</h2></div></div>
-          <div class="field"><label for="train-project">Project</label><select id="train-project">${projectOptionsHtml()}</select></div>
-          <div class="field"><label for="train-repo">Model</label><select id="train-repo">${options || '<option value="">No models available</option>'}</select></div>
-          ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet — download one in Models first, then it appears here.</div>'}
-          <div class="field stack-3"><label for="train-stem">Dataset name</label><input id="train-stem" type="text" value="${h.esc(window.TS.data.datasetStem())}" autocomplete="off" spellcheck="false"></div>
-          <div class="field stack-3"><label for="train-tier">Computer level</label><select id="train-tier">
-            ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${t}</option>`).join('')}
+          <div class="card-head"><div><h2>New run</h2><p class="meta">Choose a project, model, and dataset. Training runs on this computer.</p></div></div>
+          <div class="form-layout">
+          <div class="field"><label for="train-project">Project</label><select id="train-project" class="select">${projectOptionsHtml()}</select></div>
+          <div class="field"><label for="train-repo">Model</label><select id="train-repo" class="select">${options || '<option value="">No models available</option>'}</select></div>
+          ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet. Download one in Models first.</div>'}
+          <div class="field"><label for="train-stem">Dataset</label><select id="train-stem" class="select">${stemOptions}</select>
+            <div class="meta" id="train-stem-hint">${h.esc(stemHint)}${datasetsError ? ` ${h.button(retryLabel, 'dataset-refresh', 'ghost small')}` : ''}</div>
+          </div>
+          <div class="field"><label for="train-tier">Computer level</label><select id="train-tier" class="select">
+            ${['low', 'medium', 'high', 'unsupported'].map((t) => `<option value="${t}" ${t === tier ? 'selected' : ''}>${tierLabels[t] || t}</option>`).join('')}
+          </select><div class="meta">Detected from this computer. You can change it if needed.</div></div>
+          <div class="field"><label for="train-quant">Memory-saving mode</label><select id="train-quant" class="select">
+            ${(() => { const gq = (window.TS.models.goalOverrides ? window.TS.models.goalOverrides().quantization : '') || '4bit'; return `<option value="4bit" ${gq === '4bit' ? 'selected' : ''}>4-bit (recommended)</option><option value="8bit" ${gq === '8bit' ? 'selected' : ''}>8-bit (uses more graphics memory)</option><option value="none" ${gq === 'none' ? 'selected' : ''}>None (uses most memory)</option>`; })()}
           </select></div>
-          <div class="field stack-3"><label for="train-quant">Memory-saving mode</label><select id="train-quant">
-            ${(() => { const gq = (window.TS.models.goalOverrides ? window.TS.models.goalOverrides().quantization : '') || '4bit'; return `<option value="4bit" ${gq === '4bit' ? 'selected' : ''}>4-bit (recommended)</option><option value="8bit" ${gq === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option><option value="none" ${gq === 'none' ? 'selected' : ''}>None (most memory)</option>`; })()}
-          </select></div>
-
-
-          <div id="train-estimate" class="meta" role="status">${estimateCached}</div>
+          <div id="train-estimate" role="status">${estimateCached}</div>
           <div id="train-error" class="meta" role="alert"></div>
-          <div class="stack-3">${h.button('Start training', 'train-start-advanced')}</div>
+          <div class="form-actions">${h.button('Start training', 'train-start-advanced', 'primary')}</div>
+          </div>
         </section>`;
     const computerSection = computerSectionHtml(gpu);
     const jobSection = `<section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>`;
@@ -602,8 +646,10 @@ window.TS = window.TS || {};
       const jobPanelEl = h.$('#runs-job-panel');
       if (jobPanelEl && state.job) jobPanelEl.innerHTML = runsJobHtml(state.job);
       const hwNow = window.TS.machine.state.hardware;
-      const cc = h.$('#runs-computer-card');
-      if (cc && hwNow && cc.innerText.includes('Hardware check unavailable')) cc.outerHTML = computerSectionHtml(hwNow.gpu);
+      const cc = h.$('#machine-card');
+      if (cc && hwNow && (!cc.querySelector('[data-action="preflight-check"]') || cc.textContent.includes('Hardware unavailable'))) {
+        cc.outerHTML = computerSectionHtml(hwNow.gpu);
+      }
       const tierSel = h.$('#train-tier');
       if (tierSel && hwNow && hwNow.machine_sense && hwNow.machine_sense.tier) tierSel.value = hwNow.machine_sense.tier;
       const repoSel = h.$('#train-repo');
@@ -619,6 +665,7 @@ window.TS = window.TS || {};
         projSel.innerHTML = projectOptionsHtml();
         if (cur) projSel.value = cur;
       }
+      syncDatasetSelect();
       applyStartAgainForm();
       await refreshEstimateFromDom();
     })();
@@ -634,17 +681,19 @@ window.TS = window.TS || {};
     const downloadedRepo = window.TS.models.selectedModelId();
     const hwForTier = window.TS.machine && window.TS.machine.state.hardware;
     const tierForEstimate = hwForTier && hwForTier.machine_sense ? hwForTier.machine_sense.tier : 'low';
-    await loadEstimate(downloadedRepo, window.TS.data.datasetStem(), tierForEstimate);
+    const dataStem = typeof window.TS.data.datasetStem === 'function' ? window.TS.data.datasetStem() : '';
+    const hasData = Boolean(dataStem);
+    await loadEstimate(downloadedRepo, dataStem, tierForEstimate);
     const running = state.job && RUNNING.includes(state.job.status);
-    const canStart = downloadedRepo && window.TS.data.state.result && !running && !(state.job && state.job.status === 'completed');
+    const canStart = downloadedRepo && hasData && !running && !(state.job && state.job.status === 'completed');
     return `<section class="card span-12">
     <div id="train-panel">${panelHtml()}</div>
     <div id="train-error"></div>
     ${window.TS.models.state.download && window.TS.models.state.download.state === 'downloading' ? `<div id="model-panel">${window.TS.models.panelHtml()}</div>` : ''}
     ${!state.job || state.job.status === 'failed' ? `
-      ${downloadedRepo && window.TS.data.state.result ? `<p class="muted">${h.esc(S.trainReadyNote || '')}</p>` : ''}
+      ${downloadedRepo && hasData ? `<p class="muted">${h.esc(S.trainReadyNote || '')}</p>` : ''}
       ${!downloadedRepo ? `<p>${h.esc(S.trainNeedModel || '')}</p>` : ''}
-      ${!window.TS.data.state.result ? `<p>${h.esc(S.trainNeedData || '')}</p>` : ''}
+      ${!hasData ? `<p>${h.esc(S.trainNeedData || '')}</p>` : ''}
       ${estimateHtml()}
       <button class="button big-action" data-action="train-start" type="button" ${canStart ? '' : 'disabled'}>${h.esc(S.trainStart || 'Start training')}</button>` : ''}
     </section>`;

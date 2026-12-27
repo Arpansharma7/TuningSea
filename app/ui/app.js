@@ -31,7 +31,7 @@ window.TS = window.TS || {};
       <p>${h.esc(message || 'Something went wrong showing this screen.')}</p>
       <p class="muted">You can try again. Your files and projects were not changed.</p>
       <div class="row stack-3"><span></span><span>
-        <button data-action="screen-reload" class="ghost">Reload this screen</button>
+        <button data-action="screen-reload" class="button ghost">Reload this screen</button>
       </span></div>
     </div>`;
   }
@@ -216,9 +216,42 @@ window.TS = window.TS || {};
     checkFirstRunWizard,
   };
 
+  function closeMenus(except) {
+    h.$$('[data-menu]').forEach((wrap) => {
+      if (except && wrap === except) return;
+      const panel = wrap.querySelector('.menu');
+      const trigger = wrap.querySelector('.menu-trigger');
+      if (panel) panel.hidden = true;
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      wrap.classList.remove('menu-open', 'menu-up');
+    });
+  }
+
+  function toggleMenu(trigger) {
+    const wrap = trigger && trigger.closest ? trigger.closest('[data-menu]') : null;
+    if (!wrap) return;
+    const panel = wrap.querySelector('.menu');
+    const opening = panel ? panel.hidden : false;
+    closeMenus(wrap);
+    if (!panel) return;
+    panel.hidden = !opening;
+    wrap.classList.toggle('menu-open', opening);
+    trigger.setAttribute('aria-expanded', String(opening));
+    if (opening) {
+      // Flip upward when the menu would be clipped by the viewport bottom.
+      wrap.classList.remove('menu-up');
+      const rect = panel.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (rect.bottom > vh - 8 && rect.top > rect.height + 8) wrap.classList.add('menu-up');
+    }
+  }
+
   document.addEventListener('click', (e) => {
-    const actionEl = e.target.closest('[data-action]');
+    const actionEl = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
     const action = actionEl ? actionEl.dataset.action : '';
+    if (!(e.target && e.target.closest && e.target.closest('[data-menu]'))) closeMenus();
+    if (action === 'menu-toggle') { toggleMenu(actionEl); return; }
+    if (actionEl && actionEl.closest && actionEl.closest('.menu')) closeMenus();
 
     if (action === 'guided-start') {
       window.TS.guided.state.step = window.TS.guided.entryStep();
@@ -404,6 +437,8 @@ window.TS = window.TS || {};
     if (action === 'data-import-focus') { window.TS.data.pickFile(); return; }
     if (action === 'data-import-toggle') { window.TS.data.toggleImport(); return; }
     if (action === 'dataset-refresh') { window.TS.data.refreshInsights(); return; }
+    if (action === 'dataset-retry-stats') { window.TS.data.retryStats(); return; }
+    if (action.startsWith('dataset-select:')) { window.TS.data.selectDataset(action.slice('dataset-select:'.length)); return; }
     if (action.startsWith('dataset-split:')) {
       window.TS.data.state.previewSplit = action.slice('dataset-split:'.length);
       render(currentRoute);
@@ -490,6 +525,7 @@ window.TS = window.TS || {};
     }
     if (e.target.id === 'model-quant') {
       window.TS.models.state.quantization = e.target.value;
+      if (currentRoute === 'models' || currentRoute === 'guided') render(currentRoute);
       return;
     }
     if (['train-repo', 'train-stem', 'train-tier', 'train-quant'].includes(e.target.id)) {
@@ -501,10 +537,6 @@ window.TS = window.TS || {};
     window.TS.data.handleDroppedFile(file);
   });
 
-  document.addEventListener('input', (e) => {
-    if (e.target.id === 'train-stem') window.TS.training.refreshEstimateFromDom();
-  });
-
   document.addEventListener('dragover', (e) => { e.preventDefault(); });
   document.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -514,6 +546,7 @@ window.TS = window.TS || {};
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.closest && e.target.closest('[data-menu]')) closeMenus();
     if (e.target.closest && e.target.closest('#dropzone') && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       window.TS.data.pickFile();

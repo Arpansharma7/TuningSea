@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -62,10 +62,10 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
-  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'source-sans-3-latin.woff2', 'source-sans-3-latin-ext.woff2', 'source-code-pro-latin.woff2', 'source-code-pro-latin-ext.woff2', 'Archivo-OFL.txt', 'SourceSans3-OFL.txt', 'SourceCodePro-OFL.txt']) {
+  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'ibm-plex-sans-latin-400-normal.woff2', 'ibm-plex-sans-latin-ext-400-normal.woff2', 'ibm-plex-sans-latin-600-normal.woff2', 'ibm-plex-sans-latin-ext-600-normal.woff2', 'ibm-plex-mono-latin-400-normal.woff2', 'ibm-plex-mono-latin-ext-400-normal.woff2', 'Archivo-OFL.txt', 'IBM-Plex-OFL.txt']) {
     assert.ok(fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `vendored font ${f} exists`);
   }
-  for (const f of ['ibm-plex-sans-400-latin.woff2', 'instrument-serif-400-latin.woff2', 'space-mono-400-latin.woff2', 'archivo-400-latin.woff2', 'archivo-600-latin.woff2', 'archivo-700-latin.woff2', 'SpaceMono-OFL.txt']) {
+  for (const f of ['source-sans-3-latin.woff2', 'source-sans-3-latin-ext.woff2', 'source-code-pro-latin.woff2', 'source-code-pro-latin-ext.woff2', 'SourceSans3-OFL.txt', 'SourceCodePro-OFL.txt', 'instrument-serif-400-latin.woff2', 'space-mono-400-latin.woff2', 'archivo-400-latin.woff2', 'archivo-600-latin.woff2', 'archivo-700-latin.woff2', 'SpaceMono-OFL.txt']) {
     assert.ok(!fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `obsolete font ${f} removed`);
   }
 
@@ -173,20 +173,17 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const machineSrc = fs.readFileSync(path.join(ui, 'machine.js'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(ui, 'settings.js'), 'utf8');
   assert.ok(machineSrc.includes('expanded = true, collapsible = true'), 'machine card opens expanded with a hide toggle by default');
-  assert.ok(machineSrc.includes("expanded ? '▾ Hide details' : '▸ Show details'"), 'toggle reads Hide/Show details in both states');
+  assert.ok(machineSrc.includes("opening ? 'Hide details' : 'Show details'"), 'toggle reads Hide/Show details in both states');
   assert.ok(machineSrc.includes('!detailsBody.hidden'), 'readiness re-render keeps the open/closed state');
   assert.ok(settingsSrc.includes('preflight, true, false)'), 'Settings machine card stays expanded without a toggle');
-  assert.ok(screensSrc.includes('dhw-dither') && screensSrc.includes('dhw-sea-mask') && screensSrc.includes('heroWaveArt'), 'dither-wave hero art wired');
-  assert.ok(stylesSrc.includes('.dh-wave-art') && stylesSrc.includes('dh-wave-tide'), 'dither-wave hero styles present');
-  // Waves shader hero background: classic-script WebGL port (no React/ES
-  // modules/bundler), mounted on the Projects hero over the SVG fallback.
+  // Projects hero restored (owner request): wordmark + animated wave background.
+  assert.ok(screensSrc.includes('hero-wordmark-card') && screensSrc.includes('dhw-dither'), 'hero wordmark/banner present');
+  // Waves shader script remains available as classic-script asset (not mounted by Projects hero).
   const shaderSrc = fs.readFileSync(path.join(ui, 'shader.js'), 'utf8');
   assert.ok(shaderSrc.includes('window.TS.shader') && shaderSrc.includes('gl.drawArrays'), 'shader.js exposes a classic-script mount');
   assert.ok(!shaderSrc.includes('export ') && !shaderSrc.includes('import ') && !shaderSrc.includes('React'), 'shader.js stays a classic script (no modules/JSX/React)');
   assert.ok(html.indexOf('src="shader.js"') !== -1 && html.indexOf('src="shader.js"') < html.indexOf('src="screens.js"'), 'shader.js loads before screens.js');
-  assert.ok(screensSrc.includes('TS.shader.mount') && screensSrc.includes('class="hero-shader"'), 'Projects hero mounts the waves shader canvas');
   assert.ok(shaderSrc.includes('reduce-motion'), 'shader honours the reduce-motion preference (static frame)');
-  assert.ok(stylesSrc.includes('.hero-shader'), 'hero shader canvas styles present');
   const pkgSrc = JSON.parse(fs.readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
   assert.ok(pkgSrc.scripts.check.includes('ui/shader.js'), 'check script covers shader.js');
   // Theme switch (classic-script port of the shadcn ThemeToggle): a pill
@@ -245,12 +242,13 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(!helpersSrc.includes('sampleBadge'), 'sample badge helper removed (R-049)');
   assert.ok(!fs.readFileSync(path.join(ui, 'data.js'), 'utf8').includes('sampleBadge'), 'no Sample UI in data.js (R-049)');
   assert.ok(screensSrc.includes('projects-history') && !screensSrc.includes('Sample projects'), 'Projects screen renders real history, not sample projects');
-  assert.ok(app.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
+  const librarySrc = fs.readFileSync(path.join(ui, 'library.js'), 'utf8');
+  assert.ok(librarySrc.includes('Coming soon') || settingsSrc.includes('Coming soon'), 'unbuilt controls are labelled Coming soon');
   // Changed with real projects (schema v5): New project is a real dialog now,
   // so screens.js no longer renders it as Coming soon; other unbuilt actions
   // (GGUF/Ollama/Local API, GPU rows, privacy toggles) keep their badges.
   assert.ok(screensSrc.includes('project-new') && !screensSrc.includes("comingSoonButton('New project')"), 'New project is a real action, not Coming soon');
-  assert.ok(app.includes('comingSoonButton'), 'remaining unbuilt actions still render disabled Coming soon buttons');
+  assert.ok(librarySrc.includes('comingSoonButton') || helpersSrc.includes('comingSoonButton'), 'remaining unbuilt actions still render disabled Coming soon buttons');
   const projectsSrc = fs.readFileSync(path.join(ui, 'projects.js'), 'utf8');
   assert.ok(projectsSrc.includes('bannerHtml') && projectsSrc.includes('openImportConflict'), 'projects module wires Guided banner and import conflict');
   assert.ok(mainSrc.includes('newer TuningSea'), 'main surfaces the newer-schema refusal (A4)');
@@ -258,7 +256,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const css = fs.readFileSync(path.join(ui, 'styles.css'), 'utf8');
   assert.ok(css.includes('compute-visual'), 'original compute-visual rule restored');
   assert.ok(css.includes('compute-die'), 'original image reference restored');
-  assert.ok(css.includes('@font-face') && css.includes('assets/fonts/source-sans-3-latin.woff2') && css.includes('assets/fonts/source-code-pro-latin.woff2'), 'vendored fonts loaded via @font-face');
+  assert.ok(css.includes('@font-face') && css.includes('assets/fonts/ibm-plex-sans-latin-400-normal.woff2') && css.includes('assets/fonts/ibm-plex-sans-latin-600-normal.woff2') && css.includes('assets/fonts/ibm-plex-mono-latin-400-normal.woff2'), 'vendored fonts loaded via @font-face');
   assert.ok(css.includes('ADDITIONS for the restored frontend'), 'new CSS kept in a marked additions section');
 
   // no generation step: ui/ IS the source; mock frontend and sync script are gone
@@ -279,15 +277,15 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
     .replace(/:root\s*\{[^}]*\}/g, '')
     .replace(/\[data-theme="light"\]\s*\{[^}]*\}/g, '');
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(withoutTokens), 'no hex outside token definitions in section 13');
-  assert.ok(css.includes("font-family: 'Source Sans 3'") && css.includes("font-family: 'Source Code Pro'"), 'typography pairing wired');
-  assert.ok(css.includes('source-sans-3-latin-ext.woff2') && css.includes('source-code-pro-latin-ext.woff2'), 'latin-ext faces wired');
+  assert.ok(css.includes("font-family: 'IBM Plex Sans'") && css.includes("font-family: 'IBM Plex Mono'"), 'typography pairing wired');
+  assert.ok(css.includes('ibm-plex-sans-latin-ext-400-normal.woff2') && css.includes('ibm-plex-sans-latin-ext-600-normal.woff2') && css.includes('ibm-plex-mono-latin-ext-400-normal.woff2'), 'latin-ext faces wired');
   const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
-  assert.ok(faces.length >= 6, 'vendored @font-face blocks present');
+  assert.ok(faces.length >= 8, 'vendored @font-face blocks present');
   assert.ok(faces.every((block) => block.includes('font-display: swap')), 'every @font-face declares font-display: swap');
   const additions = css.split('ADDITIONS for the restored frontend')[1] || '';
-  assert.ok(!/Instrument Serif|IBM Plex Sans|Space Mono/.test(additions), 'obsolete families gone from CSS additions');
+  assert.ok(!/Instrument Serif|Source Sans 3|Source Code Pro|Space Mono/.test(additions), 'obsolete families gone from CSS additions');
   const tokens = fs.readFileSync(path.join(desktopRoot, 'ui', 'tokens.css'), 'utf8');
-  for (const token of ['--font-size-xs: 13px;', '--font-size-sm: 15px;', '--font-size-md: 18px;', '--font-size-lg: 24px;', '--font-size-xl: 36px;']) {
+  for (const token of ['--text-page: 28px;', '--text-section: 18px;', '--text-body: 14px;', '--text-caption: 12px;']) {
     assert.ok(tokens.includes(token), `type scale token ${token}`);
   }
   const lum = (hex) => {
@@ -300,11 +298,11 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
     const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
     return (hi + 0.05) / (lo + 0.05);
   };
-  const darkBorder = /--border:\s*(#[0-9a-f]{6})/i.exec(section)[1];
-  const lightBlock = section.split('[data-theme="light"]')[1];
-  const lightBorder = /--border:\s*(#[0-9a-f]{6})/i.exec(lightBlock)[1];
-  assert.ok(ratio(darkBorder, '#191919') >= 3, `dark border ${darkBorder} meets 3:1 on raised surface`);
-  assert.ok(ratio(lightBorder, '#f7f6f2') >= 3, `light border ${lightBorder} meets 3:1 on raised surface`);
+  const darkControl = /--control-border:\s*(#[0-9a-f]{6})/i.exec(tokens)[1];
+  const lightBlock = tokens.split('[data-theme="light"]')[1] || '';
+  const lightControl = /--control-border:\s*(#[0-9a-f]{6})/i.exec(lightBlock)[1];
+  assert.ok(ratio(darkControl, '#151A23') >= 3, `dark control border ${darkControl} meets 3:1 on surface`);
+  assert.ok(ratio(lightControl, '#f8fafc') >= 3, `light control border ${lightControl} meets 3:1 on surface`);
 });
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {
@@ -927,3 +925,4 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
     await stopBackend({ proc, dataDir });
   }
 });
+

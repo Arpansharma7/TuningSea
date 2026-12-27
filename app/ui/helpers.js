@@ -1,8 +1,8 @@
 'use strict';
-/* helpers.js — shared layout helpers kept from the original 56aaa9e app.js
- * (pageHead/button/meter/info/statusText/chart/toast/modal, theme + clock),
- * with escaping and clamping added. Everything renders real backend data
- * passed in as arguments; nothing renders invented rows.
+/* helpers.js — shared layout and UI component helpers.
+ * Everything renders real backend data passed in as arguments; nothing
+ * renders invented rows. Shared primitives: PageHeader, Card, Button, Select,
+ * SegmentedControl, StatusPill, Meter, Stepper, Menu, ComputerPanel.
  */
 window.TS = window.TS || {};
 
@@ -27,7 +27,8 @@ window.TS = window.TS || {};
   function simple() {
     return (window.STRINGS && window.STRINGS.simple) || {};
   }
-  // --- theme + clock (original behaviour; theme only in localStorage) ---
+
+  // --- theme + clock ---
   function applyTheme(theme) {
     const t = theme === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t;
@@ -39,10 +40,6 @@ window.TS = window.TS || {};
       if (label) label.textContent = t === 'light' ? 'Dark theme' : 'Light theme';
     }
     try { localStorage.setItem('tuningsea-theme', t); } catch { /* ignore */ }
-    // The hero canvas paints theme-specific recipe colours (shader.js).
-    if (window.TS && window.TS.shader && typeof window.TS.shader.setTheme === 'function') {
-      window.TS.shader.setTheme(t);
-    }
   }
 
   function tickClock() {
@@ -50,11 +47,6 @@ window.TS = window.TS || {};
     if (el) el.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
   }
 
-  // Theme toggle + clock are rendered fresh by pageHead() on every screen
-  // render (the view's innerHTML is replaced each navigation, so persistent
-  // nodes parked in the slot would be destroyed). Theme click is delegated
-  // and the clock queries #clock per tick, so fresh nodes just work;
-  // syncPageTools re-applies the current theme to the new toggle.
   function syncPageTools() {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
     tickClock();
@@ -82,18 +74,130 @@ window.TS = window.TS || {};
     if (modal) modal.close();
   }
 
-  // --- shared layout helpers (original 56aaa9e, kept) ---
-  function pageHead(section, title, copy, action = '') {
-    return `<header class="page-head"><div><div class="eyebrow">${esc(section)}</div><h1>${esc(title)}</h1><p>${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
+  // --- shared button component ------------------------------------------
+  const VARIANTS = ['primary', 'secondary', 'ghost', 'danger'];
+  function buttonClass(type) {
+    const parts = String(type || '').split(/\s+/).filter(Boolean);
+    const set = new Set(parts);
+    let variant = VARIANTS.find((v) => set.has(v));
+    if (!variant) variant = set.has('icon-btn') ? 'ghost' : 'secondary';
+    const cls = ['button', variant, 'btn-' + variant];
+    if (set.has('small')) cls.push('small', 'btn-sm');
+    if (set.has('icon-btn')) cls.push('icon-btn');
+    for (const p of parts) {
+      if (!VARIANTS.includes(p) && p !== 'small' && p !== 'icon-btn' && /^[a-z0-9_-]+$/i.test(p)) cls.push(p);
+    }
+    return [...new Set(cls)].join(' ');
   }
 
   function button(text, action, type = '', disabled = false) {
-    return `<button class="button ${type}" data-action="${esc(action)}" type="button"${disabled ? ' disabled' : ''}>${esc(text)}</button>`;
+    return `<button class="${buttonClass(type)}" data-action="${esc(action)}" type="button"${disabled ? ' disabled' : ''}>${esc(text)}</button>`;
   }
 
-  function meter(value, gradient = false, label = 'Progress') {
-    const v = Math.max(0, Math.min(100, Math.round(value)));
-    return `<div class="meter ${gradient ? 'gradient' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i style="width:${v}%"></i></div>`;
+  function iconSvg(name) {
+    const icons = {
+      refresh: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+      retry: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+      copy: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      close: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+      folder: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5A1.5 1.5 0 0 0 12.2 8H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+      plus: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
+      chevron: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+      more: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
+      check: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg>',
+    };
+    return icons[name] || '';
+  }
+
+  function iconButton(label, action, iconName, type = '', disabled = false, titleText = '') {
+    const title = titleText || label;
+    return `<button class="${buttonClass(('icon-btn ' + type).trim())}" data-action="${esc(action)}" type="button" aria-label="${esc(label)}" title="${esc(title)}"${disabled ? ' disabled' : ''}>${iconSvg(iconName)}</button>`;
+  }
+
+  function iconTextButton(label, action, iconName, type = '', disabled = false) {
+    return `<button class="${buttonClass(type)}" data-action="${esc(action)}" type="button"${disabled ? ' disabled' : ''}>${iconSvg(iconName)}<span>${esc(label)}</span></button>`;
+  }
+
+  // --- shared layout components ------------------------------------------
+  function pageHead(section, title, copy, action = '') {
+    // `section` is kept in the signature for existing callers; the eyebrow
+    // label is intentionally not rendered: one title, one description.
+    return `<header class="page-head"><div class="page-head-main"><h1>${esc(title)}</h1><p class="page-head-desc">${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
+  }
+
+  function card(title, bodyHtml, opts = {}) {
+    const id = opts.id ? ` id="${esc(opts.id)}"` : '';
+    const cls = ['card', opts.className || ''].filter(Boolean).join(' ');
+    const head = title ? `<div class="card-head"><h2>${esc(title)}</h2>${opts.action || ''}</div>` : '';
+    return `<section class="${cls}"${id}>${head}${bodyHtml}</section>`;
+  }
+
+  function select(opts = {}) {
+    const options = opts.options || [];
+    const items = options.map((o) => {
+      const value = o.value == null ? '' : String(o.value);
+      const selected = String(opts.value == null ? '' : opts.value) === value;
+      return `<option value="${esc(value)}"${selected ? ' selected' : ''}${o.disabled ? ' disabled' : ''}>${esc(o.label == null ? value : o.label)}</option>`;
+    }).join('');
+    const id = opts.id ? ` id="${esc(opts.id)}"` : '';
+    const name = opts.name ? ` name="${esc(opts.name)}"` : '';
+    const action = opts.action ? ` data-action="${esc(opts.action)}"` : '';
+    const disabled = opts.disabled ? ' disabled' : '';
+    const aria = opts.label ? ` aria-label="${esc(opts.label)}"` : '';
+    const attrs = opts.attrs ? ' ' + opts.attrs : '';
+    return `<select class="select ${opts.className || ''}"${id}${name}${action}${disabled}${aria}${attrs}>${items}</select>`;
+  }
+
+  function segmented(options, value, actionFor, opts = {}) {
+    const label = opts.label ? ` aria-label="${esc(opts.label)}"` : '';
+    const items = (options || []).map((o) => {
+      const option = typeof o === 'string' ? { value: o, label: o } : o;
+      const active = String(option.value) === String(value);
+      const action = option.action || (typeof actionFor === 'function' ? actionFor(option.value) : '');
+      const disabled = option.disabled ? ' disabled' : '';
+      return `<button type="button" class="segmented-item${active ? ' active' : ''}"${action ? ` data-action="${esc(action)}"` : ''} aria-pressed="${active ? 'true' : 'false'}"${disabled}>${esc(option.label == null ? option.value : option.label)}</button>`;
+    }).join('');
+    return `<div class="segmented" role="group"${label}>${items}</div>`;
+  }
+
+  const PILL_TONES = ['neutral', 'success', 'warning', 'danger', 'accent'];
+  function statusPill(text, tone = 'neutral', opts = {}) {
+    const t = PILL_TONES.includes(tone) ? tone : 'neutral';
+    const cls = ['status-pill', 'status-pill--' + t, opts.className || ''].filter(Boolean).join(' ');
+    return `<span class="${cls}">${esc(text)}</span>`;
+  }
+
+  function meter(value, tone = false, label = 'Progress') {
+    const v = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const t = typeof tone === 'string' && ['accent', 'success', 'warning', 'danger'].includes(tone) ? tone : (tone ? 'accent' : 'accent');
+    return `<div class="meter meter--${t}${tone === true ? ' gradient' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i style="width:${v}%"></i></div>`;
+  }
+
+  function stepper(steps, opts = {}) {
+    const items = (steps || []).map((s, i) => {
+      const raw = s && s.state ? s.state : 'upcoming';
+      const state = raw === 'done' || raw === 'complete' ? 'done' : (raw === 'current' || raw === 'active') ? 'current' : 'upcoming';
+      const mark = state === 'done'
+        ? '<span class="stepper-mark" aria-hidden="true">\u2713</span>'
+        : '<span class="stepper-mark" aria-hidden="true"></span>';
+      const aria = state === 'current' ? ' aria-current="step"' : '';
+      const cls = `stepper-step is-${state}`;
+      const label = opts.labels === false ? '' : `<span class="stepper-label">${esc(s && s.label != null ? s.label : '')}</span>`;
+      return `<li class="${cls}"${aria}>${mark}${label}</li>`;
+    }).join('');
+    const cls = ['stepper', opts.className || ''].filter(Boolean).join(' ');
+    const label = opts.label ? ` aria-label="${esc(opts.label)}"` : '';
+    return `<ol class="${cls}"${label}>${items}</ol>`;
+  }
+
+  function menu(label, itemsHtml, opts = {}) {
+    const aria = opts.ariaLabel || label;
+    return `<div class="menu-wrap" data-menu><button type="button" class="button ghost btn-ghost btn-sm menu-trigger" data-action="menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(aria)}">${opts.icon === false ? '' : iconSvg('more')}<span>${esc(label)}</span></button><div class="menu" role="menu" hidden>${itemsHtml}</div></div>`;
+  }
+
+  function menuItem(label, action, opts = {}) {
+    const cls = ['menu-item', opts.danger ? 'menu-item--danger' : '', opts.className || ''].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" role="menuitem" data-action="${esc(action)}"${opts.disabled ? ' disabled' : ''}>${esc(label)}</button>`;
   }
 
   function info(label, text) {
@@ -121,12 +225,6 @@ window.TS = window.TS || {};
     return `<div class="empty-state"><div><h3>${esc(title)}</h3><p>${esc(copy)}</p>${actionHtml}</div></div>`;
   }
 
-  // Load-failure card (Phase 4c): a screen whose data failed to load renders
-  // this with a retry instead of the empty state. "Empty" means the user
-  // genuinely has nothing; "failed" means we could not find out — conflating
-  // them hides an outage behind misleading empty-state copy. screen-reload
-  // re-runs the screen, and each screen retries only when its cache is
-  // unset, so the button really refetches.
   function loadErrorCard(copy) {
     return `<div class="error-card" role="alert"><p>${esc(copy)}</p>${button('Try again', 'screen-reload', 'small')}</div>`;
   }
@@ -140,17 +238,13 @@ window.TS = window.TS || {};
 
   function messageScreen(title, bodyHtml) {
     return `<div class="grid"><section class="card span-12 message-screen">
-      <div class="label">TuningSea Studio</div>
       <h1>${esc(title)}</h1>${bodyHtml}</section></div>`;
   }
 
-  // --- unbuilt markers (rule: visible, disabled) ---
   function comingSoonButton(text, type = '') {
-    return `<button class="button ${type}" type="button" disabled title="Coming soon">${esc(text)} · Coming soon</button>`;
+    return `<button class="${buttonClass(type)}" type="button" disabled title="Coming soon">${esc(text)} · Coming soon</button>`;
   }
 
-  // Dot-matrix loader (owner-supplied design): 25 dots in a 5x5 grid, each
-  // knowing its spiral place. kind = think|spiral|scan|wave|write|spark.
   const DOT_SPIRAL = [0, 1, 2, 3, 4, 15, 16, 17, 18, 5, 14, 23, 24, 19, 6, 13, 22, 21, 20, 7, 12, 11, 10, 9, 8];
   function dotMatrix(kind = 'think', label = 'Loading') {
     const dots = DOT_SPIRAL.map((place, i) => `<i style="--x:${i % 5};--y:${Math.floor(i / 5)};--s:${place}"></i>`).join('');
@@ -171,7 +265,9 @@ window.TS = window.TS || {};
   window.TS.h = {
     $, $$, esc, gb, simple,
     applyTheme, tickClock, syncPageTools, toast, openModal, closeModal,
-    pageHead, button, meter, info, statusText, statusClass,
+    pageHead, card, button, buttonClass, iconButton, iconTextButton, iconSvg,
+    select, segmented, statusPill, meter, stepper, menu, menuItem,
+    info, statusText, statusClass,
     emptyState, loadErrorCard, chart, messageScreen,
     comingSoonButton, dotMatrix,
     bumpGeneration, isStale, finishRender,

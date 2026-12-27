@@ -102,17 +102,11 @@ Planned work includes GGUF, Ollama and local API export, GPU usage and temperatu
 
 TuningSea Studio is an Electron app with a local FastAPI backend, SQLite storage and training jobs that run in separate processes. The training engine is LlamaFactory, pinned to a specific commit and never modified.
 
-```
-Renderer (UI) -> preload -> Electron main (allowlist, token) -> FastAPI -> services -> SQLite + files
-                                                                         \-> training / evaluation / export subprocesses
-```
-
 Requirements: Node.js 22+, [uv](https://docs.astral.sh/uv/), Python 3.13.15 (managed by uv), and an NVIDIA GPU for training.
 
 ```bash
 cd app
 npm install
-uv sync --locked --python 3.13.15
 npm start
 ```
 

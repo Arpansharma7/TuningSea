@@ -3316,3 +3316,143 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .steps .step.active { color: var(--text); border-color: var(--control-border); background: var(--raised); }
 .steps .step.done { color: var(--success-text); border-color: transparent; background: var(--success-bg); }
 .steps.steps-single { margin-top: 12px; }
+
+/* ============================================================================
+   52. Premium finish: Geist hierarchy, palette accents, smooth states.
+   Append-only, token-only (colour lives in tokens.css). Complements section
+   51; nothing here changes markup, copy or behaviour.
+   ============================================================================ */
+
+/* 52a. Typography: tighter display tracking, balanced heads, clear weights. */
+html { scroll-behavior: smooth; }
+::selection { background: var(--accent); color: var(--accent-contrast); }
+.page-head h1, .message-screen h1 {
+  font-weight: 600;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+.card h2, .card-head h2, .card h1, .boot-card h1, .visual-copy h2, .message-screen h2 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.card h3, .insight-panel h3, .item-title, .setting-row .item-title {
+  letter-spacing: -0.008em;
+}
+.page-head-desc { max-width: 70ch; }
+.label, .section-label, .eyebrow { letter-spacing: 0.004em; font-weight: 600; }
+b, strong { font-weight: 600; }
+
+/* 52b. Navigation rail: calm tinted active state + smooth state changes. */
+.sidebar { gap: 12px; }
+.brand { transition: transform var(--motion-normal) var(--ease-smooth); }
+.brand:hover { transform: translateY(-1px); }
+.brand .logo-mark { border-radius: 12px; }
+.nav { gap: 6px; }
+.nav-item {
+  transition: background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.nav-item:hover {
+  background: color-mix(in srgb, var(--accent) 6%, var(--raised));
+  border-color: var(--border);
+}
+.nav-item.active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.nav-item.active > svg { color: var(--accent-text); }
+
+/* 52c. Controls: smooth hover/focus transitions and rounder inner states. */
+input[type="text"], input[type="password"], input[type="number"], input[type="search"],
+select, textarea, .select,
+.field input[type="text"], .field input[type="password"], .field input[type="number"],
+.field input[type="search"], .field select, .field textarea {
+  transition: border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+input[type="text"]:hover:not(:disabled), input[type="password"]:hover:not(:disabled),
+input[type="number"]:hover:not(:disabled), input[type="search"]:hover:not(:disabled),
+select:hover:not(:disabled), textarea:hover:not(:disabled), .select:hover {
+  border-color: var(--muted);
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  border-color: var(--accent);
+}
+a { text-underline-offset: 2px; transition: color var(--motion-fast) var(--ease-standard); }
+.button { letter-spacing: -0.005em; }
+.segmented, .segmented-control {
+  transition: border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+.segmented-item, .segmented-control > button {
+  border-radius: var(--radius-sm);
+  transition: background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.segmented-item.active, .segmented-item[aria-pressed="true"],
+.segmented-control > button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--control-border) 55%, var(--border));
+}
+.status-pill { letter-spacing: 0.004em; }
+
+/* 52d. Dense tables: fit the card without a horizontal scrollbar at 1366px,
+   keep numeric columns on one line, and give rows a quiet hover tint. */
+.models-table { min-width: 640px; }
+.models-table th, .models-table td { padding: 11px 12px; }
+.models-table thead th {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+.models-table td:nth-child(2), .models-table td:nth-child(3) { white-space: nowrap; }
+.models-table td:nth-child(4) { white-space: nowrap; }
+.models-table td:nth-child(4) .meta { white-space: normal; }
+.models-table tbody tr { transition: background-color var(--motion-fast) var(--ease-standard); }
+.models-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+
+/* 52e. Menus, dialogs and toasts: quick, eased entrances (reduced-motion
+   rules in section 51 force every duration to ~0). */
+.menu {
+  animation: ts-pop var(--motion-fast) var(--ease-smooth);
+  transform-origin: top right;
+}
+.menu-up .menu { transform-origin: bottom right; }
+.menu-item {
+  border-radius: var(--radius-sm);
+  transition: background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.menu-item:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.menu-item--danger:hover { background: var(--danger-bg); }
+dialog.modal[open] { animation: ts-dialog-in var(--motion-normal) var(--ease-smooth); }
+dialog.modal::backdrop { backdrop-filter: blur(2px); }
+@keyframes ts-pop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ts-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 52f. Guided steps: active/done pills speak the same accent language in
+   both themes (replaces the neutral override at the end of section 51). */
+.steps .step.active,
+[data-theme="light"] .steps .step.active {
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--tint-accent);
+  font-weight: 600;
+}
+.steps .step.done,
+[data-theme="light"] .steps .step.done {
+  color: var(--success-text);
+  border-color: transparent;
+  background: var(--success-bg);
+}

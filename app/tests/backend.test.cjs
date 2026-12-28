@@ -62,7 +62,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
-  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'ibm-plex-sans-latin-400-normal.woff2', 'ibm-plex-sans-latin-ext-400-normal.woff2', 'ibm-plex-sans-latin-600-normal.woff2', 'ibm-plex-sans-latin-ext-600-normal.woff2', 'ibm-plex-mono-latin-400-normal.woff2', 'ibm-plex-mono-latin-ext-400-normal.woff2', 'Archivo-OFL.txt', 'IBM-Plex-OFL.txt']) {
+  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'geist-latin.woff2', 'geist-latin-ext.woff2', 'Geist-OFL.txt', 'ibm-plex-sans-latin-400-normal.woff2', 'ibm-plex-sans-latin-ext-400-normal.woff2', 'ibm-plex-sans-latin-600-normal.woff2', 'ibm-plex-sans-latin-ext-600-normal.woff2', 'ibm-plex-mono-latin-400-normal.woff2', 'ibm-plex-mono-latin-ext-400-normal.woff2', 'Archivo-OFL.txt', 'IBM-Plex-OFL.txt']) {
     assert.ok(fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `vendored font ${f} exists`);
   }
   for (const f of ['source-sans-3-latin.woff2', 'source-sans-3-latin-ext.woff2', 'source-code-pro-latin.woff2', 'source-code-pro-latin-ext.woff2', 'SourceSans3-OFL.txt', 'SourceCodePro-OFL.txt', 'instrument-serif-400-latin.woff2', 'space-mono-400-latin.woff2', 'archivo-400-latin.woff2', 'archivo-600-latin.woff2', 'archivo-700-latin.woff2', 'SpaceMono-OFL.txt']) {
@@ -285,9 +285,12 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
   const additions = css.split('ADDITIONS for the restored frontend')[1] || '';
   assert.ok(!/Instrument Serif|Source Sans 3|Source Code Pro|Space Mono/.test(additions), 'obsolete families gone from CSS additions');
   const tokens = fs.readFileSync(path.join(desktopRoot, 'ui', 'tokens.css'), 'utf8');
-  for (const token of ['--text-page: 28px;', '--text-section: 18px;', '--text-body: 14px;', '--text-caption: 12px;']) {
+  for (const token of ['--text-page: 30px;', '--text-section: 18px;', '--text-body: 14px;', '--text-caption: 12px;']) {
     assert.ok(tokens.includes(token), `type scale token ${token}`);
   }
+  const tokenFaces = tokens.match(/@font-face\s*\{[^}]*\}/g) || [];
+  assert.ok(tokenFaces.length >= 2 && tokenFaces.every((block) => block.includes('font-display: swap')), 'tokens.css declares Geist faces with font-display swap');
+  assert.ok(tokens.includes("font-family: 'Geist'") && tokens.includes('assets/fonts/geist-latin.woff2') && tokens.includes('assets/fonts/geist-latin-ext.woff2'), 'vendored Geist UI font wired');
   const lum = (hex) => {
     const h = hex.replace('#', '');
     const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
@@ -302,7 +305,7 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
   const lightBlock = tokens.split('[data-theme="light"]')[1] || '';
   const lightControl = /--control-border:\s*(#[0-9a-f]{6})/i.exec(lightBlock)[1];
   assert.ok(ratio(darkControl, '#151A23') >= 3, `dark control border ${darkControl} meets 3:1 on surface`);
-  assert.ok(ratio(lightControl, '#f8fafc') >= 3, `light control border ${lightControl} meets 3:1 on surface`);
+  assert.ok(ratio(lightControl, '#ffffff') >= 3, `light control border ${lightControl} meets 3:1 on surface`);
 });
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {

@@ -20,43 +20,47 @@ status never by colour alone; every disabled control explains itself.
 
 ## 2. Tokens
 
-### 2.1 Colour roles (current hues retained; borders/danger fixed to pass)
+### 2.1 Colour roles (owner palette; light = blue accent, dark = coral accent)
+
+Current semantic maps live in `app/ui/tokens.css`; pairs are enforced by
+`app/scripts/check_contrast.cjs` (0 failures).
 
 | Role | Dark | Light | Notes |
 |---|---|---|---|
-| `surface` (app bg) | `#121212` | `#ecebe7` | kept |
-| `surface-raised` (cards) | `#191919` | `#f7f6f2` | kept |
-| `surface-sunken` (inputs, insets) | `#0f0f0f` | `#e6e5e0` | kept |
-| `border` | `#6e6e6e` (3.45:1 on raised) | `#7c7a72` (3.98:1) | **raised** from 1.28–2.36:1 (V-11); all boundaries use this |
-| `text` | `#e8e8e8` | `#272725` | kept |
-| `text-muted` | `#8b8b8b` (5.16:1) | `#5f5d57` (5.22:1 on sunken) | light darkened from `#696760` (was 4.49:1 fail) |
-| `text-faint` (captions only, ≥4.5:1 enforced) | `#9a9a9a` | `#5a5852` | must pass text contrast or not ship |
-| `accent` | `#2563ff` | `#2563ff` | **now the primary in both themes** (V-08); text on accent = white 4.88:1 |
-| `accent-strong` (hover/active) | `#1e51d1`→ lighten for dark use, verify ≥3:1 as UI | `#1e51d1` | Phase 1 verifies by computation |
-| `success` (text+icon) | `#3fb96c` | `#137333` | always paired with word/icon (V-18) |
-| `warning` | `#e3b341` | `#7a4d00` | verdict dot colours become tokens, not literals |
-| `danger` | `#ff6b63` | `#b42318` | real danger fill/border/text (V/U-06); white on light-danger fill verified in Phase 1 |
-| `focus-ring` | `text`/`accent` 2px + 2px offset | same | never removed; `outline:none` only with this replacement |
+| `bg` / `surface-sunken` | `#1a1922` | `#f4f4f7` | plum-charcoal / airy paper |
+| `surface` (cards) | `#23222c` | `#ffffff` | flat cards |
+| `raised` | `#292831` | `#ffffff` | active/hover surfaces |
+| `border` | `#353340` | `#e1dfe8` | decorative hairline |
+| `control-border` | `#807d92` | `#777584` | >= 3:1 UI boundary |
+| `text` | `#ffffff` | `#292831` | |
+| `muted` | `#b5b2c4` | `#5d5b6b` | >= 4.5:1 on all surfaces |
+| `accent` | `#ff837b` | `#2b5fae` | light keeps palette blue; dark uses warm coral (no blue accent) |
+| `accent-strong` / hover | `#ef3403` / `#ff9a93` | `#2456a6` / `#2456a6` | |
+| `accent-soft` | `#ffa29c` | `#7bb0fe` | hero/tint/gradient partner |
+| `accent-text` | `#ff9b95` | `#2456a6` | links + accent labels |
+| `success` | `#5fd3a0` | `#187a54` | always paired with word/icon |
+| `warning` | `#fef94f` | `#8a6f00` | palette lemon in dark |
+| `danger` | `#ff837b` | `#b32b1b` | real danger fill/border/text |
+| `focus` | `#ff9b95` | `#2b5fae` | 2px outline + 2px offset, never removed |
 
-Rules: no hex outside the token block (Phase 1 adds a failing test for it);
-surfaces step `bg < raised < sunken` in dark, reverse-weighted in light;
-`--sea/--sea-soft/--sea-violet` aliases collapse into `accent` family.
+Rules: no hex outside `tokens.css` (enforced by `scripts/check_design_tokens.cjs`);
+`--sea/--sea-soft/--sea-violet` aliases collapse into the `accent` family.
 
-### 2.2 Type scale (≤6 sizes, ≤2 weights per view)
+### 2.2 Type scale
 
 | Token | Size/line | Use |
 |---|---|---|
-| `display` | 40/44 (wordmark card only, fluid clamp retained) | “Tuning Sea” hero |
-| `title` | 28/34 | page H1 (one per view) |
-| `headline` | 20/28 | card H2 |
-| `body` | 16/26 (1.6) | reading text, ≥45ch measure |
-| `body-sm` | 14/21 (1.5) | dense rows, table cells |
-| `caption` | 12/18 | labels, meta, pills |
+| wordmark | fluid clamp | `Tuning Sea` hero wordmark (Archivo 800 only) |
+| `--text-page` | 30/38 | page H1 (Geist 600, tracking -0.032em) |
+| `--text-section` | 18/26 | card H2 (Geist 600) |
+| `--text-body` | 14/22 | body, controls, dense rows (Geist 400/500) |
+| `--text-caption` | 12/18 | labels, meta, pills (Geist 400/600) |
 
-Weights: 400 + 700 only. Numbers tabular (`font-variant-numeric: tabular-nums`;
-mono satisfies this natively under Option A). Sentence case everywhere;
-eyebrows become 12px muted sentence case, not caps. Paragraphs ≤65ch;
-long values ellipsis + `title`/tooltip (U-18), never silent clip.
+UI family: vendored **Geist variable** (100–900, latin + latin-ext woff2) in
+`app/ui/assets/fonts/` with OFL text. Logs/code/paths: IBM Plex Mono 400.
+Numbers tabular (`font-variant-numeric: tabular-nums`). Sentence case
+everywhere; eyebrows stay 12px muted sentence case, not caps. Paragraphs
+<= 70ch; long values ellipsis + `title`/tooltip (U-18), never silent clip.
 
 ### 2.3 Spacing, radii, borders, elevation, motion, z-index
 
@@ -75,26 +79,11 @@ long values ellipsis + `title`/tooltip (U-18), never silent clip.
 - Z-index: `content 0 < sticky chrome 10 < toast 40 < dialog 50 < skip-link 60 < tooltip 70`.
   (Current toast 10 / modal default / info 20 are replaced by this table.)
 
-## 3. Type options — OWNER CHOICE REQUIRED (Phase 0 gate)
+## 3. Type choice (resolved)
 
-Vendored today: Archivo **800 only** + Space Mono 400/700
-(`app/ui/assets/fonts/`). No other weights exist locally.
-
-- **Option A — Space Mono body, larger.** Keep vendored files exactly.
-  Body becomes Space Mono 16/26 (from 14/21), titles Space Mono 700.
-  Zero new assets, zero licence work. Trade-off: mono everything remains
-  denser/less calm for long guidance text; hierarchy stays size-only.
-- **Option B — Archivo for reading, Space Mono for data/labels.**
-  Body/headlines in Archivo humanist sans; Space Mono reserved for data,
-  numbers, paths, labels. **Requires newly vendored Archivo 400/600
-  (and 700) woff2 files**, committed locally with OFL texts before Phase 1
-  — sourcing those files needs explicit owner approval (build-time
-  download + vendoring; still no runtime/external fonts). Trade-off:
-  best readability/Apple-like calm; one asset-adding step up front.
-
-Recommendation: **B if the owner approves vendoring the extra weights;
-otherwise A** (never fake B with Archivo 800 body — 800 everywhere would
-be louder than mono). Mockups in the scratch folder toggle A/B live.
+Owner approved vendoring new weights and a premium UI face. **Geist variable**
+(100–900, latin + latin-ext woff2, OFL) now carries all UI text; IBM Plex Mono
+remains for logs/code/paths and Archivo 800 only for the brand wordmark.
 
 ## 4. Layout & shell
 

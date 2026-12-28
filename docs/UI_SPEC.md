@@ -37,6 +37,7 @@ Current semantic maps live in `app/ui/tokens.css`; pairs are enforced by
 | `accent` | `#ff837b` | `#2b5fae` | light keeps palette blue; dark uses warm coral (no blue accent) |
 | `accent-strong` / hover | `#ef3403` / `#ff9a93` | `#2456a6` / `#2456a6` | |
 | `accent-soft` | `#ffa29c` | `#7bb0fe` | hero/tint/gradient partner |
+| `hero-wordmark-a/b/c` | `#ffffff` / `#ffffff` / `#b5b2c4` | `#12357a` / `#17408a` / `#5b8fdc` | hero shimmer gradient; light is ocean blue over the waves |
 | `accent-text` | `#ff9b95` | `#2456a6` | links + accent labels |
 | `success` | `#5fd3a0` | `#187a54` | always paired with word/icon |
 | `warning` | `#fef94f` | `#8a6f00` | palette lemon in dark |
@@ -74,8 +75,13 @@ everywhere; eyebrows stay 12px muted sentence case, not caps. Paragraphs
   panels use sunken fill + divider, not nested `.card` (V-15).
 - Motion: 120–200ms ease-out for state changes; entrances ≤200ms;
   `prefers-reduced-motion` disables loops (shimmer/wave/dot-matrix keep
-  their existing reduced behaviour). No motion >200ms except the retained
-  ambient brand loops (wordmark shimmer, wave tide, dot-matrix loader).
+  their existing reduced behaviour) and skips view transitions. No motion
+  >200ms except the retained ambient brand loops (wordmark shimmer, wave
+  tide, dot-matrix loader) and the 480ms circular theme reveal. Route
+  changes use named View Transitions (`app-view`, 220ms fade+rise); nav
+  uses a sliding pill; cards get a pointer-follow spotlight; native
+  `<details>` eases open (`interpolate-size`, 200ms). All are progressive
+  enhancements and honour both reduced-motion paths.
 - Z-index: `content 0 < sticky chrome 10 < toast 40 < dialog 50 < skip-link 60 < tooltip 70`.
   (Current toast 10 / modal default / info 20 are replaced by this table.)
 

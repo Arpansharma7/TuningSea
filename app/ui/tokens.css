@@ -227,10 +227,12 @@
   --elevation-pop: var(--shadow-menu);
   --elevation-dialog: var(--shadow-dialog);
 
+  /* Ocean-blue wordmark over the light waves (replaces near-black so the
+     hero reads as one blue composition, not black type on blue). */
   --wave-deep: #f4f4f7;
-  --hero-wordmark-a: #292831;
-  --hero-wordmark-b: #292831;
-  --hero-wordmark-c: #5d5b6b;
+  --hero-wordmark-a: #12357a;
+  --hero-wordmark-b: #17408a;
+  --hero-wordmark-c: #5b8fdc;
   --grain-opacity: 0;
 }
 

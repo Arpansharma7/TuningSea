@@ -929,3 +929,40 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
   }
 });
 
+test('UI fluid polish: light hero wordmark is ocean blue + motion components wired', () => {
+  const uiDir = path.join(desktopRoot, 'ui');
+  const tokens = fs.readFileSync(path.join(uiDir, 'tokens.css'), 'utf8');
+  const lightBlock = tokens.slice(tokens.indexOf('LIGHT map'));
+  const heroA = /--hero-wordmark-a:\s*(#[0-9a-f]{6})/i.exec(lightBlock);
+  const heroB = /--hero-wordmark-b:\s*(#[0-9a-f]{6})/i.exec(lightBlock);
+  assert.ok(heroA && heroB, 'light hero wordmark tokens present');
+  const lum = (hex) => {
+    const h = hex.replace('#', '');
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  for (const tok of [heroA[1], heroB[1]]) {
+    const r = parseInt(tok.slice(1, 3), 16);
+    const g = parseInt(tok.slice(3, 5), 16);
+    const b = parseInt(tok.slice(5, 7), 16);
+    assert.ok(b > r + 40 && b > g + 20, `light hero token ${tok} is blue, not black`);
+    assert.ok(ratio(tok, '#93bffd') >= 3, `light hero token ${tok} meets 3:1 on the light wave`);
+  }
+
+  const css = fs.readFileSync(path.join(uiDir, 'styles.css'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(uiDir, 'app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8');
+  assert.ok(html.includes('class="nav-pill"') && css.includes('--nav-pill-y'), 'sliding nav indicator present');
+  assert.ok(appSrc.includes('syncNavPill') && appSrc.includes('markNav'), 'nav pill follows the active route');
+  assert.ok(appSrc.includes('document.startViewTransition') && css.includes('::view-transition-new(app-view)'), 'route view transitions wired');
+  assert.ok(appSrc.includes('toggleThemeWithReveal') && css.includes('ts-theme-reveal'), 'circular theme reveal wired');
+  assert.ok(appSrc.includes('initSpotlight') && css.includes('--spot-x'), 'pointer spotlight wired');
+  assert.ok(css.includes('details.details::details-content'), 'details accordion easing present');
+  assert.ok(appSrc.includes('prefersReducedMotion') && css.includes('prefers-reduced-motion: reduce') && css.includes('html.reduce-motion'), 'reduced motion honoured');
+});
+

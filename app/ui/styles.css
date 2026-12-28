@@ -3456,3 +3456,131 @@ dialog.modal::backdrop { backdrop-filter: blur(2px); }
   border-color: transparent;
   background: var(--success-bg);
 }
+
+/* ============================================================================
+   54. Fluid motion and new components (2026-12-29).
+   Restrained, purposeful motion researched from current UI patterns:
+   - shared-element view transitions between routes and a circular theme reveal
+     (native View Transitions API, progressive enhancement);
+   - a sliding navigation pill that travels between rail items;
+   - pointer-follow spotlight on content cards (CSS vars written per rAF);
+   - smooth native <details> expansion.
+   Everything degrades cleanly and honours prefers-reduced-motion and the app's
+   Reduce motion setting. Colour is tokens/color-mix only.
+   ============================================================================ */
+
+/* 54a. Light hero wordmark fallback colour (gradient shimmer paints over it). */
+[data-theme="light"] .hero-wordmark-card .chrome-word { color: var(--hero-wordmark-b); }
+
+/* 54b. Sliding navigation indicator: one pill travels between items instead
+   of each item flashing its own background. Desktop rail only; the compact
+   bottom bar on phones keeps the per-item state. */
+.nav-pill {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: var(--nav-pill-h, 0px);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  box-shadow: inset 3px 0 0 var(--accent);
+  pointer-events: none;
+  z-index: 0;
+  transform: translateY(var(--nav-pill-y, 0px));
+}
+@media (min-width: 769px) {
+  .nav-pill { display: block; }
+  .nav-pill.is-ready {
+    transition: transform var(--motion-normal) var(--ease-smooth),
+      height var(--motion-normal) var(--ease-smooth);
+  }
+  .sidebar > .nav-item,
+  .sidebar > .brand,
+  .sidebar > .nav-bottom { position: relative; z-index: 1; }
+  .sidebar > .nav-item.active,
+  .sidebar > .nav-item.active:hover {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+/* 54c. Route view transitions: only #view is named, and only while a route
+   change is running, so theme reveals can still capture the full page. */
+html.route-transition main#view { view-transition-name: app-view; }
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.route-transition::view-transition-group(app-view) { animation: none; }
+html.route-transition::view-transition-old(app-view) {
+  animation: ts-view-out 120ms var(--ease-standard) both;
+}
+html.route-transition::view-transition-new(app-view) {
+  animation: ts-view-in 220ms var(--ease-smooth) both;
+}
+@keyframes ts-view-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes ts-view-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 54d. Circular theme reveal: the incoming theme expands from the switch. */
+html.theme-reveal::view-transition-old(root) { z-index: 1; }
+html.theme-reveal::view-transition-new(root) {
+  z-index: 2;
+  animation: ts-theme-reveal 480ms var(--ease-smooth) both;
+}
+@keyframes ts-theme-reveal {
+  from { clip-path: circle(0px at var(--reveal-x, 50%) var(--reveal-y, 50%)); }
+  to { clip-path: circle(var(--reveal-r, 150vmax) at var(--reveal-x, 50%) var(--reveal-y, 50%)); }
+}
+
+/* 54e. Card spotlight: a quiet accent glow follows the pointer across cards
+   (the hero keeps its own shader light). Defaults to the card centre. */
+@media (hover: hover) and (pointer: fine) {
+  .card:not(.hero-wordmark-card):hover {
+    background-image: radial-gradient(360px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      color-mix(in srgb, var(--accent) 8%, transparent),
+      transparent 68%);
+  }
+}
+
+/* 54f. Native <details> panels ease open instead of snapping. */
+@supports (interpolate-size: allow-keywords) {
+  html { interpolate-size: allow-keywords; }
+  details.details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: block-size var(--motion-normal) var(--ease-smooth),
+      opacity var(--motion-fast) var(--ease-standard),
+      content-visibility var(--motion-normal) allow-discrete;
+  }
+  details.details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+
+/* 54g. Reduced motion: no travel, no reveal, no spotlight, no accordion easing. */
+@media (prefers-reduced-motion: reduce) {
+  .nav-pill.is-ready { transition: none; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+  .card:not(.hero-wordmark-card):hover { background-image: none; }
+  details.details::details-content { transition: none; }
+}
+html.reduce-motion .nav-pill.is-ready { transition: none; }
+html.reduce-motion::view-transition-group(*),
+html.reduce-motion::view-transition-old(*),
+html.reduce-motion::view-transition-new(*) { animation: none !important; }
+html.reduce-motion .card:not(.hero-wordmark-card):hover { background-image: none; }
+html.reduce-motion details.details::details-content { transition: none; }

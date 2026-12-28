@@ -15,6 +15,25 @@ window.TS = window.TS || {};
     try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; }
   })();
   let tooNewMessage = null;
+  let routeTransitionSeq = 0;
+  let themeRevealSeq = 0;
+
+  function prefersReducedMotion() {
+    return document.documentElement.classList.contains('reduce-motion')
+      || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function syncNavPill() {
+    const pill = h.$('.nav-pill');
+    if (!pill) return;
+    const active = h.$('.nav-item.active');
+    if (!active) { pill.classList.remove('is-ready'); return; }
+    pill.style.setProperty('--nav-pill-y', `${active.offsetTop}px`);
+    pill.style.setProperty('--nav-pill-h', `${active.offsetHeight}px`);
+    if (!pill.classList.contains('is-ready')) {
+      requestAnimationFrame(() => pill.classList.add('is-ready'));
+    }
+  }
 
   function markNav() {
     h.$$('.nav-item').forEach((n) => {
@@ -22,6 +41,7 @@ window.TS = window.TS || {};
       n.classList.toggle('active', active);
       if (active) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current');
     });
+    syncNavPill();
   }
 
   function renderRecovery(message) {
@@ -77,8 +97,85 @@ window.TS = window.TS || {};
   }
 
   function navigate(route) {
-    render(route);
+    const root = document.documentElement;
+    if (document.startViewTransition && !prefersReducedMotion()) {
+      const seq = ++routeTransitionSeq;
+      const finish = () => { if (seq === routeTransitionSeq) root.classList.remove('route-transition'); };
+      root.classList.add('route-transition');
+      try {
+        const transition = document.startViewTransition(() => render(route));
+        if (transition && transition.finished && typeof transition.finished.then === 'function') {
+          transition.finished.then(finish, finish);
+        } else {
+          finish();
+        }
+      } catch {
+        finish();
+        render(route);
+      }
+    } else {
+      render(route);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Circular reveal from the theme switch (View Transitions API, progressive).
+  function toggleThemeWithReveal(origin) {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    const apply = () => window.TS.settings.setTheme(next);
+    if (!document.startViewTransition || prefersReducedMotion() || !origin) { apply(); return; }
+    const rect = origin.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+    const root = document.documentElement;
+    root.style.setProperty('--reveal-x', `${x}px`);
+    root.style.setProperty('--reveal-y', `${y}px`);
+    root.style.setProperty('--reveal-r', `${Math.ceil(radius)}px`);
+    const seq = ++themeRevealSeq;
+    const finish = () => { if (seq === themeRevealSeq) root.classList.remove('theme-reveal'); };
+    root.classList.add('theme-reveal');
+    try {
+      const transition = document.startViewTransition(apply);
+      if (transition && transition.finished && typeof transition.finished.then === 'function') {
+        transition.finished.then(finish, finish);
+      } else {
+        finish();
+      }
+    } catch {
+      finish();
+      apply();
+    }
+  }
+
+  // Pointer-follow spotlight on cards: writes CSS vars directly per animation
+  // frame (no re-render), delegated on the persistent #view host.
+  function initSpotlight() {
+    const view = h.$('#view');
+    if (!view) return;
+    let frame = 0;
+    let pending = null;
+    view.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' || prefersReducedMotion()) return;
+      const card = e.target && e.target.closest
+        ? e.target.closest('.card:not(.hero-wordmark-card)')
+        : null;
+      if (!card) return;
+      pending = { card, x: e.clientX, y: e.clientY };
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!pending) return;
+        const { card: target, x, y } = pending;
+        pending = null;
+        const rect = target.getBoundingClientRect();
+        target.style.setProperty('--spot-x', `${Math.round(x - rect.left)}px`);
+        target.style.setProperty('--spot-y', `${Math.round(y - rect.top)}px`);
+      });
+    });
   }
 
   async function initMode() {
@@ -448,8 +545,7 @@ window.TS = window.TS || {};
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
     if (action === 'machine-details-toggle') { window.TS.machine.toggleDetails(actionEl); return; }
     if (action === 'theme-switch') {
-      const light = document.documentElement.dataset.theme === 'light';
-      window.TS.settings.setTheme(light ? 'dark' : 'light');
+      toggleThemeWithReveal(actionEl);
       return;
     }
     if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }
@@ -631,6 +727,8 @@ window.TS = window.TS || {};
       }
     });
     fillBootCopy();
+    initSpotlight();
+    window.addEventListener('resize', syncNavPill);
     void bootGate();
   });
 })();

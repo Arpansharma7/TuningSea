@@ -961,7 +961,7 @@ test('UI fluid polish: light hero wordmark is ocean blue + motion components wir
   assert.ok(appSrc.includes('syncNavPill') && appSrc.includes('markNav'), 'nav pill follows the active route');
   assert.ok(appSrc.includes('document.startViewTransition') && css.includes('::view-transition-new(app-view)'), 'route view transitions wired');
   assert.ok(appSrc.includes('toggleThemeWithReveal') && css.includes('ts-theme-reveal'), 'circular theme reveal wired');
-  assert.ok(appSrc.includes('initSpotlight') && css.includes('--spot-x'), 'pointer spotlight wired');
+  assert.ok(!appSrc.includes('initSpotlight') && !css.includes('--spot-x'), 'pointer spotlight removed');
   assert.ok(css.includes('details.details::details-content'), 'details accordion easing present');
   assert.ok(appSrc.includes('prefersReducedMotion') && css.includes('prefers-reduced-motion: reduce') && css.includes('html.reduce-motion'), 'reduced motion honoured');
 });

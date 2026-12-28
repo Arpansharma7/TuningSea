@@ -173,7 +173,7 @@ function startBackend() {
       backendTooNew = true;
       emitToRenderer('ts:event', {
         type: 'backend_too_new',
-        message: 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.',
+        message: 'This data was made by a newer TuningSea. Nothing was changed.',
       });
     }
   });

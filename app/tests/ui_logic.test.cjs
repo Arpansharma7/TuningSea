@@ -682,7 +682,7 @@ test('AUDIT-08: re-selecting the selected library model clears nothing and does 
 
 test('AUDIT-08: active Selected button renders disabled', () => {
   const librarySrc = fs.readFileSync(path.join(UI, 'library.js'), 'utf8');
-  assert.ok(librarySrc.includes("i.run_id === state.selectedRunId ? 'In use' : 'Use this model'"), 'selected label present');
+  assert.ok(librarySrc.includes("i.run_id === state.selectedRunId ? 'In use' : 'Ask'"), 'selected label present');
   assert.ok(/selectedRunId[^)]*,\s*true\)/.test(librarySrc) || librarySrc.includes('state.selectedRunId)'), 'selected button passes a disabled flag');
 });
 

@@ -79,8 +79,11 @@ everywhere; eyebrows stay 12px muted sentence case, not caps. Paragraphs
   >200ms except the retained ambient brand loops (wordmark shimmer, wave
   tide, dot-matrix loader) and the 480ms circular theme reveal. Route
   changes use named View Transitions (`app-view`, 220ms fade+rise); nav
-  uses a sliding pill; cards get a pointer-follow spotlight; native
-  `<details>` eases open (`interpolate-size`, 200ms). All are progressive
+  uses a sliding pill; native
+  `<details>` eases open (`interpolate-size`, 200ms). Proportion pass
+  (2026-12-29): segmented options 32px, status pills 30px, guided step
+  pills 34px, stepper marks 18px / labels 13px, nav icons 24px / labels
+  13px, small buttons 32px (`--btn-height-sm`). All are progressive
   enhancements and honour both reduced-motion paths.
 - Z-index: `content 0 < sticky chrome 10 < toast 40 < dialog 50 < skip-link 60 < tooltip 70`.
   (Current toast 10 / modal default / info 20 are replaced by this table.)

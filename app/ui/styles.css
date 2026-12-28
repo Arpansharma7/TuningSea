@@ -3458,12 +3458,353 @@ dialog.modal::backdrop { backdrop-filter: blur(2px); }
 }
 
 /* ============================================================================
+   53. Unified button system (compact SaaS product scale, 2026-12-29).
+   Measured product norms: 32-38px heights, 8px radius on action buttons,
+   5px nested radius inside 8px groups, flat token surfaces with no decorative
+   gradients/glows. Pills stay reserved for status badges and step navigation,
+   never for action buttons. Append-only; colour lives in tokens.css.
+   ============================================================================ */
+
+/* 53a. One geometry scale for every standalone action button. */
+.button,
+button.button,
+[data-theme="light"] .button {
+  appearance: none;
+  min-height: var(--btn-height);
+  height: var(--btn-height);
+  padding: 0 var(--btn-pad);
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.005em;
+  line-height: 1;
+  gap: 7px;
+  white-space: nowrap;
+  transform: none;
+  transition: background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.button::after { content: none !important; display: none !important; }
+.button.small,
+.button.btn-sm,
+[data-theme="light"] .button.small,
+[data-theme="light"] .button.btn-sm {
+  min-height: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  padding: 0 var(--btn-pad-sm);
+  border-radius: var(--radius-btn);
+  font-size: var(--text-caption);
+}
+.button.big-action,
+[data-theme="light"] .button.big-action {
+  min-width: 200px;
+  min-height: var(--btn-height-lg);
+  height: var(--btn-height-lg);
+  padding: 0 var(--btn-pad-lg);
+  border-radius: var(--radius-btn);
+  font-size: var(--text-body);
+}
+.button.icon-btn,
+[data-theme="light"] .button.icon-btn {
+  width: var(--btn-height);
+  min-width: var(--btn-height);
+  height: var(--btn-height);
+  min-height: var(--btn-height);
+  padding: 0;
+  border-radius: var(--radius-btn);
+}
+.button.icon-btn.small,
+.button.icon-btn.btn-sm,
+[data-theme="light"] .button.icon-btn.small,
+[data-theme="light"] .button.icon-btn.btn-sm {
+  width: var(--btn-height-sm);
+  min-width: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  min-height: var(--btn-height-sm);
+  border-radius: var(--radius-btn);
+}
+.button .btn-icon { width: 15px; height: 15px; flex: 0 0 15px; }
+.button.icon-btn .btn-icon { width: 17px; height: 17px; flex: 0 0 17px; }
+
+/* 53b. Flat variants: one accent primary, quiet outlined secondary, hairline
+   ghost, tinted danger. No gradient fills, coloured glows or hover lift. */
+.button:hover:not(:disabled),
+[data-theme="light"] .button:hover:not(:disabled) {
+  background-color: transparent;
+  border-color: var(--border);
+  color: var(--text-strong);
+  box-shadow: none;
+  transform: none;
+}
+.button.primary,
+.button.btn-primary,
+[data-theme="light"] .button.primary,
+[data-theme="light"] .button.btn-primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.button.primary:hover:not(:disabled),
+.button.btn-primary:hover:not(:disabled),
+[data-theme="light"] .button.primary:hover:not(:disabled),
+[data-theme="light"] .button.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-contrast);
+}
+.button.secondary,
+.button.btn-secondary,
+[data-theme="light"] .button.secondary,
+[data-theme="light"] .button.btn-secondary {
+  background-color: var(--surface-raised);
+  border-color: var(--control-border);
+  color: var(--text);
+}
+.button.secondary:hover:not(:disabled),
+.button.btn-secondary:hover:not(:disabled),
+[data-theme="light"] .button.secondary:hover:not(:disabled),
+[data-theme="light"] .button.btn-secondary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--surface-raised));
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+.button.ghost,
+.button.btn-ghost,
+[data-theme="light"] .button.ghost,
+[data-theme="light"] .button.btn-ghost {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.button.ghost:hover:not(:disabled),
+.button.btn-ghost:hover:not(:disabled),
+[data-theme="light"] .button.ghost:hover:not(:disabled),
+[data-theme="light"] .button.btn-ghost:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: transparent;
+  color: var(--text-strong);
+}
+.button.danger,
+.button.btn-danger,
+[data-theme="light"] .button.danger,
+[data-theme="light"] .button.btn-danger {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--danger-text);
+}
+.button.danger:hover:not(:disabled),
+.button.btn-danger:hover:not(:disabled),
+[data-theme="light"] .button.danger:hover:not(:disabled),
+[data-theme="light"] .button.btn-danger:hover:not(:disabled) {
+  background-color: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger-text);
+}
+.button:disabled,
+[data-theme="light"] .button:disabled,
+.button:disabled:hover,
+[data-theme="light"] .button:disabled:hover {
+  background-color: var(--surface-sunken);
+  border-color: var(--border-dim);
+  color: var(--text-muted);
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  cursor: not-allowed;
+}
+.button:focus-visible,
+[data-theme="light"] .button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 53c. Button companions share the same height/radius scale. */
+.button.menu-trigger,
+[data-theme="light"] .button.menu-trigger {
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  background-color: transparent;
+  color: var(--text);
+}
+.project-row-actions .button,
+[data-theme="light"] .project-row-actions .button {
+  min-height: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  padding: 0 var(--btn-pad-sm);
+  border-radius: var(--radius-btn);
+  font-size: var(--text-caption);
+}
+.proj-actions > summary,
+[data-theme="light"] .proj-actions > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  padding: 0 var(--btn-pad-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  box-shadow: none;
+  list-style: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+.proj-actions > summary:hover,
+.proj-actions[open] > summary,
+[data-theme="light"] .proj-actions > summary:hover,
+[data-theme="light"] .proj-actions[open] > summary {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text-strong);
+  transform: none;
+}
+.more-actions-btn,
+[data-theme="light"] .more-actions-btn {
+  width: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text-muted);
+}
+.more-actions-btn:hover,
+[data-theme="light"] .more-actions-btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text-strong);
+}
+.theme-toggle,
+[data-theme="light"] .theme-toggle {
+  min-height: var(--btn-height);
+  height: var(--btn-height);
+  padding: 0 var(--btn-pad-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: transparent;
+  font-size: var(--text-caption);
+}
+.theme-toggle:hover,
+[data-theme="light"] .theme-toggle:hover {
+  border-color: var(--control-border);
+  background: var(--surface-raised);
+}
+.menu,
+.proj-actions-menu,
+.more-actions-menu {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+}
+.menu-item,
+.proj-actions-menu .button,
+.more-actions-menu .button {
+  min-height: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  padding: 0 var(--btn-pad-sm);
+  border: 0;
+  border-radius: var(--radius-btn-inner);
+  background: transparent;
+  box-shadow: none;
+  justify-content: flex-start;
+  transform: none;
+}
+.menu-item:hover,
+.proj-actions-menu .button:hover,
+.more-actions-menu .button:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: transparent;
+  transform: none;
+}
+
+/* 53d. Filter groups: 8px outer track, 5px nested items (8 - 3 padding).
+   Active state is a raised surface, not a second accent fill. */
+.segmented,
+.segmented-control {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--surface-sunken);
+  box-shadow: none;
+}
+.segmented-item,
+.segmented-control > button {
+  min-height: 22px;
+  height: 22px;
+  padding: 0 var(--btn-pad-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn-inner);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.segmented-item:hover,
+.segmented-control > button:hover {
+  background: transparent;
+  color: var(--text);
+}
+.segmented-item.active,
+.segmented-item[aria-pressed="true"],
+.segmented-control > button[aria-pressed="true"],
+[data-theme="light"] .segmented-item.active,
+[data-theme="light"] .segmented-item[aria-pressed="true"],
+[data-theme="light"] .segmented-control > button[aria-pressed="true"] {
+  background: var(--surface-raised);
+  border-color: color-mix(in srgb, var(--border) 70%, var(--control-border));
+  color: var(--text-strong);
+  font-weight: var(--weight-semibold);
+  box-shadow: none;
+}
+.segmented-item.active:hover,
+.segmented-item[aria-pressed="true"]:hover,
+.segmented-control > button[aria-pressed="true"]:hover {
+  background: var(--surface-raised);
+  color: var(--text-strong);
+}
+
+/* 53e. Projects filter placement: title + refresh on the header row,
+   Active/Archived segment directly under it, left-aligned over the list so
+   row actions form one clean right-hand column. */
+.projects-list-head { align-items: center; margin-bottom: 10px; }
+.card-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+/* One divider between the filter toolbar and the list (empty or populated). */
+.card-toolbar ~ .empty-state,
+.card-toolbar ~ .project-list .project-row:first-child { border-top: 0; }
+
+/* ============================================================================
    54. Fluid motion and new components (2026-12-29).
    Restrained, purposeful motion researched from current UI patterns:
    - shared-element view transitions between routes and a circular theme reveal
      (native View Transitions API, progressive enhancement);
    - a sliding navigation pill that travels between rail items;
-   - pointer-follow spotlight on content cards (CSS vars written per rAF);
    - smooth native <details> expansion.
    Everything degrades cleanly and honours prefers-reduced-motion and the app's
    Reduce motion setting. Colour is tokens/color-mix only.
@@ -3542,16 +3883,6 @@ html.theme-reveal::view-transition-new(root) {
   to { clip-path: circle(var(--reveal-r, 150vmax) at var(--reveal-x, 50%) var(--reveal-y, 50%)); }
 }
 
-/* 54e. Card spotlight: a quiet accent glow follows the pointer across cards
-   (the hero keeps its own shader light). Defaults to the card centre. */
-@media (hover: hover) and (pointer: fine) {
-  .card:not(.hero-wordmark-card):hover {
-    background-image: radial-gradient(360px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-      color-mix(in srgb, var(--accent) 8%, transparent),
-      transparent 68%);
-  }
-}
-
 /* 54f. Native <details> panels ease open instead of snapping. */
 @supports (interpolate-size: allow-keywords) {
   html { interpolate-size: allow-keywords; }
@@ -3569,18 +3900,48 @@ html.theme-reveal::view-transition-new(root) {
   }
 }
 
-/* 54g. Reduced motion: no travel, no reveal, no spotlight, no accordion easing. */
+/* 54g. Reduced motion: no travel, no reveal, no accordion easing. */
 @media (prefers-reduced-motion: reduce) {
   .nav-pill.is-ready { transition: none; }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) { animation: none !important; }
-  .card:not(.hero-wordmark-card):hover { background-image: none; }
   details.details::details-content { transition: none; }
 }
 html.reduce-motion .nav-pill.is-ready { transition: none; }
 html.reduce-motion::view-transition-group(*),
 html.reduce-motion::view-transition-old(*),
 html.reduce-motion::view-transition-new(*) { animation: none !important; }
-html.reduce-motion .card:not(.hero-wordmark-card):hover { background-image: none; }
 html.reduce-motion details.details::details-content { transition: none; }
+
+/* ============================================================================
+   55. Proportion pass: larger options that read too small (2026-12-29).
+   Research: 48dp/44pt touch targets, consistent control heights.
+   Segmented options grow 22->32px, status pills 24->30px, guided step
+   pills 28->34px, stepper marks 16->18px, stepper labels 12->13px,
+   nav icons 22->24px and nav labels 12->13px.
+   ============================================================================ */
+
+/* 55a. Segmented control options: one uniform, roomier height. */
+.segmented-item,
+.segmented-item.active,
+.segmented-item[aria-pressed="true"],
+.segmented-control > button,
+.segmented-control > button[aria-pressed="true"] {
+  min-height: 32px;
+  height: 32px;
+}
+
+/* 55b. Status pills: taller so labels never clip. */
+.status-pill { min-height: 30px; }
+
+/* 55c. Guided step pills: roomier, still compact. */
+.steps .step { min-height: 34px; }
+
+/* 55d. Stepper marks and labels. */
+.stepper-mark { width: 18px; height: 18px; }
+.stepper-label { font-size: 13px; }
+
+/* 55e. Nav rail: slightly larger icons and labels. */
+.nav-item svg { width: 24px; height: 24px; }
+.nav-item span { font-size: 13px; }

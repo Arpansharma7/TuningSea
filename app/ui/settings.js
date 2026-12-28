@@ -133,29 +133,29 @@ window.TS = window.TS || {};
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
     const storageDirty = Boolean(state._storageDirty);
     return `<div class="page settings-page">
-      ${h.pageHead('App preferences', 'Settings', 'This computer and local storage.')}
+      ${h.pageHead('App preferences', 'Settings', '')}
       <div class="grid">
         <section class="card span-8">
           <div class="settings-list">
           <div class="setting-row">
-            <div><div class="item-title">Mode</div><div class="muted">Step-by-step or full controls.</div></div>
+            <div><div class="item-title">Mode</div></div>
             ${h.segmented([
               { value: 'simple', label: 'Guided', action: 'mode-simple' },
               { value: 'advanced', label: 'Advanced', action: 'mode-advanced' },
             ], mode, null, { label: 'Mode' })}
           </div>
           <div class="setting-row">
-            <div><div class="item-title">Appearance</div><div class="muted">Choose a look.</div></div>
+            <div><div class="item-title">Appearance</div></div>
             <span>${themeSwitch}</span>
           </div>
           ${mode === 'simple' ? `<div class="setting-row">
-            <div><div class="item-title">When TuningSea opens</div><div class="muted">Show on launch.</div></div>
+            <div><div class="item-title">When TuningSea opens</div></div>
             ${h.segmented([
               { value: 'projects', label: 'Projects', action: 'start-route-projects' },
               { value: 'guided', label: 'Guided', action: 'start-route-guided' },
             ], startRoute, null, { label: 'When TuningSea opens' })}
           </div>
-          <div class="setting-row"><div><div class="item-title">Reduce motion</div><div class="muted">Turn off animated effects.</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
+          <div class="setting-row"><div><div class="item-title">Reduce motion</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
           </div>
           ${mode === 'advanced' ? `<div class="label stack-4">Privacy and reliability</div>
           ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}

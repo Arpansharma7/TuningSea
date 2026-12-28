@@ -188,7 +188,7 @@ window.TS = window.TS || {};
       completed
         ? window.TS.evaluation.guidedTryHtml(job)
         : `<section class="card span-12">
-            <p class="muted">${h.esc(job ? (S.tryBody || '') : (S.tryNoRun || 'Train a model first, then come back here to try it.'))}</p>
+            <p class="muted">${h.esc(job ? (S.tryBody || '') : (S.tryNoRun || 'Train a model first.'))}</p>
             ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}
           </section>`);
     h.finishRender(view);
@@ -224,7 +224,7 @@ window.TS = window.TS || {};
             ${h.button(S.saveCopyButton || 'Save a copy of my model', `library-export:adapter:${item.run_id}`, 'big-action')}
             ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'ghost')}`}
         ` : `
-          <p class="muted">${h.esc(S.saveNeedRun || 'Train a model first, then come back here to save it.')}</p>
+          <p class="muted">${h.esc(S.saveNeedRun || 'Train a model first.')}</p>
           ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}`}
       </section>`);
     h.finishRender(view);

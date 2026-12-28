@@ -264,8 +264,9 @@ window.TS = window.TS || {};
   }
 
   function listSectionHtml() {
-    const head = `<div class="card-head"><h2>${esc(P().listTitle || 'Your projects')}</h2>
-      <span class="card-head-tools">${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${segmentHtml()} ${h.iconButton(P().refresh || 'Refresh', 'project-refresh', 'refresh', 'secondary small', state.loading)}</span></div>`;
+    const head = `<div class="card-head projects-list-head"><h2>${esc(P().listTitle || 'Your projects')}</h2>
+      <span class="card-head-tools">${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${h.iconButton(P().refresh || 'Refresh', 'project-refresh', 'refresh', 'secondary small', state.loading)}</span></div>
+      <div class="card-toolbar">${segmentHtml()}</div>`;
     const notice = state.notice
       ? `<div class="ts-banner notice-banner" role="status"><span>${esc(state.notice)}</span>${h.button('Dismiss', 'project-notice-close', 'ghost small')}</div>`
       : '';

@@ -151,33 +151,6 @@ window.TS = window.TS || {};
     }
   }
 
-  // Pointer-follow spotlight on cards: writes CSS vars directly per animation
-  // frame (no re-render), delegated on the persistent #view host.
-  function initSpotlight() {
-    const view = h.$('#view');
-    if (!view) return;
-    let frame = 0;
-    let pending = null;
-    view.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch' || prefersReducedMotion()) return;
-      const card = e.target && e.target.closest
-        ? e.target.closest('.card:not(.hero-wordmark-card)')
-        : null;
-      if (!card) return;
-      pending = { card, x: e.clientX, y: e.clientY };
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (!pending) return;
-        const { card: target, x, y } = pending;
-        pending = null;
-        const rect = target.getBoundingClientRect();
-        target.style.setProperty('--spot-x', `${Math.round(x - rect.left)}px`);
-        target.style.setProperty('--spot-y', `${Math.round(y - rect.top)}px`);
-      });
-    });
-  }
-
   async function initMode() {
     try {
       const res = await api.getSettings();
@@ -686,7 +659,7 @@ window.TS = window.TS || {};
         return;
       }
       if (payload && payload.type === 'backend_exit' && payload.tooNew) {
-        tooNewMessage = h.simple().tooNewBody || 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.';
+        tooNewMessage = h.simple().tooNewBody || 'This data was made by a newer TuningSea. Nothing was changed.';
         dismissBoot();
         render(currentRoute);
         return;
@@ -727,7 +700,6 @@ window.TS = window.TS || {};
       }
     });
     fillBootCopy();
-    initSpotlight();
     window.addEventListener('resize', syncNavPill);
     void bootGate();
   });

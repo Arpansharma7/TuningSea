@@ -350,7 +350,7 @@ window.TS = window.TS || {};
     const tools = state.datasetsLoaded && state.selectedStem
       ? h.iconTextButton(V.measureAgain || 'Measure again', 'dataset-refresh', 'refresh', 'ghost small')
       : '';
-    const head = `<div class="card-head insight-head"><div><div class="label">${h.esc(V.title || '')}</div><h2>${h.esc(V.subtitle || '')}</h2></div><div class="insight-tools">${tools}</div></div>`;
+    const head = `<div class="card-head insight-head"><div><div class="label">Datasets</div><h2>Insights</h2></div><div class="insight-tools">${tools}</div></div>`;
     let body = '';
     if (state.datasetsError) {
       body = `<div class="error-card" role="alert"><p>${h.esc(V.listFailed || '')}</p>${h.button(V.tryAgain || 'Try again', 'dataset-refresh', 'small')}</div>`;
@@ -644,15 +644,11 @@ window.TS = window.TS || {};
     const importCard = compact
       ? (state.showImport ? importCardHtml('span-12', false) : '')
       : (loaded ? importCardHtml('span-8', true) : '');
-    const qualityCard = compact ? '' : `<section class="card">
-          <div class="label">Data quality</div>
-          <p class="muted">Import a file to see quality checks.</p>
-        </section>`;
+
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training data', 'Data', 'Add examples. Files are checked before import.', action)}
+      ${h.pageHead('Training data', 'Data', '', action)}
       <div class="grid">
         ${importCard}
-        ${qualityCard}
         ${showInsights ? insightsHtml() : ''}
       </div>
     </div>`;

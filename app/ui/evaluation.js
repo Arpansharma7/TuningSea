@@ -133,7 +133,7 @@ window.TS = window.TS || {};
     const S = h.simple();
     if (!run) {
       return `<section class="card span-12"><h1>${esc(S.tryTitle || 'Try it')}</h1>
-        <p class="muted">${esc(S.tryNoRun || 'Train a model first, then come back here to try it.')}</p>
+        <p class="muted">${esc(S.tryNoRun || 'Train a model first.')}</p>
         ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}</section>`;
     }
     return `<section class="card span-12">

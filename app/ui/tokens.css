@@ -95,6 +95,17 @@
   --r-control: var(--radius-control);
   --r-card: var(--radius-card);
 
+  /* Button geometry: product scale (32/34/38px heights, 8px radius);
+     nested items use outer radius minus padding (8 - 3 = 5px). */
+  --radius-btn: 8px;
+  --radius-btn-inner: 5px;
+  --btn-height: 34px;
+  --btn-height-sm: 32px;
+  --btn-height-lg: 38px;
+  --btn-pad: 14px;
+  --btn-pad-sm: 10px;
+  --btn-pad-lg: 20px;
+
   /* Control height and layout constants. */
   --control-height: 40px;
   --sidebar-width: 88px;

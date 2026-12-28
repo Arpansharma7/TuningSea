@@ -62,7 +62,7 @@ One installer. The heavy GPU components download on first launch, with resumable
 
 ## Download
 
-***Early access about to start***
+***Early access started***
 
 ### Requirements
 

@@ -622,7 +622,7 @@ window.TS = window.TS || {};
     const firstRow = showRun ? jobSection + detailsSection : formSection + computerSection;
     const topAction = showRun ? h.button('New run', 'train-new-run') : (state.job && state.showNewRunForm ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Start, follow, and resume training.', topAction)}
+      ${h.pageHead('Training', 'Runs', '', topAction)}
       <div class="grid">
         ${firstRow}
         ${showRun ? richDetail + logSection : ''}

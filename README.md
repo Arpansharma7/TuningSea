@@ -1,6 +1,6 @@
 <div align="center">
 
-# TuningSea Studio <img src="docs/images/logo.png" alt="TuningSea Studio" width="30" />
+# TuningSea Studio <img src="docs/images/logo.png" alt="TuningSea Studio" width="20" />
 
 **Train an AI model on your own data. On your own PC. No terminal.**
 

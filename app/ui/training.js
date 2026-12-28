@@ -519,7 +519,7 @@ window.TS = window.TS || {};
   function computerSectionHtml(gpu) {
     const hw = window.TS.machine && window.TS.machine.state ? window.TS.machine.state.hardware : null;
     if (hw && window.TS.machine && typeof window.TS.machine.machineSense === 'function') {
-      return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, true, true, { id: 'machine-card', className: 'span-4' });
+      return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, false, true, { id: 'machine-card', className: 'span-4' });
     }
     return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2>Your computer</h2></div>
           ${gpu ? `<p class="muted">${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</p>` : '<p class="muted">Hardware unavailable.</p>'}
@@ -618,9 +618,12 @@ window.TS = window.TS || {};
     const goingOn = Boolean(state.job && (RUNNING.includes(state.job.status) || ['paused', 'interrupted', 'stopped', 'stopping'].includes(state.job.status)));
     const clickedRun = Boolean(state.job && window.TS.history && window.TS.history.state && window.TS.history.state.detail
       && Number(window.TS.history.state.detail.id) === Number(state.job.id));
-    const showRun = Boolean(state.job && (goingOn || clickedRun) && !state.showNewRunForm);
+    // Show the current job by default in every state; "New run" toggles the form.
+    const showRun = Boolean(state.job && !state.showNewRunForm);
     const firstRow = showRun ? jobSection + detailsSection : formSection + computerSection;
-    const topAction = showRun ? h.button('New run', 'train-new-run') : (state.job && state.showNewRunForm ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
+    const topAction = showRun
+      ? h.button('New run', 'train-new-run')
+      : (state.job ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
       ${h.pageHead('Training', 'Runs', '', topAction)}
       <div class="grid">

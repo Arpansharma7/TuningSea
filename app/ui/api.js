@@ -66,6 +66,7 @@ W.TS = W.TS || {};
     importDataset(path) { const desktop = bridge(); return desktop ? desktop.importDataset(path) : unavailable(); },
     datasets() { const desktop = bridge(); return desktop && typeof desktop.datasets === 'function' ? desktop.datasets() : unavailable(); },
     datasetStats(stem) { const desktop = bridge(); return desktop && typeof desktop.datasetStats === 'function' ? desktop.datasetStats(stem) : unavailable(); },
+    deleteDataset(stem) { const desktop = bridge(); return desktop && typeof desktop.deleteDataset === 'function' ? desktop.deleteDataset(stem) : unavailable(); },
     pathForFile(file) { const desktop = bridge(); return desktop && typeof desktop.pathForFile === 'function' ? desktop.pathForFile(file) : ''; },
     models() { const desktop = bridge(); return desktop ? desktop.models() : unavailable(); },
     recommendModels(tier, vramGb) { const desktop = bridge(); return desktop ? desktop.recommendModels(tier, vramGb) : unavailable(); },

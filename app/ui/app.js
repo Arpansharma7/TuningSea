@@ -291,7 +291,12 @@ window.TS = window.TS || {};
       if (except && wrap === except) return;
       const panel = wrap.querySelector('.menu');
       const trigger = wrap.querySelector('.menu-trigger');
-      if (panel) panel.hidden = true;
+      if (panel) {
+        panel.classList.remove('menu-visible');
+        const hide = () => { if (!panel.classList.contains('menu-visible')) panel.hidden = true; panel.removeEventListener('transitionend', hide); };
+        panel.addEventListener('transitionend', hide, { once: true });
+        setTimeout(hide, 180);
+      }
       if (trigger) trigger.setAttribute('aria-expanded', 'false');
       wrap.classList.remove('menu-open', 'menu-up');
     });
@@ -304,15 +309,23 @@ window.TS = window.TS || {};
     const opening = panel ? panel.hidden : false;
     closeMenus(wrap);
     if (!panel) return;
-    panel.hidden = !opening;
-    wrap.classList.toggle('menu-open', opening);
-    trigger.setAttribute('aria-expanded', String(opening));
     if (opening) {
-      // Flip upward when the menu would be clipped by the viewport bottom.
+      panel.hidden = false;
+      wrap.classList.add('menu-open');
+      trigger.setAttribute('aria-expanded', 'true');
       wrap.classList.remove('menu-up');
+      panel.classList.remove('menu-visible');
       const rect = panel.getBoundingClientRect();
       const vh = window.innerHeight || document.documentElement.clientHeight || 0;
       if (rect.bottom > vh - 8 && rect.top > rect.height + 8) wrap.classList.add('menu-up');
+      requestAnimationFrame(() => { panel.classList.add('menu-visible'); });
+    } else {
+      panel.classList.remove('menu-visible');
+      trigger.setAttribute('aria-expanded', 'false');
+      wrap.classList.remove('menu-open', 'menu-up');
+      const hide = () => { if (!panel.classList.contains('menu-visible')) panel.hidden = true; panel.removeEventListener('transitionend', hide); };
+      panel.addEventListener('transitionend', hide, { once: true });
+      setTimeout(hide, 180);
     }
   }
 
@@ -496,6 +509,16 @@ window.TS = window.TS || {};
     if (action === 'train-new-run-confirm') { window.TS.training.confirmNewRun(); return; }
     if (action === 'train-new-run-cancel') { window.TS.training.cancelNewRun(); return; }
     if (action === 'train-back-to-run') { window.TS.training.backToRun(); return; }
+    if (action && action.startsWith('run-rename:')) {
+      const id = action.slice('run-rename:'.length);
+      const cur = (window.TS.h && window.TS.h.runName) ? window.TS.h.runName(id) : '';
+      const next = window.prompt('Name this run (leave empty to clear):', cur);
+      if (next !== null && window.TS.h && window.TS.h.setRunName) {
+        window.TS.h.setRunName(id, next);
+        render(currentRoute);
+      }
+      return;
+    }
     if (action === 'train-pause') { window.TS.training.pause(); return; }
     if (action === 'train-stop') { window.TS.training.stop(); return; }
     if (action === 'train-resume') { window.TS.training.resume(); return; }
@@ -508,6 +531,7 @@ window.TS = window.TS || {};
     if (action === 'data-import-toggle') { window.TS.data.toggleImport(); return; }
     if (action === 'dataset-refresh') { window.TS.data.refreshInsights(); return; }
     if (action === 'dataset-retry-stats') { window.TS.data.retryStats(); return; }
+    if (action === 'dataset-delete') { window.TS.data.deleteSelected(); return; }
     if (action.startsWith('dataset-select:')) { window.TS.data.selectDataset(action.slice('dataset-select:'.length)); return; }
     if (action.startsWith('dataset-split:')) {
       window.TS.data.state.previewSplit = action.slice('dataset-split:'.length);
@@ -528,9 +552,14 @@ window.TS = window.TS || {};
     if (action === 'settings-keep-last') { window.TS.settings.setKeepCheckpoints(false); return; }
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
     if (action === 'storage-refresh') {
-      window.TS.settings.state.storage = null;
+      const st = window.TS.settings.state;
+      st.storage = null;
+      const el = document.getElementById('settings-storage');
+      if (el) el.innerHTML = '<p class="muted">Loading storage?</p>';
       window.TS.settings.loadStorage().then(() => {
-        if (window.TS.shell.currentRoute() === 'settings') window.TS.settings.renderSettings();
+        if (window.TS.shell.currentRoute() !== 'settings') return;
+        const panel = document.getElementById('settings-storage');
+        if (panel) panel.innerHTML = window.TS.settings.storagePanelHtml();
       });
       return;
     }
@@ -632,6 +661,8 @@ window.TS = window.TS || {};
 
   document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, false);
+    if (e.target && e.target.id === 'dataset-search') window.TS.data.setSearch(e.target.value);
+    if (e.target && e.target.id === 'project-search') window.TS.projects.setSearch(e.target.value);
   });
   document.addEventListener('change', (e) => {
     if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, true);

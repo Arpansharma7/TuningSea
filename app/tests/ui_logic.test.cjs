@@ -518,8 +518,8 @@ test('AUDIT-11: storage copy states exactly what moves and what stays', () => {
   const settingsSrc = fs.readFileSync(path.join(UI, 'settings.js'), 'utf8');
   assert.ok(!settingsSrc.includes('move everything (including those)'), 'no blanket move-everything claim');
   assert.ok(!settingsSrc.includes('Move everything to'), 'confirm dialog must not promise a whole-root move');
-  assert.ok(settingsSrc.includes('moves only the app data folder'), 'separated-root case is called out');
-  assert.ok(settingsSrc.includes('stay where they are'), 'what stays behind is named');
+  assert.ok(settingsSrc.includes('Moves the app data folder'), 'separated-root case is called out');
+  assert.ok(settingsSrc.includes('stays where it is'), 'what stays behind is named');
 
   const debt = fs.readFileSync(path.join(APP, '..', 'docs', 'TECHNICAL_DEBT.md'), 'utf8');
   assert.ok(debt.includes('TD-20'), 'two-root move is tracked');
@@ -544,7 +544,7 @@ test('backups: storage panel shows Database backups line, note and delete state'
   assert.ok(html.includes('Database backups'), 'backups line title');
   assert.ok(html.includes('2 backups'), 'backup count shown');
   assert.ok(html.includes('saved test answers'), 'test-answers note shown');
-  assert.ok(html.includes('never deleted automatically'), 'no-automatic-deletion note shown');
+  assert.ok(html.includes('kept until you delete'), 'no-automatic-deletion note shown');
   assert.ok(/data-action="storage-delete-old-backups"(?![^>]*disabled)/.test(html), 'delete enabled with 2 backups');
 
   loaded.TS.settings.state.storage.categories.database.backups = { count: 1, total_bytes: 200, files: [newest] };

@@ -172,10 +172,10 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   // Projects machine card: open by default, hideable with the toggle (R-065)
   const machineSrc = fs.readFileSync(path.join(ui, 'machine.js'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(ui, 'settings.js'), 'utf8');
-  assert.ok(machineSrc.includes('expanded = true, collapsible = true'), 'machine card opens expanded with a hide toggle by default');
+  assert.ok(machineSrc.includes('expanded = false, collapsible = true'), 'machine card details hidden by default with a hide toggle');
   assert.ok(machineSrc.includes("opening ? 'Hide details' : 'Show details'"), 'toggle reads Hide/Show details in both states');
   assert.ok(machineSrc.includes('!detailsBody.hidden'), 'readiness re-render keeps the open/closed state');
-  assert.ok(settingsSrc.includes('preflight, true, false)'), 'Settings machine card stays expanded without a toggle');
+  assert.ok(settingsSrc.includes('preflight, false, false)'), 'Settings machine card stays compact by default (details hidden)');
   // Projects hero restored (owner request): wordmark + animated wave background.
   assert.ok(screensSrc.includes('hero-wordmark-card') && screensSrc.includes('dhw-dither'), 'hero wordmark/banner present');
   // Waves shader script remains available as classic-script asset (not mounted by Projects hero).

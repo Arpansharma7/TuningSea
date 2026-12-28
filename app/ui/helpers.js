@@ -266,6 +266,21 @@ window.TS = window.TS || {};
     hasRendered = true;
   }
 
+  function runName(id) {
+    try { return String(localStorage.getItem('ts-run-name:' + String(id)) || '').trim(); } catch { return ''; }
+  }
+  function setRunName(id, name) {
+    try {
+      const k = 'ts-run-name:' + String(id);
+      const v = String(name || '').trim();
+      if (v) localStorage.setItem(k, v); else localStorage.removeItem(k);
+    } catch { /* ignore */ }
+  }
+  function runLabel(id, fallback) {
+    const n = runName(id);
+    return n || fallback || ('Run #' + String(id));
+  }
+
   window.TS.h = {
     $, $$, esc, gb, simple,
     applyTheme, tickClock, syncPageTools, toast, openModal, closeModal,
@@ -275,6 +290,7 @@ window.TS = window.TS || {};
     emptyState, loadErrorCard, chart, messageScreen,
     comingSoonButton, dotMatrix,
     bumpGeneration, isStale, finishRender,
+    runName, setRunName, runLabel,
     GB,
   };
 })();

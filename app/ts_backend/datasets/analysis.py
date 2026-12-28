@@ -572,3 +572,41 @@ def analyze_dataset(stem: Any, data_directory: str | Path | None = None) -> dict
         },
         "preview": accumulator.preview,
     }
+
+
+def delete_dataset(stem: str, data_directory: str | Path | None = None) -> dict[str, Any]:
+    """Delete a saved dataset's files (train/validation/held-out/combined) by stem.
+
+    Only files inside the datasets directory that belong to the validated stem
+    are removed. Missing files are ignored; deleting a non-existent dataset is
+    reported as not found so the UI can stay honest.
+    """
+    safe = validate_dataset_stem(stem)
+    if safe is None:
+        raise DatasetImportError("invalid_stem", "Choose a dataset first, then try again.")
+    base = datasets_dir(data_directory).resolve()
+    candidates = [
+        base / f"{safe}.jsonl",
+        base / f"{safe}-train.jsonl",
+        base / f"{safe}-validation.jsonl",
+        base / f"{safe}-held-out.jsonl",
+    ]
+    removed: list[str] = []
+    for path in candidates:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved.parent != base or not resolved.is_file():
+            continue
+        try:
+            resolved.unlink()
+            removed.append(resolved.name)
+        except OSError:
+            # If a file vanished between checks or cannot be removed, keep going
+            # so we remove what we safely can.
+            continue
+    if not removed:
+        # Either never existed or already gone.
+        raise DatasetImportError("not_found", "That dataset could not be found.")
+    return {"stem": safe, "deleted": True, "files_removed": len(removed)}

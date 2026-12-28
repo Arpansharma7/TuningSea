@@ -149,7 +149,7 @@ window.TS = window.TS || {};
       view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
         `<section class="card span-12 message-screen">
           <h1 class="simple-verdict"><span class="light-dot light-${color}" aria-hidden="true"></span>${h.esc(sentence)}</h1>
-          ${ms.graphics_note ? `<p>${h.esc(ms.graphics_note)}</p>` : offer ? `<p>${h.esc(offer)}</p>` : ''}
+          ${offer ? `<p>${h.esc(offer)}</p>` : ''}
           <p class="muted">${h.esc(specs)}</p>
           ${ms.qlora && !ms.qlora.available ? `<div id="runtime-panel">${window.TS.runtime.panelHtml()}</div>` : ''}
           <details class="details"><summary>${h.esc(S.showDetails || 'Show technical details')}</summary>

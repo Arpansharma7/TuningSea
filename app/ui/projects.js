@@ -32,6 +32,7 @@ window.TS = window.TS || {};
     formGoalIndex: 0,
     deleteMode: 'list_only',
     pendingImport: null,
+    search: '',
   };
 
   // Project loading animations stay up at least this long (owner pack):
@@ -263,10 +264,26 @@ window.TS = window.TS || {};
     </div>`;
   }
 
+  function filteredProjects() {
+    const q = String(state.search || '').trim().toLowerCase();
+    const rows = state.projects.slice().sort((a, b) => {
+      const aa = Number(a.id) === Number(state.activeId) ? 1 : 0;
+      const bb = Number(b.id) === Number(state.activeId) ? 1 : 0;
+      if (bb !== aa) return bb - aa; // active project on top
+      return 0; // preserve server order (newest/updated first)
+    }).filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId));
+    if (!q) return rows;
+    return rows.filter((p) => {
+      const hay = [p.name, p.goal, goalLabel(p.goal), p.dataset_stem, p.latest_status]
+        .filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
   function listSectionHtml() {
     const head = `<div class="card-head projects-list-head"><h2>${esc(P().listTitle || 'Your projects')}</h2>
       <span class="card-head-tools">${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${h.iconButton(P().refresh || 'Refresh', 'project-refresh', 'refresh', 'secondary small', state.loading)}</span></div>
-      <div class="card-toolbar">${segmentHtml()}</div>`;
+      <div class="card-toolbar projects-toolbar">${segmentHtml()}<div class="field project-search-field"><label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" placeholder="" value="${h.esc(state.search || '')}" autocomplete="off" spellcheck="false" /></div></div>`;
     const notice = state.notice
       ? `<div class="ts-banner notice-banner" role="status"><span>${esc(state.notice)}</span>${h.button('Dismiss', 'project-notice-close', 'ghost small')}</div>`
       : '';
@@ -281,18 +298,15 @@ window.TS = window.TS || {};
     if (detailHere) {
       body = '';
     } else if (!state.loaded && !state.error) {
-      body = `<p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects…</p>`;
+      body = `<p class="muted">${h.dotMatrix('wave', 'Loading projects')}Loading your projects?</p>`;
       if (!state.loading) loadProjects();
     } else if (state.error) {
       body = `<div class="error-card" role="alert"><p>${esc(state.error)}</p>${h.button(P().retry || 'Reload projects', 'project-retry', 'secondary small')}</div>`;
     } else if (state.projects.length) {
-      const rows = state.projects.slice().sort((a, b) => {
-        const aa = Number(a.id) === Number(state.activeId) ? 1 : 0;
-        const bb = Number(b.id) === Number(state.activeId) ? 1 : 0;
-        if (bb !== aa) return bb - aa; // active project on top
-        return 0; // preserve server order (newest/updated first)
-      }).filter((p) => state.detailId == null || Number(p.id) !== Number(state.detailId));
-      body = `<div class="project-list">${rows.map(projectRowHtml).join('')}</div>`;
+      const rows = filteredProjects();
+      body = rows.length
+        ? `<div class="project-list">${rows.map(projectRowHtml).join('')}</div>`
+        : `<p class="meta project-empty-search">No projects match "${h.esc(state.search)}".</p>`;
     } else if (state.segment === '1') {
       body = h.emptyState(P().noArchivedTitle || 'Nothing archived', P().noArchivedBody || '');
     } else if (state.hasArchived) {
@@ -803,6 +817,21 @@ window.TS = window.TS || {};
     }
   });
 
+  function setSearch(value) {
+    state.search = String(value || '');
+    const host = document.getElementById('projects-history');
+    if (host && window.TS.history && typeof window.TS.history.renderProjectsHistoryHtml === 'function') {
+      window.TS.history.renderProjectsHistoryHtml(host);
+      const input = document.getElementById('project-search');
+      if (input) {
+        input.focus({ preventScroll: true });
+        const endPos = input.value.length;
+        input.setSelectionRange(endPos, endPos);
+      }
+      return;
+    }
+  }
+
   window.TS.projects = {
     state,
     P,
@@ -835,5 +864,6 @@ window.TS = window.TS || {};
     resolveImportConflict,
     noteBinding,
     createProjectFromStem,
+    setSearch,
   };
 })();

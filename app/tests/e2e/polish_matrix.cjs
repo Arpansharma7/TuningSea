@@ -53,7 +53,7 @@ async function main() {
     runs: "document.body.innerText.includes('New run')",
     evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
     library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
-    settings: "document.body.innerText.includes('Save storage location')",
+    settings: "document.body.innerText.includes('App preferences')",
   };
   const sizes = [[1366, 768], [1440, 900], [1920, 1080]];
   const scales = [['100', 1], ['125', 1.25], ['150', 1.5]];

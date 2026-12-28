@@ -64,7 +64,7 @@ async function main() {
     models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
     evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
     library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
-    settings: "document.body.innerText.includes('Save storage location')",
+    settings: "document.body.innerText.includes('App preferences')",
   };
   const guidedSteps = argv.includes('--guided-steps');
   const stepMarkers = {

@@ -3945,3 +3945,113 @@ html.reduce-motion details.details::details-content { transition: none; }
 /* 55e. Nav rail: slightly larger icons and labels. */
 .nav-item svg { width: 24px; height: 24px; }
 .nav-item span { font-size: 13px; }
+
+/* 56. Menu open/close ? soft scale+fade, origin-aware (research: no abrupt pop). */
+.menu {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+  transform-origin: top right;
+  transition: opacity 140ms ease-out, transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.menu.menu-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.menu-up .menu {
+  transform-origin: bottom right;
+  transform: translateY(4px) scale(0.97);
+}
+.menu-up .menu.menu-visible {
+  transform: translateY(0) scale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu, .menu.menu-visible, .menu-up .menu, .menu-up .menu.menu-visible {
+    transition: none; transform: none; opacity: 1;
+  }
+}
+html.reduce-motion .menu,
+html.reduce-motion .menu.menu-visible,
+html.reduce-motion .menu-up .menu,
+html.reduce-motion .menu-up .menu.menu-visible { transition: none; transform: none; opacity: 1; }
+
+/* 57. Search fields + settings layout polish. */
+.dataset-search { margin: 8px 0 10px; }
+.dataset-search input, .project-search-field input { height: 34px; min-height: 34px; }
+.dataset-empty-search, .project-empty-search { padding: 10px 2px; }
+.dataset-detail-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.dataset-detail-head { gap: 12px; }
+.projects-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+.project-search-field { min-width: 180px; max-width: 260px; margin-left: auto; }
+.settings-list { display: flex; flex-direction: column; gap: 10px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.setting-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.setting-row .item-title { margin: 0; }
+.settings-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.settings-card .field + .meta { margin-top: 6px; }
+.first-run-wizard { display: flex; flex-direction: column; gap: 10px; }
+.first-run-wizard h2 { margin: 0; font-size: 22px; line-height: 1.2; }
+.first-run-wizard .muted { margin: 0; }
+.first-run-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; flex-wrap: wrap; }
+.first-run-actions-main { margin-left: auto; }
+
+/* 58. Storage & diagnostics layout (compact, scannable). */
+.storage-summary { display: flex; flex-direction: column; gap: 10px; }
+.storage-overview { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 2px 0 6px; }
+.storage-overview-stats { display: flex; align-items: baseline; gap: 10px; margin-left: auto; }
+.storage-total { font-size: 13px; color: var(--muted); }
+.storage-total strong { color: var(--fg); font-size: 14px; }
+.storage-categories { display: flex; flex-direction: column; }
+.storage-row--compact { align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.storage-row--compact:last-child { border-bottom: 0; }
+.storage-row-main { min-width: 0; flex: 1; }
+.storage-row-action { flex: 0 0 auto; }
+.storage-group { border-top: 1px solid var(--line); padding-top: 8px; }
+.storage-group > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; padding: 6px 0; }
+.storage-group-title { font-size: 13px; font-weight: 600; color: var(--fg); }
+.storage-group-body { display: flex; flex-direction: column; gap: 0; padding: 4px 0 0; }
+
+/* 59. Segmented choice animation (ported from reference: hover dims siblings, active indicator). */
+.segmented { gap: 4px; }
+.segmented-btn {
+  position: relative;
+  transition: background-color 180ms ease, color 180ms ease, transform 300ms ease, filter 300ms ease, opacity 180ms ease, box-shadow 180ms ease;
+}
+.segmented-btn::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.segmented-btn[aria-pressed="true"]::before,
+.segmented-btn:focus-visible::before {
+  opacity: 1;
+}
+.segmented:hover .segmented-btn:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
+  filter: blur(0.5px);
+  transform: scale(0.96);
+  opacity: 0.72;
+}
+.segmented .segmented-btn:hover,
+.segmented .segmented-btn:focus-visible {
+  transform: scale(1);
+  filter: none;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .segmented-btn,
+  .segmented:hover .segmented-btn:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
+    transition: none; filter: none; transform: none; opacity: 1;
+  }
+}
+html.reduce-motion .segmented-btn,
+html.reduce-motion .segmented:hover .segmented-btn:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
+  transition: none; filter: none; transform: none; opacity: 1;
+}

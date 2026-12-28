@@ -341,6 +341,7 @@ const IPC_ROUTES = new Map([
   ['POST /v1/system/datasets/import', { method: 'POST', path: '/v1/system/datasets/import' }],
   ['GET /v1/system/datasets', { method: 'GET', path: '/v1/system/datasets' }],
   ['POST /v1/system/datasets/stats', { method: 'POST', path: '/v1/system/datasets/stats' }],
+  ['POST /v1/system/datasets/delete', { method: 'POST', path: '/v1/system/datasets/delete' }],
   ['GET /v1/system/models', { method: 'GET', path: '/v1/system/models' }],
   ['POST /v1/system/models/recommend', { method: 'POST', path: '/v1/system/models/recommend' }],
   ['POST /v1/system/models/download', { method: 'POST', path: '/v1/system/models/download' }],

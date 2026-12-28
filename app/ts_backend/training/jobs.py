@@ -957,7 +957,25 @@ def job_progress(job: dict[str, Any]) -> dict[str, Any]:
             eta_minutes = round(elapsed / current * (total_steps - current) / 60, 1) if current < total_steps else 0.0
         except ValueError:
             eta_minutes = None
-    return {"losses": losses[-50:], "current_step": current, "total_steps": total_steps, "eta_minutes": eta_minutes}
+    # Show the full run from start to end (no moving window). Downsample
+    # evenly when very long so the chart stays light but still spans the
+    # whole run in one frame.
+    if len(losses) > 300:
+        step = (len(losses) - 1) / 299
+        sampled = []
+        seen = -1
+        for i in range(300):
+            idx = min(len(losses) - 1, int(round(i * step)))
+            if idx == seen:
+                continue
+            seen = idx
+            sampled.append(losses[idx])
+        if sampled[-1] is not losses[-1]:
+            sampled.append(losses[-1])
+        losses_out = sampled
+    else:
+        losses_out = losses
+    return {"losses": losses_out, "current_step": current, "total_steps": total_steps, "eta_minutes": eta_minutes}
 
 
 def detailed_job(job_id: int) -> dict[str, Any] | None:

@@ -19,6 +19,7 @@ window.TS = window.TS || {};
     datasetsLoading: false,
     datasetsError: false,
     selectedStem: '',
+    search: '',
     stats: null,   // measured insights for selectedStem
     statsStem: '', // stem the current stats/null error belongs to
     statsLoading: false,
@@ -318,16 +319,27 @@ window.TS = window.TS || {};
       <span class="dataset-choice-mark" aria-hidden="true"></span>
       <span class="dataset-choice-text">
         <span class="dataset-choice-name">${h.esc(d.stem)}</span>
-        <span class="dataset-choice-meta">${h.esc(examples)} · ${h.esc(bytesLabel(d.bytes))}</span>
+        <span class="dataset-choice-meta">${h.esc(examples)} ? ${h.esc(bytesLabel(d.bytes))}</span>
       </span>
     </button>`;
   }
 
+  function filteredDatasets() {
+    const q = String(state.search || '').trim().toLowerCase();
+    if (!q) return state.datasets;
+    return state.datasets.filter((d) => String(d.stem || '').toLowerCase().includes(q));
+  }
+
   function chooserHtml() {
     const V = insights();
+    const items = filteredDatasets();
+    const empty = state.search
+      ? `<p class="meta dataset-empty-search">No match for "${h.esc(state.search)}".</p>`
+      : '';
     return `<aside class="dataset-chooser" aria-label="${h.esc(V.savedDatasets || '')}">
       <div class="dataset-chooser-head"><span class="label">${h.esc(V.savedDatasets || '')}</span><span class="dataset-chooser-count" aria-hidden="true">${state.datasets.length}</span></div>
-      <div class="dataset-choices" id="dataset-picker" role="group" aria-label="${h.esc(V.savedDatasets || '')}">${state.datasets.map(datasetChoiceHtml).join('')}</div>
+      <div class="field dataset-search"><label class="sr-only" for="dataset-search">Search datasets</label><input id="dataset-search" type="search" placeholder="" value="${h.esc(state.search)}" autocomplete="off" spellcheck="false" /></div>
+      <div class="dataset-choices" id="dataset-picker" role="group" aria-label="${h.esc(V.savedDatasets || '')}">${items.map(datasetChoiceHtml).join('') || empty}</div>
     </aside>`;
   }
 
@@ -339,7 +351,10 @@ window.TS = window.TS || {};
         <h3 class="dataset-detail-name">${h.esc(d.stem)}</h3>
         <div class="dataset-detail-meta"><span>${h.esc(line(V.examplesCount || '', { n: fmt(d.examples) }))}</span><span>${h.esc(bytesLabel(d.bytes))}</span></div>
       </div>
-      ${splitText ? `<div class="dataset-detail-splits">${h.esc(splitText)}</div>` : ''}
+      <div class="dataset-detail-actions">
+        ${splitText ? `<div class="dataset-detail-splits">${h.esc(splitText)}</div>` : ''}
+        ${h.iconTextButton('Delete', 'dataset-delete', 'trash', 'ghost small danger')}
+      </div>
     </div>`;
   }
 
@@ -681,6 +696,51 @@ window.TS = window.TS || {};
     </section>`;
   }
 
+  function setSearch(value) {
+    state.search = String(value || '');
+    const card = document.getElementById('dataset-insights');
+    if (card) {
+      const html = insightsHtml();
+      const wrap = document.createElement('div');
+      wrap.innerHTML = html;
+      const next = wrap.firstElementChild;
+      if (next) {
+        card.replaceWith(next);
+        const input = document.getElementById('dataset-search');
+        if (input) {
+          input.focus({ preventScroll: true });
+          const endPos = input.value.length;
+          input.setSelectionRange(endPos, endPos);
+        }
+        return;
+      }
+    }
+    renderScreen();
+  }
+
+  async function deleteSelected() {
+    const stem = state.selectedStem;
+    if (!stem) return;
+    const ok = window.confirm(`Delete dataset "${stem}"? This removes its imported files from this computer.`);
+    if (!ok) return;
+    const res = await api.deleteDataset(stem).catch((err) => ({ ok: false, status: 0, data: { error: { message: err && err.message ? err.message : 'Could not delete dataset.' } } }));
+    if (!api.ok(res)) {
+      const msg = (res && res.data && res.data.error && res.data.error.message) || 'Could not delete dataset.';
+      h.toast(msg);
+      return;
+    }
+    if (state.selectedStem === stem) {
+      state.selectedStem = '';
+      state.stats = null;
+      state.statsStem = '';
+      state.statsError = false;
+      state.statsLoading = false;
+    }
+    h.toast('Dataset deleted.');
+    await refreshDatasets('', { force: true, silent: true });
+    renderScreen();
+  }
+
   window.TS.data = {
     state, datasetStem, importedStem, selectedDataset, defaultTrainingStem,
     datasetOptionsHtml, datasetHintText,
@@ -688,5 +748,6 @@ window.TS = window.TS || {};
     runImport, pickFile, handleDroppedFile, toggleImport,
     renderScreen, guidedStepHtml,
     refreshDatasets, ensureDatasets, selectDataset, retryStats, refreshInsights,
+    setSearch, deleteSelected,
   };
 })();

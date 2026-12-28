@@ -49,81 +49,95 @@ window.TS = window.TS || {};
   function storagePanelHtml() {
     const ov = state.storage;
     if (!ov) {
-      return `<div class="label stack-4">Storage on this computer</div>
-        ${storageLoading ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage sizes…</p>` : `<p class="muted">Storage sizes were not loaded. ${h.button('Refresh storage', 'storage-refresh', 'small')}</p>`}`;
+      return storageInFlight != null
+        ? `<p class="muted">${h.dotMatrix('wave', 'Loading storage')}Loading storage?</p>`
+        : `<p class="muted">Storage not loaded. ${h.button('Refresh', 'storage-refresh', 'small')}</p>`;
     }
     const cats = ov.categories || {};
-    const disk = (ov.disk && ov.disk.managed_root) || {};
-    const catRow = (key, extra) => {
-      const c = cats[key];
-      if (!c) return '';
-      return `<div class="storage-row"><div><div class="item-title">${h.esc(c.label || key)}</div>
-        <div class="meta">${c.path ? `<code class="file-path">${h.esc(c.path)}</code>` : ''}${extra || ''}</div></div>
+    const models = ov.models || [];
+    const runs = ov.runs || [];
+    const exports = ov.exports || [];
+    const disk = ov.disk || {};
+    const catRow = (key, note) => {
+      const c = cats[key] || { label: key, bytes: 0, present: false };
+      return `<div class="storage-row storage-row--compact">
+        <div class="storage-row-main"><div class="item-title">${h.esc(c.label)}</div>${note ? `<div class="meta">${h.esc(note)}</div>` : ''}</div>
         <div class="storage-size">${h.esc(fmtSize(c.bytes))}</div>
-        <div>${h.button('Open folder', `storage-open:${CATEGORY_KINDS[key] || 'root'}`, 'ghost small')}</div></div>`;
+        <div class="storage-row-action">${h.iconTextButton('Open', 'storage-open:' + key, 'folder', 'ghost small')}</div>
+      </div>`;
     };
-    const modelRows = (ov.models || []).map((m) => `<div class="storage-row">
-        <div><div class="item-title">${h.esc(m.display_name || m.repo_id)}</div><div class="meta">${h.esc(m.repo_id)}${m.path ? ` · <code class="file-path">${h.esc(m.path)}</code>` : ''}</div></div>
-        <div class="storage-size">${h.esc(fmtSize(m.bytes))}</div>
-        <div>${m.downloading
-          ? '<span class="status">Downloading…</span>'
-          : h.button('Delete model', `storage-delete-model:${m.repo_id}`, 'danger small')}</div></div>`).join('');
-    const runRows = (ov.runs || []).map((r) => `<div class="storage-row">
-        <div><div class="item-title">Run #${h.esc(r.id)} · ${h.esc(r.repo_id)}</div>
-        <div class="meta">${h.esc(r.status)} · checkpoints ${h.esc(fmtSize(r.checkpoints_bytes))} · adapter ${h.esc(fmtSize(r.adapter_bytes))}${r.path ? ` · <code class="file-path">${h.esc(r.path)}</code>` : ''}${r.shared_output ? ' · shares its folder with a resumed run' : ''}</div></div>
-        <div class="storage-size">${h.esc(fmtSize(r.bytes))}</div>
-        <div>${r.active
-          ? '<span class="status blocked" title="Stop or pause this run before deleting it">Running</span>'
-          : h.button('Delete run', `storage-delete-run:${r.id}`, 'danger small')}</div></div>`).join('');
-    const exportRows = (ov.exports || []).map((e) => `<div class="storage-row">
-        <div><div class="item-title">Export #${h.esc(e.id)} · ${h.esc(e.kind)} · run #${h.esc(e.run_id)}</div>
-        <div class="meta">${h.esc(e.status)}${e.dest_path ? ` · <code class="file-path">${h.esc(e.dest_path)}</code>` : ''}</div></div>
-        <div class="storage-size">${h.esc(fmtSize(e.bytes))}</div>
-        <div>${e.active
-          ? '<span class="status">In progress</span>'
-          : h.button('Delete export', `storage-delete-export:${e.id}`, 'danger small')}</div></div>`).join('');
-    const listBlock = (title, rows, empty) => `<div class="label stack-4">${h.esc(title)}</div>${rows || `<p class="muted">${h.esc(empty)}</p>`}`;
-    const backups = (cats.database && cats.database.backups) || ov.backups || null;
-    const backupFiles = backups && Array.isArray(backups.files) ? backups.files : [];
-    const backupCount = backups && backups.count != null ? Number(backups.count) : backupFiles.length;
-    const backupBytes = backups && backups.total_bytes != null
-      ? Number(backups.total_bytes)
-      : backupFiles.reduce((sum, f) => sum + Number(f.bytes || 0), 0);
-    const backupsRow = `<div class="storage-row"><div><div class="item-title">Database backups</div>
-        <div class="meta">${backupCount} backup${backupCount === 1 ? '' : 's'} · ${h.esc(fmtSize(backupBytes))} total${backupFiles.length ? ` · newest ${h.esc(fmtDateTime(backupFiles[0].modified_at))} · oldest ${h.esc(fmtDateTime(backupFiles[backupFiles.length - 1].modified_at))}` : ''}<br>
-        May contain saved test answers; backups are never deleted automatically — “Delete old backups” keeps only the newest, and only when you confirm.</div></div>
-        <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
-        <div>${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div></div>`;
-    return `<div class="label stack-4">Storage on this computer</div>
-      <div class="meta">App data folder: ${ov.managed_root ? `<code class="file-path">${h.esc(ov.managed_root)}</code>` : ''}<br>
-      ${ov.data_directory && ov.data_directory !== ov.managed_root ? `Datasets/exports folder: <code class="file-path">${h.esc(ov.data_directory)}</code><br>` : ''}
-      Total counted: <strong>${h.esc(fmtSize(ov.total_bytes))}</strong>${disk.free_bytes != null ? ` · ${h.esc(fmtSize(disk.free_bytes))} free on that drive` : ''}</div>
+    const modelRows = models.map((m) => `<div class="storage-row storage-row--compact">
+      <div class="storage-row-main"><div class="item-title">${h.esc(m.display_name || m.repo_id)}</div><div class="meta">${h.esc(m.repo_id)}</div></div>
+      <div class="storage-size">${h.esc(fmtSize(m.bytes))}</div>
+      <div class="storage-row-action">${h.button('Delete', 'storage-delete-model:' + h.esc(m.repo_id), 'danger small')}</div>
+    </div>`).join('');
+    const runRows = runs.map((r) => { const rid = r.id ?? r.run_id; const name = (window.TS.h && h.runName) ? h.runName(rid) : ''; const title = name ? `${h.esc(name)} <span class="meta">#${h.esc(rid)}</span>` : `Run #${h.esc(rid)}`; const meta = [r.dataset_stem, r.repo_id, r.status].filter(Boolean).join(' ? '); return `<div class="storage-row storage-row--compact">
+      <div class="storage-row-main"><div class="item-title">${title}</div><div class="meta">${h.esc(meta)}</div></div>
+      <div class="storage-size">${h.esc(fmtSize(r.bytes))}</div>
+      <div class="storage-row-action">${h.button('Rename', 'run-rename:' + h.esc(rid), 'ghost small')} ${h.button('Delete', 'storage-delete-run:' + h.esc(rid), 'danger small')}</div>
+    </div>`; }).join('');
+    const exportRows = exports.map((e) => `<div class="storage-row storage-row--compact">
+      <div class="storage-row-main"><div class="item-title">${h.esc(e.kind || 'export')} #${h.esc(e.id)}</div><div class="meta">Run #${h.esc(e.run_id)} ? ${h.esc(e.status || '')}</div></div>
+      <div class="storage-size">${h.esc(fmtSize(e.bytes))}</div>
+      <div class="storage-row-action">${h.button('Delete', 'storage-delete-export:' + h.esc(e.id), 'danger small')}</div>
+    </div>`).join('');
 
-      ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? ` · includes ${fmtSize(cats.runtime.temp_bytes)} of temp download files` : '')}
-      ${catRow('models')}
-      ${catRow('runs', cats.runs ? ` · checkpoints ${fmtSize(cats.runs.checkpoints_bytes)}, adapters ${fmtSize(cats.runs.adapters_bytes)}` : '')}
-      ${catRow('exports')}
-      ${catRow('caches')}
-      ${catRow('logs')}
-      ${catRow('datasets')}
-      ${catRow('database')}
-      ${backupsRow}
-      ${catRow('other')}
-      <div class="stack-2">${h.iconTextButton('Open data folder', 'storage-open:root', 'folder', 'ghost small')} ${h.button('Refresh storage', 'storage-refresh', 'ghost small')}</div>
-      ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.')}
-      ${listBlock('Training runs', runRows, 'No training runs yet.')}
-      ${listBlock('Exports', exportRows, 'No exports yet.')}`;
+    const backupInfo = (cats.database && cats.database.backups) || {};
+    const backupFiles = Array.isArray(backupInfo.files) ? backupInfo.files : [];
+    const backupCount = Number(backupInfo.count || backupFiles.length);
+    const backupBytes = backupFiles.length
+      ? backupFiles.reduce((sum, f) => sum + Number(f.bytes || 0), 0)
+      : Number(backupInfo.total_bytes || 0);
+    const backupsRow = `<div class="storage-row storage-row--compact">
+      <div class="storage-row-main">
+        <div class="item-title">Database backups</div>
+        <div class="meta">${backupCount} backup${backupCount === 1 ? '' : 's'} ? ${h.esc(fmtSize(backupBytes))} total${backupFiles.length ? ` ? newest ${h.esc(fmtDateTime(backupFiles[0].modified_at))} ? oldest ${h.esc(fmtDateTime(backupFiles[backupFiles.length - 1].modified_at))}` : ''}<br>
+        May contain saved test answers; kept until you delete. "Delete old" keeps only the newest.</div>
+      </div>
+      <div class="storage-size">${h.esc(fmtSize(backupBytes))}</div>
+      <div class="storage-row-action">${h.button('Delete old backups', 'storage-delete-old-backups', 'danger small', backupCount <= 1)}</div>
+    </div>`;
+
+    const listBlock = (title, rows, empty, count) => `<details class="details storage-group">
+      <summary><span class="storage-group-title">${h.esc(title)}</span><span class="meta">${count}</span></summary>
+      <div class="storage-group-body">${rows || `<p class="muted">${h.esc(empty)}</p>`}</div>
+    </details>`;
+
+    const rootLine = ov.managed_root ? `<code class="file-path">${h.esc(ov.managed_root)}</code>` : '?';
+    const dataLine = (ov.data_directory && ov.data_directory !== ov.managed_root)
+      ? `<div class="meta">Datasets folder: <code class="file-path">${h.esc(ov.data_directory)}</code></div>` : '';
+    return `<div class="storage-summary">
+      <div class="storage-overview">
+        <div>
+          <div class="meta">App data: ${rootLine}</div>
+          ${dataLine}
+        </div>
+        <div class="storage-overview-stats">
+          <span class="storage-total">Total <strong>${h.esc(fmtSize(ov.total_bytes))}</strong></span>
+          ${disk.free_bytes != null ? `<span class="meta">${h.esc(fmtSize(disk.free_bytes))} free</span>` : ''}
+        </div>
+      </div>
+      <div class="storage-categories">
+        ${catRow('runtime', cats.runtime && cats.runtime.temp_bytes ? `Includes ${fmtSize(cats.runtime.temp_bytes)} temp files` : '')}
+        ${catRow('models')}
+        ${catRow('runs', cats.runs ? `Checkpoints ${fmtSize(cats.runs.checkpoints_bytes)} ? adapters ${fmtSize(cats.runs.adapters_bytes)}` : '')}
+        ${catRow('exports')}
+        ${catRow('caches')}
+        ${catRow('logs')}
+        ${catRow('datasets')}
+        ${catRow('database')}
+        ${backupsRow}
+        ${catRow('other')}
+      </div>
+      ${listBlock('Downloaded models', modelRows, 'No models downloaded yet.', models.length)}
+      ${listBlock('Training runs', runRows, 'No training runs yet.', runs.length)}
+      ${listBlock('Exports', exportRows, 'No exports yet.', exports.length)}
+    </div>`;
   }
 
   function screenHtml(s, hasGatedModel) {
-    const updated = s.updated_at
-      ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
-      : '<div class="meta">Using the default location.</div>';
     const mode = window.TS.guided ? window.TS.guided.state.mode : 'simple';
     const themeNow = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-    // Theme switch (ported from the shadcn ThemeToggle to our stack): one
-    // pill with a sliding knob under the active icon; the Dark/Light
-    // buttons next to it stay as the explicit choice.
     const themeCopy = (window.STRINGS && window.STRINGS.theme) || {};
     const sunIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
     const moonIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
@@ -132,66 +146,87 @@ window.TS = window.TS || {};
     const keepAll = Boolean(s.keep_all_checkpoints);
     const sameStorageRoot = !s.managed_root || s.data_directory === s.managed_root;
     const storageDirty = Boolean(state._storageDirty);
+    const updated = s.updated_at
+      ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
+      : '<div class="meta">Using defaults.</div>';
     return `<div class="page settings-page">
       ${h.pageHead('App preferences', 'Settings', '')}
-      <div class="grid">
-        <section class="card span-8">
+      <div class="grid settings-grid">
+        <section class="card span-6 settings-card">
+          <div class="card-head"><h2>General</h2></div>
           <div class="settings-list">
-          <div class="setting-row">
-            <div><div class="item-title">Mode</div></div>
-            ${h.segmented([
-              { value: 'simple', label: 'Guided', action: 'mode-simple' },
-              { value: 'advanced', label: 'Advanced', action: 'mode-advanced' },
-            ], mode, null, { label: 'Mode' })}
+            <div class="setting-row">
+              <div><div class="item-title">Mode</div></div>
+              ${h.segmented([
+                { value: 'simple', label: 'Guided', action: 'mode-simple' },
+                { value: 'advanced', label: 'Advanced', action: 'mode-advanced' },
+              ], mode, null, { label: 'Mode' })}
+            </div>
+            <div class="setting-row">
+              <div><div class="item-title">Appearance</div></div>
+              <span>${themeSwitch}</span>
+            </div>
+            ${mode === 'simple' ? `<div class="setting-row">
+              <div><div class="item-title">Open on launch</div></div>
+              ${h.segmented([
+                { value: 'projects', label: 'Projects', action: 'start-route-projects' },
+                { value: 'guided', label: 'Guided', action: 'start-route-guided' },
+              ], startRoute, null, { label: 'When TuningSea opens' })}
+            </div>
+            <div class="setting-row"><div><div class="item-title">Reduce motion</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
           </div>
-          <div class="setting-row">
-            <div><div class="item-title">Appearance</div></div>
-            <span>${themeSwitch}</span>
-          </div>
-          ${mode === 'simple' ? `<div class="setting-row">
-            <div><div class="item-title">When TuningSea opens</div></div>
-            ${h.segmented([
-              { value: 'projects', label: 'Projects', action: 'start-route-projects' },
-              { value: 'guided', label: 'Guided', action: 'start-route-guided' },
-            ], startRoute, null, { label: 'When TuningSea opens' })}
-          </div>
-          <div class="setting-row"><div><div class="item-title">Reduce motion</div></div><button class="toggle${state.reduceMotion ? ' on' : ''}" type="button" data-action="reduce-motion-toggle" aria-pressed="${state.reduceMotion}" aria-label="Reduce motion"><i></i></button></div>` : ''}
-          </div>
-          ${mode === 'advanced' ? `<div class="label stack-4">Privacy and reliability</div>
-          ${privacyRow('Keep processing local', 'Never upload datasets without explicit permission.')}
-          ${privacyRow('Share anonymous usage data', 'Share basic usage and stability information. Datasets are never included.')}
-          ${privacyRow('Save recovery points automatically', 'Save training progress so interrupted runs can resume.')}
-          ${privacyRow('Protect against high temperatures', 'Pause training if the graphics card becomes too hot.')}` : ''}
-          ${mode === 'advanced' && hasGatedModel ? `<div class="label stack-4">Hugging Face token</div>
-          <div class="meta">Optional. Needed for gated Hugging Face models. Stored encrypted.</div>
-          <div class="row stack-2"><span class="field field-grow"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_…"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
-          <div class="meta" id="token-status"></div>` : ''}
-          <div class="label stack-4">Storage location</div>
-          <div class="field stack-3">
-            <label for="data-directory">Folder for datasets, exports, and new training outputs</label>
+        </section>
+
+        <section class="card span-6 settings-card">
+          <div class="card-head"><h2>Storage</h2></div>
+          <div class="field">
+            <label for="data-directory">Data folder</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" data-action="settings-path-input" />
           </div>
-          <div class="meta">Models, the database and caches stay in the app data folder.${mode === 'advanced' ? (sameStorageRoot ? ' “Move data folder” below moves everything together.' : ' “Move data folder” below moves only the app data folder — datasets, exports and training outputs stay where they are.') : ''}</div>
+          <div class="meta">Datasets, exports, and new training outputs.</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
-          ${updated}
-          <div class="stack-3">${h.button('Save storage location', 'settings-save', 'secondary', !storageDirty)}</div>
-          ${mode === 'advanced' ? `<div class="label stack-4">Checkpoints after a run finishes</div>
-          <div class="row row-block">
-            <span class="muted">Save space. The trained adapter is always kept.</span>
-            <span>${h.button('Keep only last checkpoint', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all checkpoints', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span>
+          <div class="settings-actions">${h.button('Save location', 'settings-save', 'secondary', !storageDirty)} ${updated}</div>
+        </section>
+
+        ${mode === 'advanced' ? `<section class="card span-6 settings-card">
+          <div class="card-head"><h2>Training</h2></div>
+          <div class="settings-list">
+            <div class="setting-row"><div><div class="item-title">Checkpoints after a run</div><div class="muted">The trained adapter is always kept.</div></div>
+              <span>${h.button('Keep last', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span></div>
           </div>
-          <div id="settings-storage">${storagePanelHtml()}</div>` : ''}
-          ${mode === 'advanced' ? `<div class="label stack-4">Move data folder (another drive)</div>
-          <div class="field stack-2">
-            <label for="storage-new-location">New folder for the app data above</label>
+          <div class="label stack-4">Reliability & privacy</div>
+          <div class="settings-list">
+            ${privacyRow('Keep processing local', 'No dataset upload without permission.')}
+            ${privacyRow('Save recovery points', 'Resume interrupted runs.')}
+            ${privacyRow('Pause on high temperature', 'Protect the graphics card.')}
+            ${privacyRow('Share anonymous usage data', 'Basic stability info only.')}
+          </div>
+          ${hasGatedModel ? `<div class="label stack-4">Hugging Face token</div>
+          <div class="row stack-2"><span class="field field-grow"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_?"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
+          <div class="meta" id="token-status"></div>` : ''}
+        </section>
+
+        <section class="card span-6 settings-card">
+          <div class="card-head"><h2>Move data folder</h2></div>
+          <div class="field">
+            <label for="storage-new-location">New app data folder</label>
             <input id="storage-new-location" type="text" value="${h.esc(s.managed_root || s.data_directory)}" autocomplete="off" spellcheck="false" />
           </div>
-          <div class="meta">Copies the app data folder to the new folder, verifies every file, then removes the old copy. Nothing is deleted until the copy checks out — stop training, exports and downloads first.</div>
+          <div class="meta">${sameStorageRoot ? 'Moves app data after a verified copy.' : 'Moves the app data folder; the current dataset/export folder stays where it is.'}</div>
           <div class="meta" id="storage-disk-result" role="status"></div>
-          <div class="stack-3">${h.button('Choose folder…', 'storage-choose:settings', 'ghost small')} ${h.button('Check disk space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data here…', 'storage-move')}</div>
-          <div class="label stack-4">Diagnostics</div>${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}` : ''}
+          <div class="settings-actions">${h.button('Choose folder', 'storage-choose:settings', 'ghost small')} ${h.button('Check space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data', 'storage-move', 'secondary small')}</div>
         </section>
-        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, true, false) : `<section class="card"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
+
+        <section class="card span-12 settings-card">
+          <div class="card-head"><div><h2>Storage & diagnostics</h2></div><div class="settings-actions">${h.iconTextButton('Open data folder', 'storage-open:root', 'folder', 'ghost small')} ${h.button('Refresh', 'storage-refresh', 'ghost small')}</div></div>
+          <div id="settings-storage">${storagePanelHtml()}</div>
+          <details class="details stack-4">
+            <summary>Diagnostics</summary>
+            <div class="stack-3">${window.TS.history ? window.TS.history.diagnosticsPanelHtml() : ''}</div>
+          </details>
+        </section>` : ''}
+
+        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, false, false) : `<section class="card span-12"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>
     </div>`;
   }
@@ -216,13 +251,14 @@ window.TS = window.TS || {};
 
   async function loadStorage() {
     if (storageInFlight) return storageInFlight;
-    storageLoading = true;
     storageInFlight = (async () => {
       try {
         const res = await api.storage();
-        if (api.ok(res) && res.data && res.data.categories) state.storage = res.data;
-      } catch { state.storage = null; }
-      finally { storageLoading = false; storageInFlight = null; }
+        if (api.ok(res) && res.data && res.data.categories) {
+          state.storage = res.data;
+        }
+      } catch { /* keep previous storage on transient failure */ }
+      finally { storageInFlight = null; }
       return state.storage;
     })();
     return storageInFlight;
@@ -238,14 +274,13 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
-    let storagePromise = null;
     try {
       if (!state.cache) {
         const res = await api.getSettings();
         if (h.isStale(generation)) return;
         if (api.ok(res) && typeof res.data.data_directory === 'string') {
           state.cache = cacheFrom(res.data);
-        state._storageDirty = false;
+          state._storageDirty = false;
           if (res.data.mode && window.TS.guided) window.TS.guided.state.mode = res.data.mode === 'advanced' ? 'advanced' : 'simple';
         } else {
           view.innerHTML = h.messageScreen('Settings could not be loaded',
@@ -262,15 +297,25 @@ window.TS = window.TS || {};
         if (api.ok(cat) && cat.data) hasGatedModel = (cat.data.models || []).some((m) => m.gated);
       } catch { /* no gated models assumed */ }
       if (h.isStale(generation)) return;
-      // Don't block page render on slow hardware detection.
       if (!window.TS.machine.state.hardware) {
         void window.TS.machine.ensureHardware().then(() => {
           if (h.isStale(generation)) return;
           if (window.TS.shell && window.TS.shell.currentRoute() === 'settings') window.TS.shell.render('settings');
         }).catch(() => null);
       }
-      storagePromise = ((window.TS.guided && window.TS.guided.state.mode) || 'simple') === 'advanced' ? loadStorage() : null;
+      const mode = (window.TS.guided && window.TS.guided.state.mode) || 'simple';
+      // Storage overview is shown in Advanced mode only.
+      const storagePromise = mode === 'advanced' ? loadStorage() : null;
       view.innerHTML = screenHtml(state.cache, hasGatedModel);
+      h.finishRender(view);
+      if (storagePromise) {
+        storagePromise.then(() => {
+          if (h.isStale(generation)) return;
+          const el = h.$('#settings-storage');
+          if (el) el.innerHTML = storagePanelHtml();
+        });
+      }
+      return;
     } catch (err) {
       if (h.isStale(generation)) return;
       const msg = err && err.message ? String(err.message) : 'unknown error';
@@ -280,16 +325,13 @@ window.TS = window.TS || {};
          <details><summary>Details</summary><pre>${h.esc(msg)}</pre></details>`);
     }
     h.finishRender(view);
-    // Storage sizes walk the data folder (seconds on a large library);
-    // paint first and fill them in when ready instead of blocking the
-    // whole screen on them.
-    if (storagePromise && h.$('#settings-storage')) {
-      storagePromise.then(() => {
-        if (h.isStale(generation)) return;
-        const el = h.$('#settings-storage');
-        if (el) el.innerHTML = storagePanelHtml();
-      });
-    }
+  }
+
+  function showError(message) {
+    const el = h.$('#settings-error');
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = false;
   }
 
   async function saveSettings() {
@@ -318,10 +360,10 @@ window.TS = window.TS || {};
         ? res.data.error.message
         : 'The change could not be saved. Try again.';
       showError(detail);
-      if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Save location'; }
     } catch (err) {
       showError(`Couldn't save: ${err && err.message ? err.message : 'unknown error'}`);
-      if (btn) { btn.disabled = false; btn.textContent = 'Save storage location'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Save location'; }
     }
   }
 
@@ -505,49 +547,14 @@ window.TS = window.TS || {};
     if (window.TS.shell) window.TS.shell.render(window.TS.shell.currentRoute());
   }
 
-  function showFirstRunWizard(settingsData) {
-    const current = (settingsData && (settingsData.managed_root || settingsData.data_directory)) || '';
-    const modal = h.$('#modal');
-    if (modal && !modal.dataset.wizardGuard) {
-      modal.dataset.wizardGuard = '1';
-      modal.addEventListener('cancel', (e) => {
-        if (modal.dataset.wizardOpen === '1') e.preventDefault();
-      });
-    }
-    if (modal) modal.dataset.wizardOpen = '1';
-    h.openModal(`<div class="label">Welcome to TuningSea</div>
-      <h2>Where should TuningSea keep its files?</h2>
-      <p class="muted">Models, the training runtime (about 3 GB), runs, exports and caches are stored here. The default is this computer's app folder on the C: drive — pick another folder or drive if C: is small.</p>
-      <div class="field stack-3">
-        <label><input type="radio" name="first-run-choice" value="default" checked> Keep the default folder<br><span class="meta">${h.esc(current)}</span></label>
-      </div>
-      <div class="field">
-        <label><input type="radio" name="first-run-choice" value="custom"> Use another folder or drive</label>
-        <input id="first-run-path" type="text" autocomplete="off" spellcheck="false" placeholder="D:\\TuningSeaData" />
-      </div>
-      <div class="meta" id="first-run-status" role="status"></div>
-      <div class="row stack-3"><span>${h.button('Choose folder…', 'storage-choose:first-run', 'ghost small')} ${h.button('Check disk space', 'first-run-check', 'ghost small')}</span><span>${h.button('Use this location', 'first-run-use', 'small')}</span></div>`);
-    setTimeout(() => diskCheckFromValue(current, 'first-run-status', 'Current folder: '), 50);
-  }
-
-  async function diskCheckFromValue(path, resultId, prefix) {
-    const out = h.$(`#${resultId}`);
-    if (!out || !path || !api.available()) return;
-    try {
-      const res = await api.storageDiskCheck(path);
-      if (api.ok(res) && res.data) out.textContent = `${prefix}${fmtSize(res.data.free_bytes)} free there.`;
-    } catch { /* status line stays as-is */ }
-  }
-
   async function useFirstRunChoice() {
-    const choice = (h.$('input[name="first-run-choice"]:checked') || {}).value || 'default';
     const status = h.$('#first-run-status');
-    let target = state.cache && state.cache.managed_root;
-    if (choice === 'custom') {
-      target = ((h.$('#first-run-path') || {}).value || '').trim();
-      if (!target) { if (status) status.textContent = 'Choose another folder, or keep the default above.'; return; }
-    }
-    if (status) status.textContent = 'Saving…';
+    let target = ((h.$('#first-run-path') || {}).value || '').trim();
+    if (!target) target = (state.cache && state.cache.managed_root) || (state.cache && state.cache.data_directory) || '';
+    if (!target) { if (status) status.textContent = 'Choose a folder first.'; return; }
+    const check = await diskCheckFromValue(target, 'first-run-status', '');
+    if (!check) return;
+    if (status) status.textContent = 'Saving...';
     try {
       const res = await api.storageSetLocation(target);
       if (api.ok(res)) {
@@ -567,8 +574,40 @@ window.TS = window.TS || {};
   }
 
   function maybeShowFirstRun(settingsData) {
-    if (!settingsData || settingsData.storage_location_chosen) return;
-    showFirstRunWizard(settingsData);
+    const s = settingsData || state.cache;
+    if (!s || s.storage_location_chosen) return;
+    if (!h.$('#modal') || h.$('#modal').open) return;
+    const current = s.managed_root || s.data_directory || '';
+    h.openModal(`<div class="first-run-wizard">
+      <h2>Choose a storage folder</h2>
+      <p class="muted">Models and project data are stored here. You can change this later in Settings.</p>
+      <div class="field stack-3">
+        <label for="first-run-path">Storage folder</label>
+        <input id="first-run-path" type="text" autocomplete="off" spellcheck="false" value="${h.esc(current)}" />
+      </div>
+      <div class="meta" id="first-run-status" role="status"></div>
+      <div class="first-run-actions">
+        ${h.button('Choose folder', 'storage-choose:first-run', 'ghost small')}
+        <span class="first-run-actions-main">${h.button('Continue', 'first-run-use', 'primary')}</span>
+      </div>
+    </div>`);
+    setTimeout(() => diskCheckFromValue(current, 'first-run-status', ''), 50);
+  }
+
+  function diskCheckFromValue(target, statusId, prefix) {
+    const status = h.$('#' + statusId);
+    if (!status) return Promise.resolve(null);
+    if (!target) { status.textContent = 'Choose a folder first.'; return Promise.resolve(null); }
+    status.textContent = 'Checking space...';
+    return api.storageCheck(target).then((res) => {
+      if (!api.ok(res) || !res.data) {
+        status.textContent = (res && res.data && res.data.error && res.data.error.message) || 'Could not check that folder.';
+        return null;
+      }
+      const d = res.data;
+      status.textContent = `${prefix}${fmtSize(d.free_bytes)} free on ${d.drive}.${d.exists ? '' : ' Folder will be created.'}`;
+      return d;
+    }).catch(() => { status.textContent = 'Could not check that folder.'; return null; });
   }
 
   function setTheme(theme) {
@@ -631,7 +670,7 @@ window.TS = window.TS || {};
     fmtSize, storagePanelHtml, loadStorage, setKeepCheckpoints,
     openStorageFolder, chooseFolder, diskCheck, confirmMove, doMove,
     confirmDelete, doDelete, confirmDeleteOldBackups, doDeleteOldBackups,
-    showFirstRunWizard, maybeShowFirstRun, useFirstRunChoice,
+    maybeShowFirstRun, useFirstRunChoice,
     diskCheckFromValue, cacheFrom,
   };
 })();

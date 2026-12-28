@@ -65,6 +65,9 @@ contextBridge.exposeInMainWorld('tuningSea', {
   datasetStats: (stem) => ipcRenderer.invoke('ts:request', {
     method: 'POST', path: '/v1/system/datasets/stats', body: { stem },
   }),
+  deleteDataset: (stem) => ipcRenderer.invoke('ts:request', {
+    method: 'POST', path: '/v1/system/datasets/delete', body: { stem },
+  }),
   // Absolute filesystem path for a dropped/chosen File (never sent by the renderer itself).
   pathForFile: (file) => webUtils.getPathForFile(file),
   // slice 3: model catalog, recommendation, downloads, HF token (secure store in main)

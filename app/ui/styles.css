@@ -4012,46 +4012,184 @@ html.reduce-motion .menu-up .menu.menu-visible { transition: none; transform: no
 .storage-group-title { font-size: 13px; font-weight: 600; color: var(--fg); }
 .storage-group-body { display: flex; flex-direction: column; gap: 0; padding: 4px 0 0; }
 
-/* 59. Segmented choice animation (ported from reference: hover dims siblings, active indicator). */
-.segmented { gap: 4px; }
-.segmented-btn {
-  position: relative;
-  transition: background-color 180ms ease, color 180ms ease, transform 300ms ease, filter 300ms ease, opacity 180ms ease, box-shadow 180ms ease;
-}
-.segmented-btn::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 22%;
-  bottom: 22%;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--accent);
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-.segmented-btn[aria-pressed="true"]::before,
-.segmented-btn:focus-visible::before {
-  opacity: 1;
-}
-.segmented:hover .segmented-btn:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
-  filter: blur(0.5px);
-  transform: scale(0.96);
-  opacity: 0.72;
-}
-.segmented .segmented-btn:hover,
-.segmented .segmented-btn:focus-visible {
-  transform: scale(1);
-  filter: none;
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .segmented-btn,
-  .segmented:hover .segmented-btn:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
-    transition: none; filter: none; transform: none; opacity: 1;
+/* 59. Radio-row animation (ported from the reference radio): every row of
+   sibling buttons acts like one radio group. Hovering an option sharpens it
+   while siblings blur and shrink to 0.95; the selected, pressed, expanded or
+   focused option shows an accent indicator bar. Covers segmented controls,
+   tabs, guided steps, action rows and the vertical nav rail. */
+:where(
+  .segmented,
+  .segmented-control,
+  .example-tabs,
+  .steps,
+  .sidebar,
+  .page-head-actions,
+  .computer-actions,
+  .project-row-actions,
+  .project-detail-actions,
+  .dataset-detail-actions,
+  .action-buttons,
+  .settings-actions,
+  .first-run-actions,
+  .modal-actions,
+  .form-actions,
+  .model-action-cell,
+  .storage-row-action
+) {
+  > :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main),
+  > :is(.menu-wrap, .first-run-actions-main) > .button {
+    position: relative;
+    transition: background-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      opacity var(--motion-slow) var(--ease-standard),
+      transform var(--motion-slow) var(--ease-standard),
+      filter var(--motion-slow) var(--ease-standard);
+  }
+
+  &:has(> :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main):hover) > :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main):not(:hover):not(:focus-visible):not([aria-pressed="true"]):not(.active):not(.is-selected):not(:disabled),
+  &:has(> :is(.menu-wrap, .first-run-actions-main):hover)
+    > :is(.menu-wrap, .first-run-actions-main) > .button:not(:hover):not(:focus-visible):not(:disabled) {
+    filter: blur(1px);
+    transform: scale(0.95);
+    opacity: 0.72;
+  }
+
+  > :is(button:not(.icon-btn), .segmented-item, .example-tab, .menu-wrap > .button:not(.icon-btn), .first-run-actions-main > .button:not(.icon-btn))::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 18%;
+    bottom: 18%;
+    width: 4px;
+    border-radius: 4px;
+    background: var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  > .button.primary::before,
+  > :is(.menu-wrap, .first-run-actions-main) > .button.primary::before {
+    background: var(--accent-contrast);
+  }
+  > :is(button:not(.icon-btn), .segmented-item, .example-tab, .menu-wrap > .button:not(.icon-btn), .first-run-actions-main > .button:not(.icon-btn)):is(:focus-visible, :active, [aria-pressed="true"], [aria-expanded="true"], .active, .is-selected)::before {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    > :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main),
+    > :is(.menu-wrap, .first-run-actions-main) > .button,
+    > :is(button:not(.icon-btn), .segmented-item, .example-tab, .menu-wrap > .button:not(.icon-btn), .first-run-actions-main > .button:not(.icon-btn))::before {
+      transition: none;
+    }
+    &:has(> :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main):hover) > :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main):not(:hover):not(:focus-visible):not([aria-pressed="true"]):not(.active):not(.is-selected):not(:disabled),
+    &:has(> :is(.menu-wrap, .first-run-actions-main):hover)
+      > :is(.menu-wrap, .first-run-actions-main) > .button:not(:hover):not(:focus-visible):not(:disabled) {
+      filter: none;
+      transform: none;
+      opacity: 1;
+    }
   }
 }
-html.reduce-motion .segmented-btn,
-html.reduce-motion .segmented:hover .segmented-btn:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
-  transition: none; filter: none; transform: none; opacity: 1;
+html.reduce-motion :where(
+  .segmented,
+  .segmented-control,
+  .example-tabs,
+  .steps,
+  .sidebar,
+  .page-head-actions,
+  .computer-actions,
+  .project-row-actions,
+  .project-detail-actions,
+  .dataset-detail-actions,
+  .action-buttons,
+  .settings-actions,
+  .first-run-actions,
+  .modal-actions,
+  .form-actions,
+  .model-action-cell,
+  .storage-row-action
+) > :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main),
+html.reduce-motion :where(
+  .segmented,
+  .segmented-control,
+  .example-tabs,
+  .steps,
+  .sidebar,
+  .page-head-actions,
+  .computer-actions,
+  .project-row-actions,
+  .project-detail-actions,
+  .dataset-detail-actions,
+  .action-buttons,
+  .settings-actions,
+  .first-run-actions,
+  .modal-actions,
+  .form-actions,
+  .model-action-cell,
+  .storage-row-action
+) > :is(.menu-wrap, .first-run-actions-main) > .button,
+html.reduce-motion :where(
+  .segmented,
+  .segmented-control,
+  .example-tabs,
+  .steps,
+  .sidebar,
+  .page-head-actions,
+  .computer-actions,
+  .project-row-actions,
+  .project-detail-actions,
+  .dataset-detail-actions,
+  .action-buttons,
+  .settings-actions,
+  .first-run-actions,
+  .modal-actions,
+  .form-actions,
+  .model-action-cell,
+  .storage-row-action
+) > :is(button:not(.icon-btn), .segmented-item, .example-tab, .menu-wrap > .button:not(.icon-btn), .first-run-actions-main > .button:not(.icon-btn))::before {
+  transition: none;
+}
+html.reduce-motion :where(
+  .segmented,
+  .segmented-control,
+  .example-tabs,
+  .steps,
+  .sidebar,
+  .page-head-actions,
+  .computer-actions,
+  .project-row-actions,
+  .project-detail-actions,
+  .dataset-detail-actions,
+  .action-buttons,
+  .settings-actions,
+  .first-run-actions,
+  .modal-actions,
+  .form-actions,
+  .model-action-cell,
+  .storage-row-action
+):has(> :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main):hover) > :is(button, .segmented-item, .example-tab, .step, .nav-item, .menu-wrap, .first-run-actions-main):not(:hover):not(:focus-visible):not([aria-pressed="true"]):not(.active):not(.is-selected):not(:disabled),
+html.reduce-motion :where(
+  .segmented,
+  .segmented-control,
+  .example-tabs,
+  .steps,
+  .sidebar,
+  .page-head-actions,
+  .computer-actions,
+  .project-row-actions,
+  .project-detail-actions,
+  .dataset-detail-actions,
+  .action-buttons,
+  .settings-actions,
+  .first-run-actions,
+  .modal-actions,
+  .form-actions,
+  .model-action-cell,
+  .storage-row-action
+):has(> :is(.menu-wrap, .first-run-actions-main):hover)
+  > :is(.menu-wrap, .first-run-actions-main) > .button:not(:hover):not(:focus-visible):not(:disabled) {
+  filter: none;
+  transform: none;
+  opacity: 1;
 }

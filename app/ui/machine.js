@@ -106,7 +106,8 @@ window.TS = window.TS || {};
       invalidateAll();
       const boot = typeof document.getElementById === 'function' && document.getElementById('boot-screen');
       if (boot && window.TS.shell && typeof window.TS.shell.finishBoot === 'function') {
-        boot.remove();
+        // finishBoot keeps the boot screen up until the workspace is warmed
+        // and the first screen has painted, then removes it itself.
         window.TS.shell.finishBoot();
       } else if (window.TS.shell) {
         window.TS.shell.render(window.TS.shell.currentRoute());

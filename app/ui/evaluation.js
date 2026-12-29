@@ -68,20 +68,40 @@ window.TS = window.TS || {};
     }
   }
 
+  function projectNameFor(run) {
+    const pid = run && run.project_id;
+    if (pid == null) return '';
+    const lists = [
+      (window.TS.projects && window.TS.projects.state && window.TS.projects.state.projects) || [],
+      (window.TS.history && window.TS.history.state && window.TS.history.state.projects) || [],
+    ];
+    for (const list of lists) {
+      const hit = list.find((x) => Number(x.id) === Number(pid));
+      if (hit && hit.name) return String(hit.name);
+    }
+    return run && run.project_name ? String(run.project_name) : '';
+  }
+
   function runLabel(run) {
     if (!run) return '';
+    const custom = h.runName ? h.runName(run.id) : '';
     const model = run.repo_id ? String(run.repo_id).split('/').pop() : 'Model';
+    const project = projectNameFor(run);
     const when = run.finished_at ? new Date(run.finished_at).toLocaleString() : '';
     const suffix = when ? ' (' + when + ')' : '';
-    return 'Run #' + run.id + ' - ' + model + suffix;
+    if (custom) return custom + ' - Run #' + run.id + (project ? ' - ' + project : '') + ' - ' + model;
+    return 'Run #' + run.id + (project ? ' - ' + project : '') + ' - ' + model + suffix;
   }
 
   function modelPickerHtml(runs, selectedId) {
     const options = ['<option value="">Choose a trained model</option>']
       .concat(runs.map((r) => '<option value="' + esc(r.id) + '"' + (Number(r.id) === Number(selectedId) ? ' selected' : '') + '>' + esc(runLabel(r)) + '</option>'))
       .join('');
+    const rename = selectedId != null && selectedId !== ''
+      ? '<button type="button" class="button ghost small" data-action="run-rename:' + esc(selectedId) + '">Rename run</button>'
+      : '';
     return '<div class="field field-compact"><label for="eval-run-picker">Trained model</label>'
-      + '<select id="eval-run-picker">' + options + '</select>'
+      + '<div class="eval-run-row"><select id="eval-run-picker">' + options + '</select>' + rename + '</div>'
       + '<p class="meta">Pick which trained model to compare with the starting model.</p></div>';
   }
 
@@ -147,6 +167,12 @@ window.TS = window.TS || {};
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
+    // Paint immediately; fill once the run list arrives.
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Check your trained model', 'Evaluation', '', '')}
+      <div class="grid">${h.loadingCard('evaluation')}</div>
+    </div>`;
+    h.finishRender(view);
     const runs = await completedRuns();
     if (h.isStale(generation)) return;
 

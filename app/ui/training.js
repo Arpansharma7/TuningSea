@@ -486,7 +486,9 @@ window.TS = window.TS || {};
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     const proj = job.project_id != null && window.TS.projects && window.TS.projects.state
       ? (window.TS.projects.state.projects || []).find((p) => Number(p.id) === Number(job.project_id)) : null;
-    const projLabel = proj ? `${proj.name} · Run #${job.id}` : `Run #${job.id}`;
+    const customRunName = h.runName ? h.runName(job.id) : '';
+    const runIdLabel = customRunName ? `${customRunName} · Run #${job.id}` : `Run #${job.id}`;
+    const projLabel = proj ? `${proj.name} · ${runIdLabel}` : runIdLabel;
     return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}${job.sample_rows ? ` · sample ${h.esc(job.sample_rows)}` : ''}</div></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
@@ -547,6 +549,11 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Training', 'Runs', '', '')}
+      <div class="grid">${h.loadingCard('runs')}</div>
+    </div>`;
+    h.finishRender(view);
     // Paint-critical state only: the current job (fast, cached after
     // first load). Catalog/download/projects/estimate fill in behind
     // the paint below (cold catalog alone measured ~9s).

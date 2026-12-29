@@ -211,6 +211,11 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Choose a base model', 'Models', '')}
+      <div class="grid">${h.loadingCard('models')}</div>
+    </div>`;
+    h.finishRender(view);
     const [catalog] = await Promise.all([ensureCatalog(), ensureDownloadStatus()]);
     if (h.isStale(generation)) return;
     // Render immediately; recommendation depends on slow hardware detection.

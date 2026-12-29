@@ -266,6 +266,15 @@ window.TS = window.TS || {};
     hasRendered = true;
   }
 
+  function loadingCopy(key) {
+    const L = (window.STRINGS && window.STRINGS.loading) || {};
+    return L[key] || 'Loading...';
+  }
+  function loadingCard(key, spanClass = 'span-12') {
+    const label = loadingCopy(key);
+    return `<section class="card ${spanClass}"><p class="muted">${dotMatrix('wave', label)}${esc(label)}</p></section>`;
+  }
+
   function runName(id) {
     try { return String(localStorage.getItem('ts-run-name:' + String(id)) || '').trim(); } catch { return ''; }
   }
@@ -290,7 +299,7 @@ window.TS = window.TS || {};
     emptyState, loadErrorCard, chart, messageScreen,
     comingSoonButton, dotMatrix,
     bumpGeneration, isStale, finishRender,
-    runName, setRunName, runLabel,
+    runName, setRunName, runLabel, loadingCopy, loadingCard,
     GB,
   };
 })();

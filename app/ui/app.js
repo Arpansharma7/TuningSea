@@ -193,22 +193,60 @@ window.TS = window.TS || {};
     if (err) err.hidden = false;
   }
 
-  function finishBoot() {
-    initMode().then(async (settingsData) => {
-      // Preload quick data so the first screen renders with content instead of
-      // an empty/loading shell (do not wait for slow hardware detection).
-      await Promise.allSettled([
-        window.TS.projects && window.TS.projects.loadProjects ? window.TS.projects.loadProjects() : Promise.resolve(),
-        window.TS.training && window.TS.training.ensureJob ? window.TS.training.ensureJob() : Promise.resolve(),
-      ]);
-      render();
-      // First launch on this install: ask once where files should live
-      // (default C: folder, or another drive) before anything downloads.
-      // If settings did not load yet (slow backend), re-check instead of
-      // silently skipping the wizard for this launch.
-      if (settingsData) markFirstRunChecked(settingsData);
-      else void checkFirstRunWizard();
+  function withTimeout(promise, ms) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => finish(null), ms);
+      Promise.resolve(promise).then(finish, () => finish(null));
     });
+  }
+
+  function warmPrefetch() {
+    const safe = (fn) => {
+      try {
+        const p = fn();
+        return p && typeof p.then === 'function' ? p.catch(() => null) : Promise.resolve(null);
+      } catch { return Promise.resolve(null); }
+    };
+    const tasks = [];
+    if (window.TS.projects && window.TS.projects.loadProjects) tasks.push(safe(() => window.TS.projects.loadProjects()));
+    if (window.TS.training && window.TS.training.ensureJob) tasks.push(safe(() => window.TS.training.ensureJob()));
+    if (api.trainingJobs) {
+      tasks.push(safe(() => api.trainingJobs().then((res) => {
+        if (api.ok(res)) window.TS.training.state.jobs = (res.data && res.data.jobs) || [];
+      })));
+    }
+    if (window.TS.data && window.TS.data.ensureDatasets) tasks.push(safe(() => window.TS.data.ensureDatasets({ silent: true })));
+    if (window.TS.models && window.TS.models.ensureCatalog) tasks.push(safe(() => window.TS.models.ensureCatalog()));
+    if (window.TS.models && window.TS.models.ensureDownloadStatus) tasks.push(safe(() => window.TS.models.ensureDownloadStatus()));
+    if (window.TS.library && window.TS.library.ensureItems) tasks.push(safe(() => window.TS.library.ensureItems(true)));
+    if (window.TS.history) {
+      if (window.TS.history.loadProjects) tasks.push(safe(() => window.TS.history.loadProjects()));
+      if (window.TS.history.loadRuns) tasks.push(safe(() => window.TS.history.loadRuns()));
+    }
+    if (window.TS.machine && window.TS.machine.ensureHardware) tasks.push(safe(() => window.TS.machine.ensureHardware()));
+    return tasks;
+  }
+
+  async function finishBoot() {
+    const B = bootStrings();
+    const body = h.$('#boot-body');
+    if (body && B.preparing) body.textContent = B.preparing;
+    const settingsData = await initMode();
+    // Warm every screen's first data in parallel while the boot screen stays
+    // up, so pages open instantly once the shell appears. Hardware detection
+    // can be slow on Windows: cap the wait, never block startup forever.
+    const tasks = warmPrefetch();
+    await Promise.allSettled(tasks.map((p) => withTimeout(p, 12000)));
+    render();
+    // Keep the boot screen until the first screen has actually painted.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    dismissBoot();
+    // First launch on this install: ask once where files should live
+    // (default C: folder, or another drive) before anything downloads.
+    if (settingsData) markFirstRunChecked(settingsData);
+    else void checkFirstRunWizard();
   }
 
   async function bootGate() {
@@ -243,8 +281,7 @@ window.TS = window.TS || {};
       return;
     }
     window.TS.machine.setPhase('ready', 'boot');
-    dismissBoot();
-    finishBoot();
+    void finishBoot();
   }
 
   async function bootRetry() {
@@ -285,6 +322,19 @@ window.TS = window.TS || {};
     initMode,
     checkFirstRunWizard,
   };
+
+  let pendingRunRenameId = null;
+  function openRunRenameDialog(runId) {
+    pendingRunRenameId = runId == null ? null : String(runId);
+    const cur = h.runName ? h.runName(runId) : '';
+    h.openModal(`<div class="label">Runs</div><h2>Name this run</h2>
+      <p class="muted">Give this run a name you will recognise on the Evaluation screen. Leave it empty to use the default label.</p>
+      <div class="field"><label for="run-name-input">Run name</label>
+      <input id="run-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="e.g. Support replies v2" value="${h.esc(cur)}"></div>
+      <div class="modal-actions">${h.button('Save name', 'run-rename-confirm', 'primary')}${h.button('Clear name', 'run-rename-clear', 'ghost')}${h.button('Cancel', 'run-rename-cancel', 'ghost')}</div>`);
+    const input = h.$('#run-name-input');
+    if (input) { input.focus(); input.select(); }
+  }
 
   function closeMenus(except) {
     h.$$('[data-menu]').forEach((wrap) => {
@@ -510,13 +560,24 @@ window.TS = window.TS || {};
     if (action === 'train-new-run-cancel') { window.TS.training.cancelNewRun(); return; }
     if (action === 'train-back-to-run') { window.TS.training.backToRun(); return; }
     if (action && action.startsWith('run-rename:')) {
-      const id = action.slice('run-rename:'.length);
-      const cur = (window.TS.h && window.TS.h.runName) ? window.TS.h.runName(id) : '';
-      const next = window.prompt('Name this run (leave empty to clear):', cur);
-      if (next !== null && window.TS.h && window.TS.h.setRunName) {
-        window.TS.h.setRunName(id, next);
-        render(currentRoute);
-      }
+      openRunRenameDialog(action.slice('run-rename:'.length));
+      return;
+    }
+    if (action === 'run-rename-confirm') {
+      const input = h.$('#run-name-input');
+      const name = input ? input.value : '';
+      if (pendingRunRenameId != null && h.setRunName) h.setRunName(pendingRunRenameId, name);
+      h.closeModal();
+      h.toast('Run name saved.');
+      render(currentRoute);
+      return;
+    }
+    if (action === 'run-rename-cancel') { pendingRunRenameId = null; h.closeModal(); return; }
+    if (action === 'run-rename-clear') {
+      if (pendingRunRenameId != null && h.setRunName) h.setRunName(pendingRunRenameId, '');
+      h.closeModal();
+      h.toast('Run name cleared.');
+      render(currentRoute);
       return;
     }
     if (action === 'train-pause') { window.TS.training.pause(); return; }
@@ -651,7 +712,7 @@ window.TS = window.TS || {};
       return;
     }
     if (e.key === 'Enter' && e.target.closest && e.target.closest('#modal')) {
-      const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
+      const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"], #modal [data-action="run-rename-confirm"]');
       if (submit && String((e.target.tagName || '')).toLowerCase() !== 'textarea') {
         e.preventDefault();
         submit.click();

@@ -281,8 +281,16 @@ window.STRINGS = {
   boot: {
     title: 'Starting TuningSea',
     body: 'The local service is starting. The first start can take a minute.',
+    preparing: 'Preparing your workspace...',
     errorBody: 'TuningSea could not start its local service. Check the app files, then try again.',
     retry: 'Try again',
+  },
+  loading: {
+    models: 'Loading models...',
+    library: 'Loading saved models...',
+    evaluation: 'Loading trained models...',
+    runs: 'Loading runs...',
+    settings: 'Loading settings...',
   },
   // Backend lifecycle banner (Phase 4a): shown while the local service is
   // restarting or has stopped, until it answers again.

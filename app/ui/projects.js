@@ -283,7 +283,7 @@ window.TS = window.TS || {};
   function listSectionHtml() {
     const head = `<div class="card-head projects-list-head"><h2>${esc(P().listTitle || 'Your projects')}</h2>
       <span class="card-head-tools">${state.loading ? `${h.dotMatrix('wave', 'Loading projects')} ` : ''}${h.iconButton(P().refresh || 'Refresh', 'project-refresh', 'refresh', 'secondary small', state.loading)}</span></div>
-      <div class="card-toolbar projects-toolbar">${segmentHtml()}<div class="field project-search-field"><label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" placeholder="" value="${h.esc(state.search || '')}" autocomplete="off" spellcheck="false" /></div></div>`;
+      <div class="card-toolbar projects-toolbar">${segmentHtml()}<div class="field project-search-field"><input id="project-search" type="search" placeholder="Search projects" aria-label="Search projects" value="${h.esc(state.search || '')}" autocomplete="off" spellcheck="false" /></div></div>`;
     const notice = state.notice
       ? `<div class="ts-banner notice-banner" role="status"><span>${esc(state.notice)}</span>${h.button('Dismiss', 'project-notice-close', 'ghost small')}</div>`
       : '';
@@ -346,7 +346,7 @@ window.TS = window.TS || {};
     const runs = (d.runs || []).map((r) => {
       const tone = r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'neutral';
       return `<div class="project-detail-row">
-        <div><div class="item-title">Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
+        <div><div class="item-title">${h.runName && h.runName(r.id) ? `${esc(h.runName(r.id))} · ` : ''}Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
         <div class="meta">${esc(r.dataset_stem || '—')} · ${esc(fmtDate(r.started_at))}</div></div>
         ${h.statusPill(r.status || '—', tone)}
         ${h.button('View details', `project-run-open:${r.id}`, 'secondary small')}</div>`;

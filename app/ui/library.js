@@ -240,6 +240,11 @@ window.TS = window.TS || {};
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Saved models', 'Library', '')}
+      <div class="grid">${h.loadingCard('library')}</div>
+    </div>`;
+    h.finishRender(view);
     await ensureItems(true, null); // Advanced Library is global (A10)
     if (h.isStale(generation)) return;
     pollExports();
@@ -249,7 +254,7 @@ window.TS = window.TS || {};
       const sizeGb = i.adapter && i.adapter.size_bytes ? `${(i.adapter.size_bytes / h.GB).toFixed(2)} GB` : 'n/a';
       const when = i.finished_at ? new Date(i.finished_at).toLocaleString('en-GB') : '';
       return `<div class="library-row">
-        <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
+        <div><div class="item-title">${h.runName && h.runName(i.run_id) ? `${esc(h.runName(i.run_id))} · ` : ''}${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
         <div>${esc(sizeGb)}</div>
         <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta"><code class="file-path">${esc(i.output_dir)}</code></div>` : ''}</div>
         ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Ask', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}

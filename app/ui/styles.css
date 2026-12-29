@@ -4039,3 +4039,7 @@ html.reduce-motion :where(.segmented, .segmented-control, .example-tabs, .sideba
 html.reduce-motion :where(.segmented, .segmented-control, .example-tabs, .sidebar, .menu):has(> :is(.segmented-item, .example-tab, .nav-item, .menu-item, .segmented-control > button):hover) > :is(.segmented-item, .example-tab, .nav-item, .menu-item, .segmented-control > button):not(:hover):not(:focus-visible):not([aria-pressed="true"]):not(.active):not(:disabled) {
   filter: none; transform: none; opacity: 1;
 }
+
+/* 60. Evaluation run picker: selector + rename action on one row. */
+.eval-run-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.eval-run-row select { flex: 1 1 240px; min-width: 0; }

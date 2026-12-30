@@ -1,6 +1,5 @@
 ﻿/* ============================================================================
-   TuningSea Studio â€” design tokens (precise instrument)
-
+   TuningSea Studio — design tokens (premium clean)
    Single source of truth for colour, type, spacing, radius and motion.
    Loaded after styles.css so these values win over legacy declarations.
 
@@ -13,49 +12,68 @@
    - Shadows appear only on menus and dialogs.
    ============================================================================ */
 
+/* --- Vendored UI font: Geist variable (OFL, see Geist-OFL.txt) -------------
+   One variable file per subset covers weights 100–900, so headings, labels
+   and body share a single crisp, editorial-geometric voice. */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('assets/fonts/geist-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('assets/fonts/geist-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* --- Theme-independent system: type, spacing, radius, motion ------------- */
 :root {
-  /* Type: IBM Plex Sans for all UI text (400 / 600); IBM Plex Mono for logs & code only. */
-  --font-sans: 'IBM Plex Sans', 'Segoe UI', Tahoma, sans-serif;
+  /* Type: Geist for UI (400 body, 500 labels, 600 headings, 700 titles). */
+  --font-sans: 'Geist', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
 
-  /* Type scale (size / line-height): page title 28/36, section 18/26,
-     body 14/20, caption 12/16. 12px is the UI minimum. */
+  /* Type scale (size / line-height): clear hierarchy. */
   --text-caption: 12px;
   --text-body: 14px;
   --text-section: 18px;
-  --text-page: 28px;
-  --leading-caption: 16px;
-  --leading-body: 20px;
+  --text-page: 30px;
+  --leading-caption: 18px;
+  --leading-body: 22px;
   --leading-section: 26px;
-  --leading-page: 36px;
+  --leading-page: 38px;
 
   /* Legacy size names kept alive for earlier sections. */
   --font-size-xs: 12px;
-  --font-size-sm: 14px;
+  --font-size-sm: 13px;
   --font-size-md: 18px;
   --font-size-lg: 28px;
-  --font-size-xl: 28px;
+  --font-size-xl: 30px;
   --font-size-display: var(--text-page);
   --font-size-title: var(--text-page);
   --font-size-headline: var(--text-section);
   --font-size-body: var(--text-body);
-  --font-size-body-sm: var(--text-body);
+  --font-size-body-sm: 13px;
   --font-size-caption: var(--text-caption);
   --font-size-mono: var(--text-caption);
-  --line-height-display: 36px;
-  --line-height-title: 36px;
+  --line-height-display: 38px;
+  --line-height-title: 38px;
   --line-height-section: 26px;
-  --line-height-body: 20px;
-  --line-height-caption: 16px;
+  --line-height-body: 22px;
+  --line-height-caption: 18px;
 
   --weight-regular: 400;
-  --weight-medium: 400;
+  --weight-medium: 500;
   --weight-semibold: 600;
-  --weight-bold: 600;
+  --weight-bold: 700;
 
-  --tracking-label: 0.04em;
-  --tracking-tight: 0;
+  --tracking-label: 0.01em;
+  --tracking-tight: -0.015em;
 
   /* Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 / 48. */
   --space-1: 4px;
@@ -66,66 +84,78 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  /* Radius: 6 controls, 10 cards, full pills. */
-  --radius-control: 6px;
-  --radius-card: 10px;
+  /* Radius: softer, premium. */
+  --radius-control: 10px;
+  --radius-card: 14px;
   --radius-pill: 999px;
   --radius-card-f: var(--radius-card);
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
   --r-control: var(--radius-control);
   --r-card: var(--radius-card);
 
+  /* Button geometry: product scale (32/34/38px heights, 8px radius);
+     nested items use outer radius minus padding (8 - 3 = 5px). */
+  --radius-btn: 8px;
+  --radius-btn-inner: 5px;
+  --btn-height: 34px;
+  --btn-height-sm: 32px;
+  --btn-height-lg: 38px;
+  --btn-pad: 14px;
+  --btn-pad-sm: 10px;
+  --btn-pad-lg: 20px;
+
   /* Control height and layout constants. */
-  --control-height: 36px;
+  --control-height: 40px;
   --sidebar-width: 88px;
   --content-max: 1440px;
   --side-panel-width: 320px;
 
-  /* Motion: 120-180ms, only in response to user actions. */
-  --motion-fast: 120ms;
-  --motion-normal: 160ms;
-  --motion-slow: 180ms;
+  /* Motion: smooth, premium. */
+  --motion-fast: 140ms;
+  --motion-normal: 200ms;
+  --motion-slow: 280ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
 
   --mask-white: #ffffff;
 }
 
-/* --- DARK map: calm ink surfaces, single crimson accent ------------------ */
+/* --- DARK map: deep plum-charcoal surfaces, warm coral accent (no blue) --- */
 :root {
   color-scheme: dark;
 
-  --bg: #0e1118;
-  --surface: #151a23;
-  --raised: #1c222d;
-  --border: #2a3140;
-  --control-border: #6b7688;
-  --text: #f2f4f7;
-  --muted: #9aa4b5;
-  --accent: #c92c42;
-  --success: #4cc38a;
-  --warning: #e5b454;
-  --danger: #ff8a8a;
+  --bg: #1a1922;
+  --surface: #23222c;
+  --raised: #292831;
+  --border: #353340;
+  --control-border: #807d92;
+  --text: #ffffff;
+  --muted: #b5b2c4;
+  --accent: #ff837b;
+  --success: #5fd3a0;
+  --warning: #fef94f;
+  --danger: #ff837b;
 
-  --accent-hover: #b32439;
-  --accent-strong: #b32439;
-  --accent-soft: #f08a96;
-  --accent-text: #f08a96;
-  --accent-contrast: #ffffff;
+  --accent-hover: #ff9a93;
+  --accent-strong: #ef3403;
+  --accent-soft: #ffa29c;
+  --accent-text: #ff9b95;
+  --accent-contrast: #292831;
 
-  --danger-text: #ff8a8a;
-  --danger-fill: #c92c42;
-  --success-text: #4cc38a;
-  --warning-text: #e5b454;
+  --danger-text: #ffa29c;
+  --danger-fill: #ef3403;
+  --success-text: #6fe0b2;
+  --warning-text: #fef94f;
 
-  --focus: #82b1ff;
+  --focus: #ff9b95;
 
-  /* Categorical chart ramp: accent, slate, mist. */
-  --chart-1: #c92c42;
-  --chart-2: #7c8ca8;
-  --chart-3: #c9d1df;
-  --chart-violet: #7c8ca8;
+  /* Categorical chart ramp. */
+  --chart-1: #ff837b;
+  --chart-2: #b5b2c4;
+  --chart-3: #807d92;
+  --chart-violet: #ffa29c;
 
   /* Legacy surface aliases. */
   --surface-raised: var(--raised);
@@ -135,59 +165,59 @@
   --text-strong: var(--text);
   --text-muted: var(--muted);
 
-  --scrim: rgb(8 10 16 / 0.72);
-  --tint-danger: rgb(255 138 138 / 0.12);
-  --tint-accent: rgb(201 44 66 / 0.16);
-  --tint-success: rgb(76 195 138 / 0.12);
-  --tint-warning: rgb(229 180 84 / 0.12);
+  --scrim: rgb(10 9 14 / 0.72);
+  --tint-danger: rgb(255 131 123 / 0.12);
+  --tint-accent: rgb(255 131 123 / 0.14);
+  --tint-success: rgb(95 211 160 / 0.12);
+  --tint-warning: rgb(254 249 79 / 0.12);
 
   /* Elevation: cards are flat; shadows only for menus and dialogs. */
-  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.45);
-  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.6);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.48);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.62);
   --elevation-card: none;
   --elevation-pop: var(--shadow-menu);
   --elevation-dialog: var(--shadow-dialog);
 
-  --wave-deep: #0e1118;
-  --hero-wordmark-a: #f2f4f7;
+  --wave-deep: #1a1922;
+  --hero-wordmark-a: #ffffff;
   --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #9aa4b5;
+  --hero-wordmark-c: #b5b2c4;
   --grain-opacity: 0;
 }
 
-/* --- LIGHT map: cool paper surfaces, same crimson accent ----------------- */
+/* --- LIGHT map: airy paper surfaces, confident palette blue accent -------- */
 [data-theme="light"] {
   color-scheme: light;
 
-  --bg: #eef1f5;
-  --surface: #f8fafc;
+  --bg: #f4f4f7;
+  --surface: #ffffff;
   --raised: #ffffff;
-  --border: #d5dbe4;
-  --control-border: #5f6b7e;
-  --text: #10151e;
-  --muted: #4f5a6b;
-  --accent: #2563ff;
-  --success: #1e7a4b;
-  --warning: #8a5a00;
-  --danger: #b4232c;
+  --border: #e1dfe8;
+  --control-border: #777584;
+  --text: #292831;
+  --muted: #5d5b6b;
+  --accent: #2b5fae;
+  --success: #187a54;
+  --warning: #8a6f00;
+  --danger: #b32b1b;
 
-  --accent-hover: #1e51d1;
-  --accent-strong: #1e51d1;
-  --accent-soft: #2563ff;
-  --accent-text: #1d4ed8;
+  --accent-hover: #2456a6;
+  --accent-strong: #2456a6;
+  --accent-soft: #7bb0fe;
+  --accent-text: #2456a6;
   --accent-contrast: #ffffff;
 
-  --danger-text: #9e1f27;
-  --danger-fill: #b4232c;
-  --success-text: #17643d;
-  --warning-text: #6f4700;
+  --danger-text: #a32818;
+  --danger-fill: #b32b1b;
+  --success-text: #146b49;
+  --warning-text: #776000;
 
-  --focus: #1d4ed8;
+  --focus: #2b5fae;
 
-  --chart-1: #2563ff;
-  --chart-2: #7c8ca8;
-  --chart-3: #c9d1df;
-  --chart-violet: #7c8ca8;
+  --chart-1: #2b5fae;
+  --chart-2: #7bb0fe;
+  --chart-3: #b5b2c4;
+  --chart-violet: #5d5b6b;
 
   --surface-raised: var(--raised);
   --surface-sunken: var(--bg);
@@ -196,22 +226,24 @@
   --text-strong: var(--text);
   --text-muted: var(--muted);
 
-  --scrim: rgb(16 21 30 / 0.42);
-  --tint-danger: rgb(180 35 44 / 0.09);
-  --tint-accent: rgb(37 99 255 / 0.10);
-  --tint-success: rgb(30 122 75 / 0.10);
-  --tint-warning: rgb(138 90 0 / 0.10);
+  --scrim: rgb(41 40 49 / 0.42);
+  --tint-danger: rgb(179 43 27 / 0.08);
+  --tint-accent: rgb(123 176 254 / 0.22);
+  --tint-success: rgb(24 122 84 / 0.10);
+  --tint-warning: rgb(254 249 79 / 0.28);
 
-  --shadow-menu: 0 8px 24px rgb(16 21 30 / 0.14);
-  --shadow-dialog: 0 24px 64px rgb(16 21 30 / 0.22);
+  --shadow-menu: 0 8px 24px rgb(41 40 49 / 0.10);
+  --shadow-dialog: 0 24px 64px rgb(41 40 49 / 0.18);
   --elevation-card: none;
   --elevation-pop: var(--shadow-menu);
   --elevation-dialog: var(--shadow-dialog);
 
-  --wave-deep: #eef1f5;
-  --hero-wordmark-a: #10151e;
-  --hero-wordmark-b: #10151e;
-  --hero-wordmark-c: #4f5a6b;
+  /* Ocean-blue wordmark over the light waves (replaces near-black so the
+     hero reads as one blue composition, not black type on blue). */
+  --wave-deep: #f4f4f7;
+  --hero-wordmark-a: #12357a;
+  --hero-wordmark-b: #17408a;
+  --hero-wordmark-c: #5b8fdc;
   --grain-opacity: 0;
 }
 
@@ -239,9 +271,14 @@
   --shadow-dialog: var(--elevation-dialog);
   --visual-copy: var(--surface);
 
+  /* Status surfaces + dialog backdrop aliases used by later CSS sections. */
+  --danger-bg: var(--tint-danger);
+  --success-bg: var(--tint-success);
+  --warning-bg: var(--tint-warning);
+  --overlay: var(--scrim);
+
   /* Noise texture removed: grain layers resolve flat. */
   --grain-tile: none;
   --grain-card: none;
   --grain-page: none;
 }
-

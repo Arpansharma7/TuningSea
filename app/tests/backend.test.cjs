@@ -62,7 +62,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   const moduleFiles = ['index.html', 'styles.css', 'app.js', 'strings.js', 'api.js', 'helpers.js', 'runtime.js', 'machine.js', 'data.js', 'models.js', 'training.js', 'evaluation.js', 'library.js', 'history.js', 'settings.js', 'guided.js', 'screens.js'];
   for (const f of moduleFiles) assert.ok(fs.existsSync(path.join(ui, f)), `${f} exists`);
   assert.ok(fs.existsSync(path.join(ui, 'assets', 'images', 'compute-die.png')), 'compute-die.png restored');
-  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'ibm-plex-sans-latin-400-normal.woff2', 'ibm-plex-sans-latin-ext-400-normal.woff2', 'ibm-plex-sans-latin-600-normal.woff2', 'ibm-plex-sans-latin-ext-600-normal.woff2', 'ibm-plex-mono-latin-400-normal.woff2', 'ibm-plex-mono-latin-ext-400-normal.woff2', 'Archivo-OFL.txt', 'IBM-Plex-OFL.txt']) {
+  for (const f of ['archivo-800-latin.woff2', 'archivo-800-latin-ext.woff2', 'geist-latin.woff2', 'geist-latin-ext.woff2', 'Geist-OFL.txt', 'ibm-plex-sans-latin-400-normal.woff2', 'ibm-plex-sans-latin-ext-400-normal.woff2', 'ibm-plex-sans-latin-600-normal.woff2', 'ibm-plex-sans-latin-ext-600-normal.woff2', 'ibm-plex-mono-latin-400-normal.woff2', 'ibm-plex-mono-latin-ext-400-normal.woff2', 'Archivo-OFL.txt', 'IBM-Plex-OFL.txt']) {
     assert.ok(fs.existsSync(path.join(ui, 'assets', 'fonts', f)), `vendored font ${f} exists`);
   }
   for (const f of ['source-sans-3-latin.woff2', 'source-sans-3-latin-ext.woff2', 'source-code-pro-latin.woff2', 'source-code-pro-latin-ext.woff2', 'SourceSans3-OFL.txt', 'SourceCodePro-OFL.txt', 'instrument-serif-400-latin.woff2', 'space-mono-400-latin.woff2', 'archivo-400-latin.woff2', 'archivo-600-latin.woff2', 'archivo-700-latin.woff2', 'SpaceMono-OFL.txt']) {
@@ -172,10 +172,10 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   // Projects machine card: open by default, hideable with the toggle (R-065)
   const machineSrc = fs.readFileSync(path.join(ui, 'machine.js'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(ui, 'settings.js'), 'utf8');
-  assert.ok(machineSrc.includes('expanded = true, collapsible = true'), 'machine card opens expanded with a hide toggle by default');
+  assert.ok(machineSrc.includes('expanded = false, collapsible = true'), 'machine card details hidden by default with a hide toggle');
   assert.ok(machineSrc.includes("opening ? 'Hide details' : 'Show details'"), 'toggle reads Hide/Show details in both states');
   assert.ok(machineSrc.includes('!detailsBody.hidden'), 'readiness re-render keeps the open/closed state');
-  assert.ok(settingsSrc.includes('preflight, true, false)'), 'Settings machine card stays expanded without a toggle');
+  assert.ok(settingsSrc.includes('preflight, false, false)'), 'Settings machine card stays compact by default (details hidden)');
   // Projects hero restored (owner request): wordmark + animated wave background.
   assert.ok(screensSrc.includes('hero-wordmark-card') && screensSrc.includes('dhw-dither'), 'hero wordmark/banner present');
   // Waves shader script remains available as classic-script asset (not mounted by Projects hero).
@@ -285,9 +285,12 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
   const additions = css.split('ADDITIONS for the restored frontend')[1] || '';
   assert.ok(!/Instrument Serif|Source Sans 3|Source Code Pro|Space Mono/.test(additions), 'obsolete families gone from CSS additions');
   const tokens = fs.readFileSync(path.join(desktopRoot, 'ui', 'tokens.css'), 'utf8');
-  for (const token of ['--text-page: 28px;', '--text-section: 18px;', '--text-body: 14px;', '--text-caption: 12px;']) {
+  for (const token of ['--text-page: 30px;', '--text-section: 18px;', '--text-body: 14px;', '--text-caption: 12px;']) {
     assert.ok(tokens.includes(token), `type scale token ${token}`);
   }
+  const tokenFaces = tokens.match(/@font-face\s*\{[^}]*\}/g) || [];
+  assert.ok(tokenFaces.length >= 2 && tokenFaces.every((block) => block.includes('font-display: swap')), 'tokens.css declares Geist faces with font-display swap');
+  assert.ok(tokens.includes("font-family: 'Geist'") && tokens.includes('assets/fonts/geist-latin.woff2') && tokens.includes('assets/fonts/geist-latin-ext.woff2'), 'vendored Geist UI font wired');
   const lum = (hex) => {
     const h = hex.replace('#', '');
     const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
@@ -302,7 +305,7 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
   const lightBlock = tokens.split('[data-theme="light"]')[1] || '';
   const lightControl = /--control-border:\s*(#[0-9a-f]{6})/i.exec(lightBlock)[1];
   assert.ok(ratio(darkControl, '#151A23') >= 3, `dark control border ${darkControl} meets 3:1 on surface`);
-  assert.ok(ratio(lightControl, '#f8fafc') >= 3, `light control border ${lightControl} meets 3:1 on surface`);
+  assert.ok(ratio(lightControl, '#ffffff') >= 3, `light control border ${lightControl} meets 3:1 on surface`);
 });
 
 test('ts_backend: 127.0.0.1 only, token required, real health, clean shutdown, no orphan', async () => {
@@ -924,5 +927,42 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
   } finally {
     await stopBackend({ proc, dataDir });
   }
+});
+
+test('UI fluid polish: light hero wordmark is ocean blue + motion components wired', () => {
+  const uiDir = path.join(desktopRoot, 'ui');
+  const tokens = fs.readFileSync(path.join(uiDir, 'tokens.css'), 'utf8');
+  const lightBlock = tokens.slice(tokens.indexOf('LIGHT map'));
+  const heroA = /--hero-wordmark-a:\s*(#[0-9a-f]{6})/i.exec(lightBlock);
+  const heroB = /--hero-wordmark-b:\s*(#[0-9a-f]{6})/i.exec(lightBlock);
+  assert.ok(heroA && heroB, 'light hero wordmark tokens present');
+  const lum = (hex) => {
+    const h = hex.replace('#', '');
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  for (const tok of [heroA[1], heroB[1]]) {
+    const r = parseInt(tok.slice(1, 3), 16);
+    const g = parseInt(tok.slice(3, 5), 16);
+    const b = parseInt(tok.slice(5, 7), 16);
+    assert.ok(b > r + 40 && b > g + 20, `light hero token ${tok} is blue, not black`);
+    assert.ok(ratio(tok, '#93bffd') >= 3, `light hero token ${tok} meets 3:1 on the light wave`);
+  }
+
+  const css = fs.readFileSync(path.join(uiDir, 'styles.css'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(uiDir, 'app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8');
+  assert.ok(html.includes('class="nav-pill"') && css.includes('--nav-pill-y'), 'sliding nav indicator present');
+  assert.ok(appSrc.includes('syncNavPill') && appSrc.includes('markNav'), 'nav pill follows the active route');
+  assert.ok(appSrc.includes('document.startViewTransition') && css.includes('::view-transition-new(app-view)'), 'route view transitions wired');
+  assert.ok(appSrc.includes('toggleThemeWithReveal') && css.includes('ts-theme-reveal'), 'circular theme reveal wired');
+  assert.ok(!appSrc.includes('initSpotlight') && !css.includes('--spot-x'), 'pointer spotlight removed');
+  assert.ok(css.includes('details.details::details-content'), 'details accordion easing present');
+  assert.ok(appSrc.includes('prefersReducedMotion') && css.includes('prefers-reduced-motion: reduce') && css.includes('html.reduce-motion'), 'reduced motion honoured');
 });
 

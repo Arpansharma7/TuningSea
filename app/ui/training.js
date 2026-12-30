@@ -486,7 +486,9 @@ window.TS = window.TS || {};
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     const proj = job.project_id != null && window.TS.projects && window.TS.projects.state
       ? (window.TS.projects.state.projects || []).find((p) => Number(p.id) === Number(job.project_id)) : null;
-    const projLabel = proj ? `${proj.name} · Run #${job.id}` : `Run #${job.id}`;
+    const customRunName = h.runName ? h.runName(job.id) : '';
+    const runIdLabel = customRunName ? `${customRunName} · Run #${job.id}` : `Run #${job.id}`;
+    const projLabel = proj ? `${proj.name} · ${runIdLabel}` : runIdLabel;
     return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}${job.sample_rows ? ` · sample ${h.esc(job.sample_rows)}` : ''}</div></div><div class="big">${Math.floor(pct)}%</div></div>
       <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
       ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
@@ -519,7 +521,7 @@ window.TS = window.TS || {};
   function computerSectionHtml(gpu) {
     const hw = window.TS.machine && window.TS.machine.state ? window.TS.machine.state.hardware : null;
     if (hw && window.TS.machine && typeof window.TS.machine.machineSense === 'function') {
-      return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, true, true, { id: 'machine-card', className: 'span-4' });
+      return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, false, true, { id: 'machine-card', className: 'span-4' });
     }
     return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2>Your computer</h2></div>
           ${gpu ? `<p class="muted">${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</p>` : '<p class="muted">Hardware unavailable.</p>'}
@@ -547,6 +549,11 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Training', 'Runs', '', '')}
+      <div class="grid">${h.loadingCard('runs')}</div>
+    </div>`;
+    h.finishRender(view);
     // Paint-critical state only: the current job (fast, cached after
     // first load). Catalog/download/projects/estimate fill in behind
     // the paint below (cold catalog alone measured ~9s).
@@ -618,11 +625,14 @@ window.TS = window.TS || {};
     const goingOn = Boolean(state.job && (RUNNING.includes(state.job.status) || ['paused', 'interrupted', 'stopped', 'stopping'].includes(state.job.status)));
     const clickedRun = Boolean(state.job && window.TS.history && window.TS.history.state && window.TS.history.state.detail
       && Number(window.TS.history.state.detail.id) === Number(state.job.id));
-    const showRun = Boolean(state.job && (goingOn || clickedRun) && !state.showNewRunForm);
+    // Show the current job by default in every state; "New run" toggles the form.
+    const showRun = Boolean(state.job && !state.showNewRunForm);
     const firstRow = showRun ? jobSection + detailsSection : formSection + computerSection;
-    const topAction = showRun ? h.button('New run', 'train-new-run') : (state.job && state.showNewRunForm ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
+    const topAction = showRun
+      ? h.button('New run', 'train-new-run')
+      : (state.job ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', 'Start, follow, and resume training.', topAction)}
+      ${h.pageHead('Training', 'Runs', '', topAction)}
       <div class="grid">
         ${firstRow}
         ${showRun ? richDetail + logSection : ''}

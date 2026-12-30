@@ -211,6 +211,11 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Choose a base model', 'Models', '')}
+      <div class="grid">${h.loadingCard('models')}</div>
+    </div>`;
+    h.finishRender(view);
     const [catalog] = await Promise.all([ensureCatalog(), ensureDownloadStatus()]);
     if (h.isStale(generation)) return;
     // Render immediately; recommendation depends on slow hardware detection.
@@ -258,9 +263,7 @@ window.TS = window.TS || {};
     const recPct = recModel && gpuGb && recVram ? Math.min(100, Math.round((recVram / gpuGb) * 100)) : null;
     const recommended = recModel ? `<section class="card model-recommendation">
         <div class="card-head"><div><div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2></div>${h.statusPill('Best fit', 'success')}</div>
-        <p class="muted">Best estimated fit for this computer from the approved catalog.</p>
         <div class="metric"><div class="row"><span>Graphics memory needed (${h.esc(quantLabel)})</span><strong class="tabular">About ${h.esc(recVram)} GB</strong></div>${recPct != null ? h.meter(recPct, 'accent', `Estimated graphics memory use: ${recPct}%`) : ''}</div>
-        <p class="meta">Memory-saving training is on. ${h.info('memory-saving training', 'Keeps the base model compact so it fits on this computer.')}</p>
         ${isDownloadedFn(recModel.id)
           ? `<div class="model-action-cell"><span class="status-pill status-pill--success">Downloaded</span><span class="meta">Ready to use.</span></div>`
           : isDownloading(recModel.id)
@@ -268,10 +271,10 @@ window.TS = window.TS || {};
             : h.button('Download recommended model', `model-download:${recModel.id}`, 'primary')}
       </section>` : `<section class="card model-recommendation"><div class="label">Recommended</div><p class="muted">${rec ? 'No recommended model for this computer yet.' : 'Checking this computer for a recommendation…'}</p></section>`;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Choose a base model', 'Models', 'Approved base models that can run on this computer.')}
+      ${h.pageHead('Choose a base model', 'Models', '')}
       <div class="grid">
         <section class="card span-8">
-          <div class="card-head"><div><h2>Approved models</h2><p class="meta">Only approved models are shown. Downloads are verified.</p></div>
+          <div class="card-head"><div><h2>Approved models</h2></div>
             <div class="field field-compact"><label for="model-quant">Quantization</label>
               <select id="model-quant" class="select">
                 <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (recommended)</option>

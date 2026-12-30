@@ -106,7 +106,8 @@ window.TS = window.TS || {};
       invalidateAll();
       const boot = typeof document.getElementById === 'function' && document.getElementById('boot-screen');
       if (boot && window.TS.shell && typeof window.TS.shell.finishBoot === 'function') {
-        boot.remove();
+        // finishBoot keeps the boot screen up until the workspace is warmed
+        // and the first screen has painted, then removes it itself.
         window.TS.shell.finishBoot();
       } else if (window.TS.shell) {
         window.TS.shell.render(window.TS.shell.currentRoute());
@@ -206,7 +207,7 @@ window.TS = window.TS || {};
     return { color, sentence, offer, specs };
   }
 
-  function machineSense(hw, preflight, expanded = true, collapsible = true, opts = {}) {
+  function machineSense(hw, preflight, expanded = false, collapsible = true, opts = {}) {
     const ms = hw.machine_sense;
     const gpu = hw.gpu;
     const disk = hw.disk.data_directory;
@@ -248,7 +249,7 @@ window.TS = window.TS || {};
     const cls = ['card', 'computer-panel', opts.className || ''].filter(Boolean).join(' ');
     return `<section class="${cls}" id="${h.esc(id)}">
       <div class="card-head"><h2>Your computer</h2>${h.statusPill(tierPill, tierTone)}</div>
-      <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong><p class="muted">${h.esc(ms.graphics_note || ms.verdict_copy)}</p></div></div>
+      <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong></div></div>
       <dl class="computer-specs">
         <div><dt>Graphics card</dt><dd>${h.esc(gpuName)}</dd></div>
         <div><dt>Graphics memory ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</dt><dd>${vramUsed != null ? `${h.gb(vramUsed)} of ${h.gb(vramTotal)} GB used` : 'Not detected'}</dd></div>

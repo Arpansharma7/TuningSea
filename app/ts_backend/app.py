@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from .datasets.analysis import analyze_dataset, list_datasets
+from .datasets.analysis import analyze_dataset, delete_dataset, list_datasets
 from .datasets.import_data import DatasetImportError, import_file
 from .evaluation.compare import EvaluationError, ask_question, chat_with_run, list_scores, reconcile_scores, score_split
 from .exports.service import (
@@ -473,6 +473,20 @@ def create_app(
             return await run_in_threadpool(analyze_dataset, stem)
         except DatasetImportError as exc:
             return _error(422, exc.code, exc.message)
+
+    @app.post("/v1/system/datasets/delete", response_model=None)
+    async def delete_dataset_route(request: Request) -> dict[str, Any] | JSONResponse:
+        payload = await _json_object(request)
+        if isinstance(payload, JSONResponse):
+            return payload
+        stem = payload.get("stem")
+        if not isinstance(stem, str) or not stem.strip():
+            return _error(422, "invalid_stem", "Choose a dataset first, then try again.")
+        try:
+            return await run_in_threadpool(delete_dataset, stem)
+        except DatasetImportError as exc:
+            status = 404 if exc.code == "not_found" else 422
+            return _error(status, exc.code, exc.message)
 
     @app.get("/v1/system/models")
     def list_models() -> dict[str, Any]:

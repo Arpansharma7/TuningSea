@@ -388,7 +388,7 @@ def _initialize_database(app_version: str, data_dir: Path | None = None) -> Path
         current = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if current > SCHEMA_VERSION:
             raise SchemaTooNewError(
-                "This data was made by a newer TuningSea. Update TuningSea to open it. "
+                "This data was made by a newer TuningSea. "
                 "Nothing was changed."
             )
         conn.execute("PRAGMA journal_mode=WAL")

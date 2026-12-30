@@ -15,6 +15,25 @@ window.TS = window.TS || {};
     try { return localStorage.getItem('tuningsea-start-route') === 'guided' ? 'guided' : 'projects'; } catch { return 'projects'; }
   })();
   let tooNewMessage = null;
+  let routeTransitionSeq = 0;
+  let themeRevealSeq = 0;
+
+  function prefersReducedMotion() {
+    return document.documentElement.classList.contains('reduce-motion')
+      || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function syncNavPill() {
+    const pill = h.$('.nav-pill');
+    if (!pill) return;
+    const active = h.$('.nav-item.active');
+    if (!active) { pill.classList.remove('is-ready'); return; }
+    pill.style.setProperty('--nav-pill-y', `${active.offsetTop}px`);
+    pill.style.setProperty('--nav-pill-h', `${active.offsetHeight}px`);
+    if (!pill.classList.contains('is-ready')) {
+      requestAnimationFrame(() => pill.classList.add('is-ready'));
+    }
+  }
 
   function markNav() {
     h.$$('.nav-item').forEach((n) => {
@@ -22,6 +41,7 @@ window.TS = window.TS || {};
       n.classList.toggle('active', active);
       if (active) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current');
     });
+    syncNavPill();
   }
 
   function renderRecovery(message) {
@@ -77,8 +97,58 @@ window.TS = window.TS || {};
   }
 
   function navigate(route) {
-    render(route);
+    const root = document.documentElement;
+    if (document.startViewTransition && !prefersReducedMotion()) {
+      const seq = ++routeTransitionSeq;
+      const finish = () => { if (seq === routeTransitionSeq) root.classList.remove('route-transition'); };
+      root.classList.add('route-transition');
+      try {
+        const transition = document.startViewTransition(() => render(route));
+        if (transition && transition.finished && typeof transition.finished.then === 'function') {
+          transition.finished.then(finish, finish);
+        } else {
+          finish();
+        }
+      } catch {
+        finish();
+        render(route);
+      }
+    } else {
+      render(route);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Circular reveal from the theme switch (View Transitions API, progressive).
+  function toggleThemeWithReveal(origin) {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    const apply = () => window.TS.settings.setTheme(next);
+    if (!document.startViewTransition || prefersReducedMotion() || !origin) { apply(); return; }
+    const rect = origin.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+    const root = document.documentElement;
+    root.style.setProperty('--reveal-x', `${x}px`);
+    root.style.setProperty('--reveal-y', `${y}px`);
+    root.style.setProperty('--reveal-r', `${Math.ceil(radius)}px`);
+    const seq = ++themeRevealSeq;
+    const finish = () => { if (seq === themeRevealSeq) root.classList.remove('theme-reveal'); };
+    root.classList.add('theme-reveal');
+    try {
+      const transition = document.startViewTransition(apply);
+      if (transition && transition.finished && typeof transition.finished.then === 'function') {
+        transition.finished.then(finish, finish);
+      } else {
+        finish();
+      }
+    } catch {
+      finish();
+      apply();
+    }
   }
 
   async function initMode() {
@@ -123,22 +193,60 @@ window.TS = window.TS || {};
     if (err) err.hidden = false;
   }
 
-  function finishBoot() {
-    initMode().then(async (settingsData) => {
-      // Preload quick data so the first screen renders with content instead of
-      // an empty/loading shell (do not wait for slow hardware detection).
-      await Promise.allSettled([
-        window.TS.projects && window.TS.projects.loadProjects ? window.TS.projects.loadProjects() : Promise.resolve(),
-        window.TS.training && window.TS.training.ensureJob ? window.TS.training.ensureJob() : Promise.resolve(),
-      ]);
-      render();
-      // First launch on this install: ask once where files should live
-      // (default C: folder, or another drive) before anything downloads.
-      // If settings did not load yet (slow backend), re-check instead of
-      // silently skipping the wizard for this launch.
-      if (settingsData) markFirstRunChecked(settingsData);
-      else void checkFirstRunWizard();
+  function withTimeout(promise, ms) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => finish(null), ms);
+      Promise.resolve(promise).then(finish, () => finish(null));
     });
+  }
+
+  function warmPrefetch() {
+    const safe = (fn) => {
+      try {
+        const p = fn();
+        return p && typeof p.then === 'function' ? p.catch(() => null) : Promise.resolve(null);
+      } catch { return Promise.resolve(null); }
+    };
+    const tasks = [];
+    if (window.TS.projects && window.TS.projects.loadProjects) tasks.push(safe(() => window.TS.projects.loadProjects()));
+    if (window.TS.training && window.TS.training.ensureJob) tasks.push(safe(() => window.TS.training.ensureJob()));
+    if (api.trainingJobs) {
+      tasks.push(safe(() => api.trainingJobs().then((res) => {
+        if (api.ok(res)) window.TS.training.state.jobs = (res.data && res.data.jobs) || [];
+      })));
+    }
+    if (window.TS.data && window.TS.data.ensureDatasets) tasks.push(safe(() => window.TS.data.ensureDatasets({ silent: true })));
+    if (window.TS.models && window.TS.models.ensureCatalog) tasks.push(safe(() => window.TS.models.ensureCatalog()));
+    if (window.TS.models && window.TS.models.ensureDownloadStatus) tasks.push(safe(() => window.TS.models.ensureDownloadStatus()));
+    if (window.TS.library && window.TS.library.ensureItems) tasks.push(safe(() => window.TS.library.ensureItems(true)));
+    if (window.TS.history) {
+      if (window.TS.history.loadProjects) tasks.push(safe(() => window.TS.history.loadProjects()));
+      if (window.TS.history.loadRuns) tasks.push(safe(() => window.TS.history.loadRuns()));
+    }
+    if (window.TS.machine && window.TS.machine.ensureHardware) tasks.push(safe(() => window.TS.machine.ensureHardware()));
+    return tasks;
+  }
+
+  async function finishBoot() {
+    const B = bootStrings();
+    const body = h.$('#boot-body');
+    if (body && B.preparing) body.textContent = B.preparing;
+    const settingsData = await initMode();
+    // Warm every screen's first data in parallel while the boot screen stays
+    // up, so pages open instantly once the shell appears. Hardware detection
+    // can be slow on Windows: cap the wait, never block startup forever.
+    const tasks = warmPrefetch();
+    await Promise.allSettled(tasks.map((p) => withTimeout(p, 12000)));
+    render();
+    // Keep the boot screen until the first screen has actually painted.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    dismissBoot();
+    // First launch on this install: ask once where files should live
+    // (default C: folder, or another drive) before anything downloads.
+    if (settingsData) markFirstRunChecked(settingsData);
+    else void checkFirstRunWizard();
   }
 
   async function bootGate() {
@@ -173,8 +281,7 @@ window.TS = window.TS || {};
       return;
     }
     window.TS.machine.setPhase('ready', 'boot');
-    dismissBoot();
-    finishBoot();
+    void finishBoot();
   }
 
   async function bootRetry() {
@@ -216,12 +323,30 @@ window.TS = window.TS || {};
     checkFirstRunWizard,
   };
 
+  let pendingRunRenameId = null;
+  function openRunRenameDialog(runId) {
+    pendingRunRenameId = runId == null ? null : String(runId);
+    const cur = h.runName ? h.runName(runId) : '';
+    h.openModal(`<div class="label">Runs</div><h2>Name this run</h2>
+      <p class="muted">Give this run a name you will recognise on the Evaluation screen. Leave it empty to use the default label.</p>
+      <div class="field"><label for="run-name-input">Run name</label>
+      <input id="run-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="e.g. Support replies v2" value="${h.esc(cur)}"></div>
+      <div class="modal-actions">${h.button('Save name', 'run-rename-confirm', 'primary')}${h.button('Clear name', 'run-rename-clear', 'ghost')}${h.button('Cancel', 'run-rename-cancel', 'ghost')}</div>`);
+    const input = h.$('#run-name-input');
+    if (input) { input.focus(); input.select(); }
+  }
+
   function closeMenus(except) {
     h.$$('[data-menu]').forEach((wrap) => {
       if (except && wrap === except) return;
       const panel = wrap.querySelector('.menu');
       const trigger = wrap.querySelector('.menu-trigger');
-      if (panel) panel.hidden = true;
+      if (panel) {
+        panel.classList.remove('menu-visible');
+        const hide = () => { if (!panel.classList.contains('menu-visible')) panel.hidden = true; panel.removeEventListener('transitionend', hide); };
+        panel.addEventListener('transitionend', hide, { once: true });
+        setTimeout(hide, 180);
+      }
       if (trigger) trigger.setAttribute('aria-expanded', 'false');
       wrap.classList.remove('menu-open', 'menu-up');
     });
@@ -234,15 +359,23 @@ window.TS = window.TS || {};
     const opening = panel ? panel.hidden : false;
     closeMenus(wrap);
     if (!panel) return;
-    panel.hidden = !opening;
-    wrap.classList.toggle('menu-open', opening);
-    trigger.setAttribute('aria-expanded', String(opening));
     if (opening) {
-      // Flip upward when the menu would be clipped by the viewport bottom.
+      panel.hidden = false;
+      wrap.classList.add('menu-open');
+      trigger.setAttribute('aria-expanded', 'true');
       wrap.classList.remove('menu-up');
+      panel.classList.remove('menu-visible');
       const rect = panel.getBoundingClientRect();
       const vh = window.innerHeight || document.documentElement.clientHeight || 0;
       if (rect.bottom > vh - 8 && rect.top > rect.height + 8) wrap.classList.add('menu-up');
+      requestAnimationFrame(() => { panel.classList.add('menu-visible'); });
+    } else {
+      panel.classList.remove('menu-visible');
+      trigger.setAttribute('aria-expanded', 'false');
+      wrap.classList.remove('menu-open', 'menu-up');
+      const hide = () => { if (!panel.classList.contains('menu-visible')) panel.hidden = true; panel.removeEventListener('transitionend', hide); };
+      panel.addEventListener('transitionend', hide, { once: true });
+      setTimeout(hide, 180);
     }
   }
 
@@ -426,6 +559,27 @@ window.TS = window.TS || {};
     if (action === 'train-new-run-confirm') { window.TS.training.confirmNewRun(); return; }
     if (action === 'train-new-run-cancel') { window.TS.training.cancelNewRun(); return; }
     if (action === 'train-back-to-run') { window.TS.training.backToRun(); return; }
+    if (action && action.startsWith('run-rename:')) {
+      openRunRenameDialog(action.slice('run-rename:'.length));
+      return;
+    }
+    if (action === 'run-rename-confirm') {
+      const input = h.$('#run-name-input');
+      const name = input ? input.value : '';
+      if (pendingRunRenameId != null && h.setRunName) h.setRunName(pendingRunRenameId, name);
+      h.closeModal();
+      h.toast('Run name saved.');
+      render(currentRoute);
+      return;
+    }
+    if (action === 'run-rename-cancel') { pendingRunRenameId = null; h.closeModal(); return; }
+    if (action === 'run-rename-clear') {
+      if (pendingRunRenameId != null && h.setRunName) h.setRunName(pendingRunRenameId, '');
+      h.closeModal();
+      h.toast('Run name cleared.');
+      render(currentRoute);
+      return;
+    }
     if (action === 'train-pause') { window.TS.training.pause(); return; }
     if (action === 'train-stop') { window.TS.training.stop(); return; }
     if (action === 'train-resume') { window.TS.training.resume(); return; }
@@ -438,6 +592,7 @@ window.TS = window.TS || {};
     if (action === 'data-import-toggle') { window.TS.data.toggleImport(); return; }
     if (action === 'dataset-refresh') { window.TS.data.refreshInsights(); return; }
     if (action === 'dataset-retry-stats') { window.TS.data.retryStats(); return; }
+    if (action === 'dataset-delete') { window.TS.data.deleteSelected(); return; }
     if (action.startsWith('dataset-select:')) { window.TS.data.selectDataset(action.slice('dataset-select:'.length)); return; }
     if (action.startsWith('dataset-split:')) {
       window.TS.data.state.previewSplit = action.slice('dataset-split:'.length);
@@ -448,8 +603,7 @@ window.TS = window.TS || {};
     if (action === 'preflight-check') { window.TS.machine.runPreflight(); return; }
     if (action === 'machine-details-toggle') { window.TS.machine.toggleDetails(actionEl); return; }
     if (action === 'theme-switch') {
-      const light = document.documentElement.dataset.theme === 'light';
-      window.TS.settings.setTheme(light ? 'dark' : 'light');
+      toggleThemeWithReveal(actionEl);
       return;
     }
     if (action === 'start-route-projects') { window.TS.settings.setStartRoute('projects'); return; }
@@ -459,9 +613,14 @@ window.TS = window.TS || {};
     if (action === 'settings-keep-last') { window.TS.settings.setKeepCheckpoints(false); return; }
     if (action === 'settings-keep-all') { window.TS.settings.setKeepCheckpoints(true); return; }
     if (action === 'storage-refresh') {
-      window.TS.settings.state.storage = null;
+      const st = window.TS.settings.state;
+      st.storage = null;
+      const el = document.getElementById('settings-storage');
+      if (el) el.innerHTML = '<p class="muted">Loading storage?</p>';
       window.TS.settings.loadStorage().then(() => {
-        if (window.TS.shell.currentRoute() === 'settings') window.TS.settings.renderSettings();
+        if (window.TS.shell.currentRoute() !== 'settings') return;
+        const panel = document.getElementById('settings-storage');
+        if (panel) panel.innerHTML = window.TS.settings.storagePanelHtml();
       });
       return;
     }
@@ -553,7 +712,7 @@ window.TS = window.TS || {};
       return;
     }
     if (e.key === 'Enter' && e.target.closest && e.target.closest('#modal')) {
-      const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"]');
+      const submit = h.$('#modal [data-action="project-rename-confirm"], #modal [data-action="project-create-confirm"], #modal [data-action="run-rename-confirm"]');
       if (submit && String((e.target.tagName || '')).toLowerCase() !== 'textarea') {
         e.preventDefault();
         submit.click();
@@ -563,6 +722,8 @@ window.TS = window.TS || {};
 
   document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, false);
+    if (e.target && e.target.id === 'dataset-search') window.TS.data.setSearch(e.target.value);
+    if (e.target && e.target.id === 'project-search') window.TS.projects.setSearch(e.target.value);
   });
   document.addEventListener('change', (e) => {
     if (e.target && e.target.id === 'train-sample-pct') window.TS.training.onSamplePctInput(e.target.value, true);
@@ -590,7 +751,7 @@ window.TS = window.TS || {};
         return;
       }
       if (payload && payload.type === 'backend_exit' && payload.tooNew) {
-        tooNewMessage = h.simple().tooNewBody || 'This data was made by a newer TuningSea. Update TuningSea to open it. Nothing was changed.';
+        tooNewMessage = h.simple().tooNewBody || 'This data was made by a newer TuningSea. Nothing was changed.';
         dismissBoot();
         render(currentRoute);
         return;
@@ -631,6 +792,7 @@ window.TS = window.TS || {};
       }
     });
     fillBootCopy();
+    window.addEventListener('resize', syncNavPill);
     void bootGate();
   });
 })();

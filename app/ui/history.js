@@ -422,7 +422,8 @@ window.TS = window.TS || {};
       actions.push(h.button('Open in Evaluation', `history-open-evaluation:${run.id}`, 'ghost small'));
     }
     actions.push(h.button('Close details', 'history-close-detail', 'ghost small'));
-    return `<div class="card-head stack-4"><div><div class="label">Run #${esc(run.id == null ? '—' : run.id)}</div>
+    const customName = run.id != null && h.runName ? h.runName(run.id) : '';
+    return `<div class="card-head stack-4"><div><div class="label">${customName ? `${esc(customName)} · ` : ''}Run #${esc(run.id == null ? '—' : run.id)}</div>
       <h2>${esc(run.repo_id || '—')}</h2>
       <div class="meta">${esc(run.dataset_stem || '—')} · ${esc(run.tier || '—')} · ${esc(run.quantization || '—')}</div>
       <div class="meta">Started ${esc(fmtDate(run.started_at))} · Finished ${esc(fmtDate(run.finished_at))}${run.resume_of ? ` · Resumed from run #${esc(run.resume_of)}` : ''}</div>

@@ -625,7 +625,7 @@ def delete_run(run_id: Any) -> dict[str, Any]:
         )
     output_dir = Path(str(run.get("output_dir") or ""))
     job_dir_resolved: Path | None = None
-    if str(output_dir):
+    if str(run.get("output_dir") or "").strip():
         runs_roots = [_resolved(root / "runs") for root in _roots()]
         job_dir_resolved = _require_inside(
             output_dir.parent,
@@ -633,15 +633,17 @@ def delete_run(run_id: Any) -> dict[str, Any]:
             "corrupt_run",
             "That training run's saved location is invalid, so nothing was deleted.",
         )
-        if job_dir_resolved.parent not in runs_roots or not str(run.get("log_path") or ""):
+        if job_dir_resolved.parent not in runs_roots:
             raise StorageError(
                 "corrupt_run", "That training run's saved location is invalid, so nothing was deleted."
             )
-        log_resolved = _resolved(Path(str(run["log_path"])))
-        if not log_resolved.is_relative_to(job_dir_resolved):
-            raise StorageError(
-                "corrupt_run", "That training run's saved location is invalid, so nothing was deleted."
-            )
+        log_raw = str(run.get("log_path") or "").strip()
+        if log_raw:
+            log_resolved = _resolved(Path(log_raw))
+            if not log_resolved.is_relative_to(job_dir_resolved):
+                raise StorageError(
+                    "corrupt_run", "That training run's saved location is invalid, so nothing was deleted."
+                )
 
     freed = 0
     export_records = _exports_rows_for_run(run_id)

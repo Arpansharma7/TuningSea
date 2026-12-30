@@ -212,7 +212,7 @@ window.TS = window.TS || {};
 
   function chatPanelHtml(item) {
     const S = h.simple();
-    return `<section class="card span-6"><div class="card-head"><div><div class="label">Use this model</div><h2>Ask your model</h2></div><span class="pill">${esc(item.display_name)}</span></div>
+    return `<section class="card span-6"><div class="card-head"><div><h2>Ask your model</h2></div><span class="pill">${esc(item.display_name)}</span></div>
       <div class="field"><label for="library-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
       <textarea id="library-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.chatPrompt)}</textarea></div>
       <div class="action-row-end">${h.button(state.chatBusy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), `library-ask:${item.run_id}`, 'small', state.chatBusy)}</div>
@@ -226,7 +226,7 @@ window.TS = window.TS || {};
     const mergedRecord = latestExport(item.run_id, 'merged');
     const adapterActive = adapterRecord && ACTIVE.includes(String(adapterRecord.status));
     const mergedActive = mergedRecord && ACTIVE.includes(String(mergedRecord.status));
-    return `<section class="card span-6"><div class="card-head"><div><div class="label">Export</div><h2>Take this model with you</h2></div></div>
+    return `<section class="card span-6"><div class="card-head"><div><h2>Export model</h2></div></div>
       <div class="action-row"><span class="action-text"><span class="meta">Adapter</span> <span class="meta">small copy · needs the starting model · always available</span></span><span class="action-buttons">${h.button('Export adapter', `library-export:adapter:${item.run_id}`, 'small', Boolean(adapterActive || adapterRecord && adapterRecord.status === 'completed'))}</span></div>
       <div data-export-panel="${esc(item.run_id)}:adapter">${exportStatusHtml(adapterRecord, false)}</div>
       <div class="action-row stack-4"><span class="action-text"><span class="meta">Merged model</span> <span class="meta">standalone copy · needs much more memory and disk</span></span><span class="action-buttons">${h.button('Export merged model', `library-export:merged:${item.run_id}`, 'ghost small', Boolean(mergedActive))}</span></div>
@@ -240,6 +240,11 @@ window.TS = window.TS || {};
     const view = h.$('#view');
     if (!view) return;
     const generation = h.bumpGeneration();
+    view.innerHTML = `<div class="page">
+      ${h.pageHead('Saved models', 'Library', '')}
+      <div class="grid">${h.loadingCard('library')}</div>
+    </div>`;
+    h.finishRender(view);
     await ensureItems(true, null); // Advanced Library is global (A10)
     if (h.isStale(generation)) return;
     pollExports();
@@ -249,19 +254,19 @@ window.TS = window.TS || {};
       const sizeGb = i.adapter && i.adapter.size_bytes ? `${(i.adapter.size_bytes / h.GB).toFixed(2)} GB` : 'n/a';
       const when = i.finished_at ? new Date(i.finished_at).toLocaleString('en-GB') : '';
       return `<div class="library-row">
-        <div><div class="item-title">${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
+        <div><div class="item-title">${h.runName && h.runName(i.run_id) ? `${esc(h.runName(i.run_id))} · ` : ''}${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
         <div>${esc(sizeGb)}</div>
         <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta"><code class="file-path">${esc(i.output_dir)}</code></div>` : ''}</div>
-        ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Use this model', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
+        ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Ask', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
       </div>`;
     }).join('');
     view.innerHTML = `<div class="page">
       ${h.pageHead('Saved models', 'Library', '')}
       <div class="grid">
         <section class="card span-12">
-          <div class="card-head"><div><div class="label">Saved versions</div><h2>${state.items.length} saved model${state.items.length === 1 ? '' : 's'}</h2></div><span class="pill">Stored locally</span></div>
+          <div class="card-head"><div><div class="label">Saved versions</div><h2>${state.items.length} saved model${state.items.length === 1 ? '' : 's'}</h2></div></div>
           ${state.items.length ? rows : (state.itemsError
-            ? h.loadErrorCard('Your saved models could not be loaded.')
+            ? h.loadErrorCard('Could not load saved models.')
             : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here.'))}
         </section>
         ${item && item.adapter && item.adapter.usable ? chatPanelHtml(item) : ''}

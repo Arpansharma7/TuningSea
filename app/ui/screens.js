@@ -157,7 +157,7 @@ window.TS = window.TS || {};
     const generation = h.bumpGeneration();
     const hw = window.TS.machine.state.hardware;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Your workspace', 'Projects', 'Your local models and training runs.', `<span class="page-head-actions">${h.button('Start guided setup', 'guided-start', 'ghost')}${h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new', 'primary')}</span>`)}
+      ${h.pageHead('Your workspace', 'Projects', '', `<span class="page-head-actions">${h.button('Start guided setup', 'guided-start', 'ghost')}${h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new', 'primary')}</span>`)}
       <div class="grid">
         <section class="card span-12 hero-panel hero-wordmark-card${(window.TS.history && window.TS.history.state && window.TS.history.state.total > 0) ? ' hero-collapsed' : ''}">
           ${heroWaveArt}

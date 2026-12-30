@@ -288,11 +288,11 @@ void main() {
     detail: 1.728,
     contrast: 1.18,
     brightness: 0.02,
-    saturation: 1.5,
+    saturation: 1.2,
     hue: 0.0000,
     vignette: 0.000,
     blur: 0.02,
-    grain: 0.28,
+    grain: 0.06,
     seed: 4984.0,
     rotate: 3.3685,
     offsetX: -0.130,
@@ -313,24 +313,21 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Theme accent ramps (root DESIGN.md): dark runs a warm crimson (hue 354)
-  // that reads as a professional red on the abyss surfaces; light keeps the
-  // brand ultramarine. The recipe's shape is untouched — dark runs abyss
-  // (top) -> deep wine -> accent (bottom horizon glow); light runs
-  // accent-strong -> accent -> accent-soft. Palette index 3 paints the top
-  // of the card, index 0 the bottom (matches the original cream-top/purple-bottom recipe).
+  // Theme accent ramps: dark runs a warm coral over plum abyss (no blue);
+  // light runs the palette blue family. Palette index 3 paints the top of
+  // the card, index 0 the bottom.
   const PALETTES = {
     dark: [
-      [0.8627450980392157, 0.22745098039215686, 0.3058823529411765],   // #dc3a4e vivid crimson (bottom)
-      [0.6392156862745098, 0.1411764705882353, 0.19215686274509805],   // #a32431 accent-strong
-      [0.2901960784313726, 0.09411764705882353, 0.12549019607843137],  // #4a1820 wine mid
-      [0.03529411764705882, 0.023529411764705882, 0.03137254901960784],// #090608 warm abyss (top)
+      [1, 0.5137254901960784, 0.4823529411764706],                     // #ff837b coral (bottom rim)
+      [0.7215686274509804, 0.23137254901960785, 0.16862745098039217],  // #b83b2b deep ember
+      [0.27058823529411763, 0.12156862745098039, 0.1411764705882353],  // #451f24 warm plum mid
+      [0.10196078431372549, 0.09803921568627451, 0.13333333333333333], // #1a1922 plum abyss (top)
     ],
     light: [
-      [0.6235294117647059, 0.7843137254901961, 1],                     // #9fc8ff bright flow (bottom)
-      [0.30980392156862746, 0.5254901960784314, 1],                    // #4f86ff mid
-      [0.14509803921568627, 0.38823529411764707, 1],                   // #2563ff accent
-      [0.07058823529411765, 0.22745098039215686, 0.6039215686274509],  // #123a9a deep (top)
+      [0.4823529411764706, 0.6901960784313725, 0.996078431372549],     // #7bb0fe bright flow (bottom)
+      [0.5764705882352941, 0.7490196078431373, 0.9921568627450981],    // #93bffd soft blue
+      [0.7098039215686275, 0.8196078431372549, 0.996078431372549],     // #b5d1fe airy blue
+      [0.8509803921568627, 0.9019607843137255, 1],                     // #d9e6ff pale mist (top)
     ],
   };
 

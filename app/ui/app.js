@@ -51,7 +51,7 @@ window.TS = window.TS || {};
       <p>${h.esc(message || 'Something went wrong showing this screen.')}</p>
       <p class="muted">You can try again. Your files and projects were not changed.</p>
       <div class="row stack-3"><span></span><span>
-        <button data-action="screen-reload" class="button ghost">Reload this screen</button>
+        <button data-action="screen-reload" class="button primary btn-primary">Reload this screen</button>
       </span></div>
     </div>`;
   }
@@ -331,7 +331,7 @@ window.TS = window.TS || {};
       <p class="muted">Give this run a name you will recognise on the Evaluation screen. Leave it empty to use the default label.</p>
       <div class="field"><label for="run-name-input">Run name</label>
       <input id="run-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="e.g. Support replies v2" value="${h.esc(cur)}"></div>
-      <div class="modal-actions">${h.button('Save name', 'run-rename-confirm', 'primary')}${h.button('Clear name', 'run-rename-clear', 'ghost')}${h.button('Cancel', 'run-rename-cancel', 'ghost')}</div>`);
+      <div class="modal-actions">${h.button('Clear name', 'run-rename-clear', 'ghost')}${h.button('Cancel', 'run-rename-cancel', 'ghost')}${h.button('Save name', 'run-rename-confirm', 'primary')}</div>`);
     const input = h.$('#run-name-input');
     if (input) { input.focus(); input.select(); }
   }
@@ -421,6 +421,10 @@ window.TS = window.TS || {};
       const prompt = (h.$('#eval-prompt') || {}).value || '';
       const runId = window.TS.evaluation.state.selectedRunId || (window.TS.training.state.job && window.TS.training.state.job.id);
       window.TS.evaluation.ask(runId, prompt);
+      return;
+    }
+    if (action.startsWith('eval-history:')) {
+      window.TS.evaluation.replay(Number(action.slice('eval-history:'.length)));
       return;
     }
     if (action === 'simple-goto-save') { window.TS.guided.goTo('save'); return; }
@@ -532,7 +536,6 @@ window.TS = window.TS || {};
       const stem = ((h.$('#train-stem') || {}).value || '').trim();
       const tier = (h.$('#train-tier') || {}).value || 'low';
       const quant = (h.$('#train-quant') || {}).value || '4bit';
-      const errEl = h.$('#train-error');
       const goal = window.TS.models.selectedGoalId ? window.TS.models.selectedGoalId() : undefined;
       const advPayload = { repo_id: repoId, dataset_stem: stem, tier, overrides: { quantization: quant }, goal };
       const projectValue = ((h.$('#train-project') || {}).value || '').trim();
@@ -547,11 +550,11 @@ window.TS = window.TS || {};
             render(currentRoute);
             setTimeout(() => { const v = h.$('#view'); if (v) v.scrollTo(0, 0); }, 400);
             window.TS.training.poll();
-          } else if (errEl) {
+          } else {
             const e2 = (res.data && res.data.error) || {};
-            errEl.textContent = e2.message || 'Training could not start.';
+            window.TS.training.showFormError(e2.message || 'Training could not start.');
           }
-        }).catch((err) => { if (errEl) errEl.textContent = String(err && err.message ? err.message : err); })
+        }).catch((err) => { window.TS.training.showFormError(String(err && err.message ? err.message : err)); })
         .finally(() => { window.TS.training.state.starting = false; });
       return;
     }
@@ -672,6 +675,19 @@ window.TS = window.TS || {};
     if (route) navigate(route);
   });
 
+  document.addEventListener('keydown', (e) => {
+    if (e.target && e.target.id === 'eval-prompt' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      const btn = document.querySelector('[data-action="eval-ask-advanced"], [data-action="eval-ask-guided"]');
+      if (btn && !btn.disabled) btn.click();
+    }
+    if (e.target && e.target.id === 'library-prompt' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      const btn = document.querySelector('[data-action^="library-ask:"]');
+      if (btn && !btn.disabled) btn.click();
+    }
+  });
+
   document.addEventListener('change', (e) => {
     if (e.target.id === 'dataset-picker') {
       window.TS.data.selectDataset(e.target.value);
@@ -696,10 +712,28 @@ window.TS = window.TS || {};
     window.TS.data.handleDroppedFile(file);
   });
 
+  // Drag feedback for the data drop surface: a counter so entering/leaving a
+  // child element does not flicker the state.
+  let dragDepth = 0;
   document.addEventListener('dragover', (e) => { e.preventDefault(); });
+  document.addEventListener('dragenter', (e) => {
+    const zone = e.target.closest && e.target.closest('#dropzone');
+    if (!zone) return;
+    dragDepth += 1;
+    zone.classList.add('is-drag');
+  });
+  document.addEventListener('dragleave', (e) => {
+    const zone = e.target.closest && e.target.closest('#dropzone');
+    if (!zone) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) zone.classList.remove('is-drag');
+  });
   document.addEventListener('drop', (e) => {
     e.preventDefault();
-    if (!e.target.closest('#dropzone')) return;
+    dragDepth = 0;
+    const hit = e.target.closest && e.target.closest('#dropzone');
+    if (hit) hit.classList.remove('is-drag');
+    if (!hit) return;
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     window.TS.data.handleDroppedFile(file);
   });

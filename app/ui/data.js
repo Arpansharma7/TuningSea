@@ -286,16 +286,16 @@ window.TS = window.TS || {};
     const V = insights();
     return `${kpiHtml(stats)}
       <div class="insight-grid">
-        ${panel(V.splitTitle, donutSvg(stats.splits) + `<p class="meta">${h.esc(V.splitNote || '')}</p>`)}
+        ${panel(V.splitTitle, donutSvg(stats.splits))}
         ${panel(V.lengthTitle, `
           <div class="length-block"><div class="stat-line"><strong>${h.esc(V.lengthQuestion || '')}</strong><span class="muted">${fmt(stats.lengths.question.min)}–${fmt(stats.lengths.question.max)} · ${h.esc(V.median)} ${fmt(stats.lengths.question.median)} · p90 ${fmt(stats.lengths.question.p90)}</span></div>${histoSvg(stats.lengths.question.histogram)}</div>
           <div class="length-block"><div class="stat-line"><strong>${h.esc(V.lengthAnswer || '')}</strong><span class="muted">${fmt(stats.lengths.answer.min)}–${fmt(stats.lengths.answer.max)} · ${h.esc(V.median)} ${fmt(stats.lengths.answer.median)} · p90 ${fmt(stats.lengths.answer.p90)}</span></div>${histoSvg(stats.lengths.answer.histogram)}</div>`)}
-        ${panel(V.scatterTitle, `<p class="meta">${h.esc(V.scatterNote || '')}</p>${scatterSvg(stats.scatter.points)}`)}
-        ${panel(V.tokensTitle, `<p class="meta">${h.esc(V.tokensNote || '')}</p><div class="stat-line"><strong>${h.esc(V.tokensPerExample || '')}</strong><span class="muted">${h.esc(V.median)} ${fmt(stats.lengths.tokens.median)} · max ${fmt(stats.lengths.tokens.max)}</span></div>${histoSvg(stats.lengths.tokens.histogram)}`)}
+        ${panel(V.scatterTitle, scatterSvg(stats.scatter.points))}
+        ${panel(V.tokensTitle, `<div class="stat-line"><strong>${h.esc(V.tokensPerExample || '')}</strong><span class="muted">${h.esc(V.median)} ${fmt(stats.lengths.tokens.median)} · max ${fmt(stats.lengths.tokens.max)}</span></div>${histoSvg(stats.lengths.tokens.histogram)}`)}
         ${panel(V.charsTitle, charBarHtml(stats.characters.classes))}
-        ${panel(V.wordsTitle, `<p class="meta">${h.esc(V.wordsNote || '')}</p>${wordsHtml(stats.vocabulary.top_words)}`)}
+        ${panel(V.wordsTitle, wordsHtml(stats.vocabulary.top_words))}
         ${panel(V.checksTitle, checksHtml(stats.quality))}
-        ${panel(V.previewTitle, `<p class="meta">${h.esc(V.previewNote || '')}</p>${previewHtml(stats)}`)}
+        ${panel(V.previewTitle, previewHtml(stats))}
         ${panel(V.outliersTitle, `<div class="outlier-group"><h4>${h.esc(V.outlierShortest || '')}</h4>${outlierHtml(stats.outliers.shortest)}</div>
           <div class="outlier-group"><h4>${h.esc(V.outlierLongest || '')}</h4>${outlierHtml(stats.outliers.longest)}</div>
           <div class="outlier-group"><h4>${h.esc(V.outlierLongestAnswer || '')}</h4>${outlierHtml(stats.outliers.longest_answer)}</div>`)}
@@ -319,7 +319,7 @@ window.TS = window.TS || {};
       <span class="dataset-choice-mark" aria-hidden="true"></span>
       <span class="dataset-choice-text">
         <span class="dataset-choice-name">${h.esc(d.stem)}</span>
-        <span class="dataset-choice-meta">${h.esc(examples)} ? ${h.esc(bytesLabel(d.bytes))}</span>
+        <span class="dataset-choice-meta">${h.esc(examples)} · ${h.esc(bytesLabel(d.bytes))}</span>
       </span>
     </button>`;
   }
@@ -338,7 +338,7 @@ window.TS = window.TS || {};
       : '';
     return `<aside class="dataset-chooser" aria-label="${h.esc(V.savedDatasets || '')}">
       <div class="dataset-chooser-head"><span class="label">${h.esc(V.savedDatasets || '')}</span><span class="dataset-chooser-count" aria-hidden="true">${state.datasets.length}</span></div>
-      <div class="field dataset-search"><label class="sr-only" for="dataset-search">Search datasets</label><input id="dataset-search" type="search" placeholder="" value="${h.esc(state.search)}" autocomplete="off" spellcheck="false" /></div>
+      <div class="field dataset-search"><input id="dataset-search" type="search" placeholder="Search datasets" aria-label="Search datasets" value="${h.esc(state.search)}" autocomplete="off" spellcheck="false" /></div>
       <div class="dataset-choices" id="dataset-picker" role="group" aria-label="${h.esc(V.savedDatasets || '')}">${items.map(datasetChoiceHtml).join('') || empty}</div>
     </aside>`;
   }
@@ -353,7 +353,7 @@ window.TS = window.TS || {};
       </div>
       <div class="dataset-detail-actions">
         ${splitText ? `<div class="dataset-detail-splits">${h.esc(splitText)}</div>` : ''}
-        ${h.iconTextButton('Delete', 'dataset-delete', 'trash', 'ghost small danger')}
+        ${h.iconTextButton('Delete', 'dataset-delete', 'trash', 'danger small')}
       </div>
     </div>`;
   }
@@ -531,13 +531,18 @@ window.TS = window.TS || {};
     const S = h.simple();
     if (state.result) {
       const r = state.result;
-      return `<div class="found-box" role="status">
-        <p><strong>${h.esc(line(S.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong></p>
-        <p>${h.esc(line(S.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
-        <p>${h.esc(line(S.readyLine || '{usable} examples are ready to use.', { usable: r.usable }))}</p>
-        ${r.small_data ? `<p><strong>${h.esc(S.smallDataWarning || '')}</strong></p>` : ''}
+      const cell = (value, labelText, mod) => `<div class="dz-stat${mod ? ' ' + mod : ''}"><b>${h.esc(fmt(value || 0))}</b><small>${h.esc(labelText)}</small></div>`;
+      return `<div class="found-box dz-result" role="status">
+        <p class="dz-result-line"><strong>${h.esc(line(S.foundExamples || 'We found {total} examples.', { total: r.total_examples }))}</strong> ${h.esc(line(S.problemsLine || '{problems} had problems; we fixed {fixed}.', { problems: r.problems, fixed: r.fixed }))}</p>
+        <div class="dz-stats">
+          ${cell(r.total_examples, S.statRows || 'Rows found')}
+          ${cell(r.usable, S.statReady || 'Ready to use', 'is-ok')}
+          ${cell(r.fixed, S.statFixed || 'Fixed')}
+          ${cell(r.problems, S.statProblems || 'Had problems', (r.problems || 0) > 0 ? 'is-warn' : '')}
+        </div>
+        ${r.small_data ? `<p class="dz-warn"><strong>${h.esc(S.smallDataWarning || '')}</strong></p>` : ''}
       </div>
-      ${h.button(S.continueButton || 'Continue', 'simple-data-continue', 'big-action')}`;
+      ${h.button(S.continueButton || 'Continue', 'simple-data-continue', 'big-action primary')}`;
     }
     const selected = selectedDataset();
     if (!selected) return '';
@@ -545,17 +550,26 @@ window.TS = window.TS || {};
       <p><strong>${h.esc(S.savedExamplesReady || '')}</strong></p>
       <p>${h.esc(selected.stem)} · ${h.esc(line(S.savedExamplesLine || '{n} examples ready to use.', { n: fmt(selected.examples) }))}</p>
     </div>
-    ${h.button(S.continueButton || 'Continue', 'simple-data-continue', 'big-action')}`;
+    ${h.button(S.continueButton || 'Continue', 'simple-data-continue', 'big-action primary')}`;
   }
 
+  // Data concept A "import as a checklist" (2026-12-30): the drop surface
+  // states the contract up front (types, one file, what we check), shows a
+  // file row while the file is being checked, and reports checks as a strip.
   function importControlsHtml() {
     const S = h.simple();
-    return `<div class="dropzone simple-drop" id="dropzone" tabindex="0" role="button" aria-label="${h.esc(S.dataDrop || '')}">
-        ${h.esc(S.dataDrop || '')}<br><span class="meta">${h.esc(S.orBrowse || '')}</span>
+    const label = [S.dataDrop || '', S.dataContract || '', S.orBrowse || ''].filter(Boolean).join(' — ');
+    return `<div class="dropzone simple-drop dz" id="dropzone" tabindex="0" role="button" aria-label="${h.esc(label)}">
+        <span class="dz-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V6"></path><path d="m8 10 4-4 4 4"></path><path d="M5 19.5h14"></path></svg></span>
+        <span class="dz-text">
+          <span class="dz-title">${h.esc(S.dataDrop || '')}</span>
+          <span class="dz-sub">${h.esc(S.dataContract || '')}</span>
+          <span class="dz-keys meta">${h.esc(S.orBrowse || '')}</span>
+        </span>
+        <span class="dz-cta" aria-hidden="true">${h.esc(S.dataChoose || 'Choose a file')}</span>
       </div>
       <input type="file" id="data-file" accept=".csv,.json,.jsonl,.xlsx" hidden>
-      <div class="meta stack-3" id="data-import-status" role="status"></div>
-      <div class="meta stack-2">${h.esc(S.goodExamples || '')}</div>`;
+      <div class="dz-status meta" id="data-import-status" role="status"></div>`;
   }
 
   let importing = false;
@@ -576,7 +590,17 @@ window.TS = window.TS || {};
     if (!api.available() || !path || importing) return;
     importing = true;
     const statusEl = h.$('#data-import-status');
-    if (statusEl) statusEl.innerHTML = `${h.dotMatrix('wave', 'Checking file')}Checking your file… `;
+    if (statusEl) statusEl.innerHTML = `${h.dotMatrix('wave', 'Checking file')}${h.esc(h.simple().dataChecking || 'Checking your file…')} `;
+    // The drop surface turns into a file row while the file is checked.
+    const zone = h.$('#dropzone');
+    if (zone) {
+      zone.classList.add('is-busy');
+      const name = String(path).split(/[\\/]/).pop() || '';
+      const titleEl = zone.querySelector('.dz-title');
+      if (titleEl && name) titleEl.textContent = name;
+      const subEl = zone.querySelector('.dz-sub');
+      if (subEl) subEl.textContent = h.simple().dataChecking || 'Checking your file…';
+    }
     state.error = null;
     try {
       const res = await api.importDataset(path);
@@ -619,10 +643,11 @@ window.TS = window.TS || {};
   // The import card: dropzone + guidance. First run shows it inline; once a
   // dataset exists it only appears from the "Upload new set" action.
   function importCardHtml(spanClass, firstRun) {
-    return `<section class="card ${spanClass}">
+    return `<section class="card import-card${firstRun ? ' import-card--first' : ''} ${spanClass}">
           <div class="card-head"><div><div class="label">Datasets</div><h2>Import a file</h2></div>${firstRun ? '<span class="pill">None imported yet</span>' : ''}</div>
           ${importControlsHtml()}
           ${errorHtml()}
+          ${summaryHtml()}
           <details class="details"><summary>How your file is handled</summary><div class="meta">Your original file is kept untouched. Cleaned rows are written as Alpaca JSONL with a reproducible train/validation/held-out split.</div></details>
         </section>`;
   }
@@ -658,10 +683,10 @@ window.TS = window.TS || {};
       : loaded ? h.button('Import data', 'data-import-focus') : '';
     const importCard = compact
       ? (state.showImport ? importCardHtml('span-12', false) : '')
-      : (loaded ? importCardHtml('span-8', true) : '');
+      : (loaded ? importCardHtml('span-12', true) : '');
 
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training data', 'Data', '', action)}
+      ${h.pageHead('Training data', 'Data', '', action, { eyebrow: true, compact: true })}
       <div class="grid">
         ${importCard}
         ${showInsights ? insightsHtml() : ''}
@@ -679,7 +704,6 @@ window.TS = window.TS || {};
     if (!state.datasets.length) return '';
     return `<div class="guided-saved">
       <div class="dataset-chooser-head"><span class="label">${h.esc(S.savedExamplesTitle || '')}</span></div>
-      <p class="meta">${h.esc(S.savedExamplesBody || '')}</p>
       <div class="dataset-choices dataset-choices--guided" role="group" aria-label="${h.esc(S.savedExamplesTitle || '')}">${state.datasets.map(datasetChoiceHtml).join('')}</div>
     </div>`;
   }
@@ -688,7 +712,6 @@ window.TS = window.TS || {};
   function guidedStepHtml() {
     const S = h.simple();
     return `<section class="card span-12">
-      <p class="muted">${h.esc(S.dataBody || '')}</p>
       ${guidedSavedHtml()}
       ${importControlsHtml()}
       ${errorHtml()}

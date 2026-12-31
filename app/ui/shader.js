@@ -313,21 +313,21 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Theme accent ramps: dark runs a warm coral over plum abyss (no blue);
-  // light runs the palette blue family. Palette index 3 paints the top of
-  // the card, index 0 the bottom.
+  // Theme accent ramps ("Vesper"): dark runs luminous iris over graphite
+  // indigo; light runs pale iris mist over warm paper. Palette index 3
+  // paints the top of the card, index 0 the bottom.
   const PALETTES = {
     dark: [
-      [1, 0.5137254901960784, 0.4823529411764706],                     // #ff837b coral (bottom rim)
-      [0.7215686274509804, 0.23137254901960785, 0.16862745098039217],  // #b83b2b deep ember
-      [0.27058823529411763, 0.12156862745098039, 0.1411764705882353],  // #451f24 warm plum mid
-      [0.10196078431372549, 0.09803921568627451, 0.13333333333333333], // #1a1922 plum abyss (top)
+      [0.5450980392156862, 0.5490196078431373, 1],                    // #8b8cff periwinkle (bottom rim)
+      [0.3568627450980392, 0.3411764705882353, 0.8784313725490196],    // #5b57e0 iris
+      [0.17254901960784313, 0.16470588235294117, 0.3686274509803922],  // #2c2a5e deep indigo mid
+      [0.07450980392156863, 0.07450980392156863, 0.13333333333333333], // #131322 graphite violet (top)
     ],
     light: [
-      [0.4823529411764706, 0.6901960784313725, 0.996078431372549],     // #7bb0fe bright flow (bottom)
-      [0.5764705882352941, 0.7490196078431373, 0.9921568627450981],    // #93bffd soft blue
-      [0.7098039215686275, 0.8196078431372549, 0.996078431372549],     // #b5d1fe airy blue
-      [0.8509803921568627, 0.9019607843137255, 1],                     // #d9e6ff pale mist (top)
+      [0.5450980392156862, 0.5529411764705883, 0.9411764705882353],    // #8b8df0 iris flow (bottom)
+      [0.6823529411764706, 0.6901960784313725, 0.9647058823529412],    // #aeb0f6 soft iris
+      [0.8117647058823529, 0.8156862745098039, 0.9803921568627451],    // #cfd0fa pale iris
+      [0.9137254901960784, 0.9098039215686274, 0.9921568627450981],    // #e9e8fd iris mist (top)
     ],
   };
 

@@ -331,7 +331,7 @@ async function main() {
   const wizardSeen = await waitFor("!!document.querySelector('[data-action=\"first-run-use\"]')", 'first-run wizard', 20);
   check('first-run wizard asks where files live', wizardSeen);
   if (wizardSeen) {
-    check('wizard names the default folder', await waitFor(bodyIncludes('Where should TuningSea keep its files?') && bodyIncludes('C:'), 'wizard copy', 10).catch(() => false));
+    check('wizard names the default folder', await waitFor(bodyIncludes('Choose a storage folder') && bodyIncludes('C:'), 'wizard copy', 10).catch(() => false));
     await click('[data-action="first-run-use"]');
     check('wizard dismissal marks location chosen', await waitFor(
       "!document.querySelector('#modal')?.open && window.tuningSea.getSettings().then(r => r.data && r.data.storage_location_chosen === true)",
@@ -442,20 +442,74 @@ async function main() {
   await evalJs("window.TS.shell.navigate('projects')");
   await waitFor(bodyIncludes('Your projects'), 'projects paint', 30);
   await evalJs('window.TS.history.refresh()', true);
-  check('seeded project appears in Your projects', await waitFor(bodyIncludes('e2e-drill'), 'seeded project'));
+  // The section renders from TS.projects (R-052), not TS.history, and the
+  // route only fetches when the list was never loaded: seedRun() writes
+  // behind the app's back, so ask the projects module for a fresh list.
+  // loadProjects() no-ops while a previous load is in flight, so retry.
+  let seededOk = false;
+  for (let i = 0; i < 8 && !seededOk; i += 1) {
+    await evalJs('window.TS.projects.loadProjects({ minDuration: false })', true);
+    seededOk = await evalJs(bodyIncludes('e2e-drill'));
+    if (!seededOk) await sleep(1000);
+  }
+  if (!seededOk) {
+    console.log('DEBUG projects state:', JSON.stringify(await evalJs(`(() => {
+      const s = window.TS.projects && window.TS.projects.state;
+      const host = document.querySelector('#projects-history');
+      let listHtml = '';
+      try { listHtml = window.TS.projects.listSectionHtml(); } catch (e) { listHtml = 'THREW: ' + e.message; }
+      return {
+        loaded: s && s.loaded, loading: s && s.loading, error: s && s.error, detailId: s && s.detailId,
+        detail: s && s.detail && s.detail.id, segment: s && s.segment, search: s && s.search,
+        n: s && s.projects && s.projects.length, names: s && s.projects && s.projects.map(p => p.name),
+        activeId: s && s.activeId,
+        histError: window.TS.history && window.TS.history.state && window.TS.history.state.error,
+        hostText: host ? host.innerText.slice(0, 400) : null,
+        listHtml: String(listHtml).slice(0, 400),
+        consoleErrors: ((window.__e2e && window.__e2e.consoleErrors) || []).slice(0, 5),
+      };
+    })()`)));
+  }
+  check('seeded project appears in Your projects', seededOk);
   check('no global Recent runs on Projects', await waitFor("!document.body.innerText.includes('Recent runs')", 'no recent runs', 15));
-  await evalJs("document.querySelector('[data-action^=\"project-open:\"]')?.click()");
+  // Open the SEEDED project's row, not blindly the first: the list sorts the
+  // active project on top, which is usually drag-source, not e2e-drill.
+  await evalJs(`(() => {
+    const s = window.TS.projects && window.TS.projects.state;
+    const p = s && (s.projects || []).find(x => String(x.name || '').includes('e2e-drill'));
+    if (!p) return false;
+    document.querySelector('[data-action="project-open:' + p.id + '"]')?.click();
+    return true;
+  })()`);
   check('project detail lists seeded run', await waitFor(bodyIncludes('Run #') && bodyIncludes('e2e-drill'), 'project detail'));
   await evalJs(`document.querySelector('[data-action="project-run-open:${runId}"]')?.click()`);
+  const runsDetailOk = await waitFor(bodyIncludes('Training complete') && bodyIncludes('Preset') && bodyIncludes('Quantization bit'), 'run on runs page', 45);
+  if (!runsDetailOk) {
+    console.log('DEBUG runs detail:', JSON.stringify(await evalJs(`(() => {
+      const t = document.body.innerText;
+      const job = window.TS.training && window.TS.training.state && window.TS.training.state.job;
+      return { route: window.TS.shell.currentRoute(), tc: t.includes('Training complete'), preset: t.includes('Preset'),
+        qbit: t.includes('Quantization bit'), hist: !!document.querySelector('#history-detail'),
+        job: job && { id: job.id, status: job.status } };
+    })()`)));
+  }
   check(
     'runs page shows the clicked run with its detail',
-    await waitFor(bodyIncludes('Training complete') && bodyIncludes('Preset') && bodyIncludes('Quantization bit'), 'run on runs page', 45),
+    runsDetailOk,
   );
   const bodyText = await evalJs('document.body.innerText');
   check('detail log redacts synthetic secret', typeof bodyText === 'string' && !bodyText.includes('hf_E2ESECRET1234567890abcd'));
   await shot(`e2e-history-detail-${target}.png`);
   await evalJs("window.TS.shell.navigate('settings')");
   await evalJs("window.TS.guided.setMode('advanced')", true);
+  // The diagnostics panel lives inside a collapsed <details> (2bca903); its
+  // content is not in innerText until the summary is expanded.
+  await waitFor(
+    "!![...document.querySelectorAll('summary')].find(s => s.textContent.includes('Diagnostics'))",
+    'diagnostics summary in settings',
+    30,
+  );
+  await evalJs("[...document.querySelectorAll('summary')].find(s => s.textContent.includes('Diagnostics'))?.click()");
   check('diagnostics panel lives in Advanced settings', await waitFor(bodyIncludes('Save diagnostics'), 'diagnostics in settings', 60));
   await evalJs('window.TS.history.saveDiagnostics()', true);
   check('diagnostics bundle saved from UI', await waitFor(bodyIncludes('Diagnostics saved to'), 'diagnostics', 60));
@@ -629,13 +683,16 @@ async function main() {
   // controls are excluded (their internal scrolling is not a page scroll area).
   const scrollMarkers = {
     projects: "document.body.innerText.includes('Tuning Sea')",
-    guided: "document.body.innerText.includes('Guided setup')",
-    data: "document.body.innerText.includes('Training data')",
-    models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
+    guided: "document.body.innerText.toLowerCase().includes('guided setup')",
+    data: "document.body.innerText.toLowerCase().includes('training data')",
+    // Settled states only: the list, or its explicit empty/error copy. The
+    // old marker ('approved models' / 'Compatible with your computer') matched
+    // nothing at HEAD either — it just burned the full 30s every run.
+    models: "!!document.querySelector('.model-list') || document.body.innerText.includes('No models available right now.') || document.body.innerText.includes('The model list could not be loaded.')",
     runs: "document.body.innerText.includes('New run')",
     evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
     library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
-    settings: "document.body.innerText.includes('App preferences')",
+    settings: "document.body.innerText.toLowerCase().includes('app preferences')",
   };
   const countScrollableJs = `(() => {
     let n = 0;
@@ -667,12 +724,13 @@ async function main() {
       // R-062 (73d4ae1, owner-directed) gives #machine-card `grid-row: span 2`,
       // so its BOX stretches to the end of the projects-list row and cannot
       // sit above the fold at 768px - that box check predates R-062
-      // (e224936, 2026-12-12). The contract is what the user sees without
-      // scrolling: the next-step card, and the computer card's label,
-      // verdict and primary action.
+      // (e224936, 2026-12-12). The next-step card itself was removed from the
+      // Projects screen (e6dde4d), so the contract is what the user sees
+      // without scrolling: the projects list head, and the computer card's
+      // label, verdict and primary action.
       const fitsJs = `(() => {
         const cards = [...document.querySelectorAll('.card')];
-        const next = cards.find((c) => c.textContent.includes('Next step'));
+        const next = cards.find((c) => c.querySelector('h2')?.textContent.includes('Your projects'))?.querySelector('h2');
         const machine = cards.find((c) => c.id === 'machine-card');
         const parts = {
           next,
@@ -810,7 +868,14 @@ async function main() {
   await evalJs("window.TS.shell.navigate('settings')");
   await sleep(300);
   await send('Page.reload', { ignoreCache: true });
-  await waitFor("typeof window.TS?.shell?.navigate === 'function' && document.querySelector('h1')", 'reload recovered', 60);
+  // Wait for an actual route render, not just the boot-screen h1: checking
+  // #view the instant scripts load sees the still-empty shell (blank false
+  // positives on slow backend starts).
+  await waitFor(
+    "typeof window.TS?.shell?.navigate === 'function' && (document.querySelector('#view')?.innerHTML || '').length > 20",
+    'reload recovered',
+    60,
+  );
   await monkeyOk('after refresh mid-flow');
 
   // backend restart mid-flow

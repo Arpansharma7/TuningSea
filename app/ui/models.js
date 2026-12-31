@@ -201,6 +201,12 @@ window.TS = window.TS || {};
     } catch { /* ignore */ }
   }
 
+  // Local lookup so the recommendation line can read the catalog record.
+  function recModelLookup(catalog, recId) {
+    if (!recId) return null;
+    return (catalog || []).find((m) => m.id === recId) || null;
+  }
+
   // Original Models screen row markup, fed by the real catalog + fit estimates.
   async function renderScreen() {
     const view = h.$('#view');
@@ -212,7 +218,7 @@ window.TS = window.TS || {};
     }
     const generation = h.bumpGeneration();
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Choose a base model', 'Models', '')}
+      ${h.pageHead('Choose a base model', 'Models', '', '', { eyebrow: true, compact: true })}
       <div class="grid">${h.loadingCard('models')}</div>
     </div>`;
     h.finishRender(view);
@@ -235,47 +241,46 @@ window.TS = window.TS || {};
     const quant = state.quantization || '4bit';
     const vramKey = quant === 'none' ? 'est_none_gb' : quant === '8bit' ? 'est_8bit_gb' : 'est_4bit_gb';
     const quantLabel = quant === 'none' ? 'full precision' : quant === '8bit' ? '8-bit' : '4-bit';
+    const recId = rec && rec.model ? rec.model.id : null;
     const rows = catalog.map((m) => {
       const tooBig = rec ? !fits[m.id] : false;
       const downloaded = isDownloadedFn(m.id);
       const downloading = isDownloading(m.id);
+      const isRec = recId === m.id;
       const pct = (state.download && state.download.repo_id === m.id) ? Math.max(0, Math.min(100, Number(state.download.percent || 0))) : 0;
-      const fitCell = rec
-        ? (fits[m.id] ? '<span class="fit-ok">Fits</span>' : '<span class="fit-no">Too big for this computer</span>')
-        : '<span class="meta">Checking…</span>';
+      const fitBadge = rec
+        ? (fits[m.id]
+          ? '<span class="fit-badge fit-badge--ok">Fits</span>'
+          : '<span class="fit-badge fit-badge--no">Too big</span>')
+        : '<span class="fit-badge fit-badge--wait">Checking…</span>';
       const action = downloaded
         ? `<div class="model-action-cell"><span class="status-pill status-pill--success">Downloaded</span>${h.menu('More', h.menuItem('Delete model', `storage-delete-model:${m.id}`, { danger: true }), { ariaLabel: `More actions for ${m.display_name}` })}</div>`
         : downloading
-          ? `<div class="model-action-cell"><div class="model-download-progress"><span class="meta">Downloading ${pct}%</span>${h.meter(pct, 'accent', `Download progress: ${pct}%`)}</div></div>`
-          : h.button(tooBig ? 'Too big' : 'Download', `model-download:${m.id}`, 'secondary small', tooBig);
-      return `<tr class="${tooBig && !downloaded ? 'model-row--dim' : ''}">
-        <td data-label="Model"><div class="item-title">${h.esc(m.display_name)}</div><div class="meta">${h.esc(m.params_b)}B parameters</div></td>
-        <td data-label="Size"><span class="tabular">${(m.size_bytes / h.GB).toFixed(1)} GB</span></td>
-        <td data-label="VRAM at ${h.esc(quantLabel)}"><span class="tabular">~${h.esc(m[vramKey] ?? m.est_4bit_gb)} GB</span></td>
-        <td data-label="License">${h.esc(m.license || '—')}${m.gated ? '<div class="meta">Gated</div>' : ''}</td>
-        <td data-label="Fit">${fitCell}${tooBig && !downloaded ? '<div class="meta">Not enough graphics memory.</div>' : ''}</td>
-        <td data-label="Action" class="model-action">${action}</td>
-      </tr>`;
+          ? `<div class="model-action-cell"><div class="model-download-progress"><span class="meta">Downloading ${pct}%</span>${h.meter(pct, 'accent', `Download progress: ${pct}%`, { live: true })}</div></div>`
+          : h.button(tooBig ? 'Too big' : 'Download', `model-download:${m.id}`, isRec ? 'primary small' : 'secondary small', tooBig);
+      const facts = [
+        `${h.esc(m.params_b)}B params`,
+        `${(m.size_bytes / h.GB).toFixed(1)} GB download`,
+        `~${h.esc(m[vramKey] ?? m.est_4bit_gb)} GB memory (${h.esc(quantLabel)})`,
+        h.esc(m.license || '—') + (m.gated ? ' · gated' : ''),
+      ].map((t) => `<span>${t}</span>`).join('');
+      const cls = ['model-item', isRec ? 'model-item--rec' : '', tooBig && !downloaded ? 'model-item--dim' : ''].filter(Boolean).join(' ');
+      return `<li class="${cls}">
+        <div class="model-id">
+          <div class="model-name">${h.esc(m.display_name)}${isRec ? '<span class="chip chip--rec">Recommended for this computer</span>' : ''}</div>
+          <div class="model-facts">${facts}</div>
+        </div>
+        <div class="model-fit">${fitBadge}${tooBig && !downloaded ? '<span class="fit-why">Not enough graphics memory</span>' : ''}</div>
+        <div class="model-act">${action}</div>
+      </li>`;
     }).join('');
-    const recModel = rec && rec.model ? catalog.find((m) => m.id === rec.model.id) : null;
-    const gpuGb = hw && hw.gpu && hw.gpu.vram_total_bytes != null ? hw.gpu.vram_total_bytes / h.GB : null;
-    const recVram = recModel ? (recModel[vramKey] ?? recModel.est_4bit_gb) : null;
-    const recPct = recModel && gpuGb && recVram ? Math.min(100, Math.round((recVram / gpuGb) * 100)) : null;
-    const recommended = recModel ? `<section class="card model-recommendation">
-        <div class="card-head"><div><div class="label">Recommended</div><h2>${h.esc(recModel.display_name)}</h2></div>${h.statusPill('Best fit', 'success')}</div>
-        <div class="metric"><div class="row"><span>Graphics memory needed (${h.esc(quantLabel)})</span><strong class="tabular">About ${h.esc(recVram)} GB</strong></div>${recPct != null ? h.meter(recPct, 'accent', `Estimated graphics memory use: ${recPct}%`) : ''}</div>
-        ${isDownloadedFn(recModel.id)
-          ? `<div class="model-action-cell"><span class="status-pill status-pill--success">Downloaded</span><span class="meta">Ready to use.</span></div>`
-          : isDownloading(recModel.id)
-            ? `<div class="model-download-progress"><span class="meta">Downloading ${Math.max(0, Math.min(100, Number((state.download || {}).percent || 0)))}%</span>${h.meter(Math.max(0, Math.min(100, Number((state.download || {}).percent || 0))), 'accent', 'Download progress')}</div>`
-            : h.button('Download recommended model', `model-download:${recModel.id}`, 'primary')}
-      </section>` : `<section class="card model-recommendation"><div class="label">Recommended</div><p class="muted">${rec ? 'No recommended model for this computer yet.' : 'Checking this computer for a recommendation…'}</p></section>`;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Choose a base model', 'Models', '')}
+      ${h.pageHead('Choose a base model', 'Models', '', '', { eyebrow: true, compact: true })}
       <div class="grid">
-        <section class="card span-8">
-          <div class="card-head"><div><h2>Approved models</h2></div>
-            <div class="field field-compact"><label for="model-quant">Quantization</label>
+        <section class="card span-12 models-card">
+          <div class="card-head models-head models-head--bare">
+            <div class="models-title-copy"><div class="label">Catalog</div><h2>Base models</h2></div>
+            <div class="field field-compact"><label for="model-quant">Memory mode</label>
               <select id="model-quant" class="select">
                 <option value="4bit" ${state.quantization === '4bit' ? 'selected' : ''}>4-bit (recommended)</option>
                 <option value="8bit" ${state.quantization === '8bit' ? 'selected' : ''}>8-bit (more graphics memory)</option>
@@ -283,10 +288,9 @@ window.TS = window.TS || {};
               </select></div>
           </div>
           <div id="model-panel">${panelHtml()}</div>
-          ${catalog.length ? `<div class="table-wrap"><table class="models-table"><thead><tr><th>Model</th><th>Size</th><th>VRAM at ${h.esc(quantLabel)}</th><th>License</th><th>Fit</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : (state.catalogError ? h.loadErrorCard('The model list could not be loaded.') : '<p class="muted">No models available right now.</p>')}
+          ${catalog.length ? `<ul class="model-list">${rows}</ul>` : (state.catalogError ? h.loadErrorCard('The model list could not be loaded.') : '<p class="muted">No models available right now.</p>')}
           <p class="meta">Gated models need a Hugging Face token in Settings. Tokens are stored in the OS secure store and never logged.</p>
         </section>
-        ${recommended}
       </div>
     </div>`;
     h.finishRender(view);
@@ -307,7 +311,7 @@ window.TS = window.TS || {};
       ${modelLine}
       ${goalPresetText() ? `<p class="meta">${h.esc(String(S.goalPresetLine || '').replace('{details}', goalPresetText()))}</p>` : ''}
       <div id="goal-model-panel">${panelHtml()}</div>
-      ${rec && rec.model ? h.button(S.continueButton || 'Continue', 'goal-continue', 'big-action') : `<button class="button big-action" type="button" disabled>${h.esc(S.continueButton || 'Continue')}</button>`}
+      ${rec && rec.model ? h.button(S.continueButton || 'Continue', 'goal-continue', 'big-action primary') : `<button class="button primary btn-primary big-action" type="button" disabled>${h.esc(S.continueButton || 'Continue')}</button>`}
       ${state.download && state.download.state === 'ready' ? `<p class="meta">${h.esc(S.goalLater || '')}</p>` : ''}
     </section>`;
   }

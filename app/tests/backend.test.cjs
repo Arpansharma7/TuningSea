@@ -175,7 +175,7 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(machineSrc.includes('expanded = false, collapsible = true'), 'machine card details hidden by default with a hide toggle');
   assert.ok(machineSrc.includes("opening ? 'Hide details' : 'Show details'"), 'toggle reads Hide/Show details in both states');
   assert.ok(machineSrc.includes('!detailsBody.hidden'), 'readiness re-render keeps the open/closed state');
-  assert.ok(settingsSrc.includes('preflight, false, false)'), 'Settings machine card stays compact by default (details hidden)');
+  assert.ok(!settingsSrc.includes('machineSense') && !settingsSrc.includes('Your computer'), 'Settings no longer duplicates the Projects machine card');
   // Projects hero restored (owner request): wordmark + animated wave background.
   assert.ok(screensSrc.includes('hero-wordmark-card') && screensSrc.includes('dhw-dither'), 'hero wordmark/banner present');
   // Waves shader script remains available as classic-script asset (not mounted by Projects hero).
@@ -186,6 +186,16 @@ test('UI source of truth: restored original frontend, vendored fonts, split modu
   assert.ok(shaderSrc.includes('reduce-motion'), 'shader honours the reduce-motion preference (static frame)');
   const pkgSrc = JSON.parse(fs.readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
   assert.ok(pkgSrc.scripts.check.includes('ui/shader.js'), 'check script covers shader.js');
+  // FluidType hero wordmark (app/ui/fluid.js): classic-script port of the
+  // liquid-glass cursor reveal; replaces the old shimmer/hero-sheen text animation.
+  const fluidSrc = fs.readFileSync(path.join(ui, 'fluid.js'), 'utf8');
+  assert.ok(fluidSrc.includes('window.TS.fluid') && fluidSrc.includes('gl.drawArrays'), 'fluid.js exposes a classic-script mount');
+  assert.ok(!fluidSrc.includes('export ') && !fluidSrc.includes('import ') && !fluidSrc.includes('React'), 'fluid.js stays a classic script (no modules/JSX/React)');
+  assert.ok(html.indexOf('src="fluid.js"') !== -1 && html.indexOf('src="fluid.js"') < html.indexOf('src="screens.js"'), 'fluid.js loads before screens.js');
+  assert.ok(screensSrc.includes('data-fluid-hero') && screensSrc.includes('window.TS.fluid.mount'), 'Projects hero mounts the FluidType wordmark');
+  assert.ok(stylesSrc.includes('.hero-fluid-host') && stylesSrc.includes('.fluid-canvas'), 'fluid hero host/canvas styles present');
+  assert.ok(pkgSrc.scripts.check.includes('ui/fluid.js'), 'check script covers fluid.js');
+  assert.ok(!stylesSrc.includes('@keyframes hero-sheen') && !stylesSrc.includes('animation: shimmer'), 'old hero text animations removed (replaced by FluidType)');
   // Theme switch (classic-script port of the shadcn ThemeToggle): a pill
   // switch in Settings' Appearance row, wired to the existing theme state.
   assert.ok(settingsSrc.includes('class="theme-switch') && settingsSrc.includes('data-action="theme-switch"'), 'Settings renders the theme switch');
@@ -304,7 +314,7 @@ test('foundation CSS: tokens only for hex, borders meet 3:1 contrast', () => {
   const darkControl = /--control-border:\s*(#[0-9a-f]{6})/i.exec(tokens)[1];
   const lightBlock = tokens.split('[data-theme="light"]')[1] || '';
   const lightControl = /--control-border:\s*(#[0-9a-f]{6})/i.exec(lightBlock)[1];
-  assert.ok(ratio(darkControl, '#151A23') >= 3, `dark control border ${darkControl} meets 3:1 on surface`);
+  assert.ok(ratio(darkControl, '#171a23') >= 3, `dark control border ${darkControl} meets 3:1 on surface`);
   assert.ok(ratio(lightControl, '#ffffff') >= 3, `light control border ${lightControl} meets 3:1 on surface`);
 });
 
@@ -929,7 +939,7 @@ test('slice 1 system endpoints: hardware, preflight, settings (+ 401s)', async (
   }
 });
 
-test('UI fluid polish: light hero wordmark is ocean blue + motion components wired', () => {
+test('UI fluid polish: light hero wordmark is deep iris + motion components wired', () => {
   const uiDir = path.join(desktopRoot, 'ui');
   const tokens = fs.readFileSync(path.join(uiDir, 'tokens.css'), 'utf8');
   const lightBlock = tokens.slice(tokens.indexOf('LIGHT map'));
@@ -950,8 +960,8 @@ test('UI fluid polish: light hero wordmark is ocean blue + motion components wir
     const r = parseInt(tok.slice(1, 3), 16);
     const g = parseInt(tok.slice(3, 5), 16);
     const b = parseInt(tok.slice(5, 7), 16);
-    assert.ok(b > r + 40 && b > g + 20, `light hero token ${tok} is blue, not black`);
-    assert.ok(ratio(tok, '#93bffd') >= 3, `light hero token ${tok} meets 3:1 on the light wave`);
+    assert.ok(b > r + 40 && b > g + 20, `light hero token ${tok} is iris/indigo, not black`);
+    assert.ok(ratio(tok, '#aeb0f6') >= 3, `light hero token ${tok} meets 3:1 on the light wave`);
   }
 
   const css = fs.readFileSync(path.join(uiDir, 'styles.css'), 'utf8');

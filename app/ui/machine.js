@@ -207,39 +207,106 @@ window.TS = window.TS || {};
     return { color, sentence, offer, specs };
   }
 
+  // --- shared spec sheet: device identity + three measured key/value rows --
+  // Reference: compact hardware inspectors (one line per fact, truncate with a
+  // tooltip, hairline rows). Every value is measured; nothing is invented.
+  function gpuIdentityHtml(gpu) {
+    gpu = gpu || {};
+    const name = gpu.present ? (gpu.name || 'Graphics processor') : 'No graphics processor detected';
+    const glyph = h.iconSvg ? h.iconSvg('chip') : '';
+    return `<div class="spec-identity">
+      <span class="machine-gpu-glyph" aria-hidden="true">${glyph}</span>
+      <span class="spec-name"${gpu.present ? ` title="${h.esc(name)}"` : ''}>${h.esc(name)}</span>
+    </div>`;
+  }
+
+  function specTilesHtml(hw) {
+    const gpu = (hw && hw.gpu) || {};
+    const ram = (hw && hw.ram) || {};
+    const disk = ((hw && hw.disk) || {}).data_directory || {};
+    const vramTotal = gpu.vram_total_bytes;
+    const tile = (key, value, unit) => `<div class="spec-tile">
+        <span class="spec-key">${h.esc(key)}</span>
+        <span class="spec-value">${h.esc(value)}${unit ? `<span class="spec-unit">${h.esc(unit)}</span>` : ''}</span>
+      </div>`;
+    const tileMissing = (key) => `<div class="spec-tile">
+        <span class="spec-key">${h.esc(key)}</span>
+        <span class="spec-value spec-value--text">Not detected</span>
+      </div>`;
+    const vramTile = vramTotal != null
+      ? tile('Graphics memory', h.gb(vramTotal, 1), 'GB')
+      : tileMissing('Graphics memory');
+    const ramTile = ram.total_bytes != null
+      ? tile('Memory', h.gb(ram.total_bytes, 0), 'GB')
+      : tileMissing('Memory');
+    const storageTile = disk.free_bytes != null
+      ? tile('Free storage', h.gb(disk.free_bytes, 0), 'GB')
+      : tileMissing('Free storage');
+    return `<div class="spec-tiles">${vramTile}${ramTile}${storageTile}</div>`;
+  }
+
   function machineSense(hw, preflight, expanded = false, collapsible = true, opts = {}) {
     const ms = hw.machine_sense;
-    const gpu = hw.gpu;
-    const disk = hw.disk.data_directory;
-    const vramTotal = gpu.vram_total_bytes;
-    const vramFree = gpu.vram_free_bytes;
-    const vramUsed = vramTotal != null && vramFree != null ? vramTotal - vramFree : null;
-    const pct = (used, total) => (total > 0 ? Math.round((used / total) * 100) : 0);
-    const vramPct = vramUsed != null && vramTotal ? pct(vramUsed, vramTotal) : 0;
-    const hasDiskTotal = disk.total_bytes != null && Number(disk.total_bytes) > 0;
-    const storagePct = hasDiskTotal ? pct(disk.used_bytes || 0, disk.total_bytes) : 0;
+    const gpu = hw.gpu || {};
     const tierLabels = { high: 'High', medium: 'Medium', low: 'Low', unsupported: 'Unsupported' };
-    const tierTone = ms.tier === 'unsupported' ? 'danger' : ms.tier === 'low' ? 'warning' : 'success';
-    const tierPill = ms.tier === 'unsupported' ? 'Cannot train yet' : ms.tier === 'low' ? 'Limited training' : 'Ready to train';
     const gpuName = gpu.present ? (gpu.name || 'Graphics processor') : 'No graphics processor detected';
     const checkedAt = new Date(hw.checked_at);
     const fitStatus = (f) => (f.needs_4bit_support ? 'Needs 4-bit support' : f.fits ? 'Fits' : 'Too big');
-    const fitRows = (ms.fit || []).filter((f) => f.fits && !f.needs_4bit_support).map((f) => `<div class="row"><span>${h.esc(f.label)} ${h.info('memory estimate', f.reason)}</span><span class="fit-ok">Fits</span></div>`).join('');
-    const warnings = (ms.warnings || []).map((w) => `<div class="meta">${h.esc(w)}</div>`).join('');
     const usableGpu = Boolean(gpu.present && gpu.cuda_available);
+
+    // Spec rows (identity + measured VRAM/RAM/storage) are the shared
+    // specTilesHtml/gpuIdentityHtml helpers, reused by the Guided step.
+
+    // --- fit ladder: every listed size, with this computer's ceiling -------
+    const fitRows = ms.fit || [];
+    let ceilingAt = -1;
+    fitRows.forEach((f, i) => { if (f.fits && !f.needs_4bit_support) ceilingAt = i; });
+    const rung = (f, ceiling) => {
+      const state = f.needs_4bit_support ? 'blocked' : f.fits ? 'fit' : 'over';
+      return `<li class="fit-rung fit-rung--${state}${ceiling ? ' fit-rung--ceiling' : ''}">
+        <span class="fit-dot" aria-hidden="true"></span>
+        <span class="fit-name" title="${h.esc(f.label)}">${h.esc(f.label)}</span>
+        <span class="fit-status" title="${h.esc(f.reason)}">${h.esc(fitStatus(f))}</span>
+        ${ceiling ? `<span class="fit-ceiling">${h.iconSvg ? h.iconSvg('check') : ''}Biggest that fits here</span>` : ''}
+      </li>`;
+    };
+    let fitMessage = '';
+    let fitLadder = '';
+    if (!fitRows.length) fitMessage = 'No model sizes to compare yet.';
+    else if (!usableGpu) fitMessage = 'Fit estimates need an NVIDIA graphics card.';
+    else if (ceilingAt < 0) {
+      fitMessage = ms.tier === 'unsupported'
+        ? 'Every listed model needs more graphics memory than this card has.'
+        : 'No listed model fits this computer.';
+    } else if (ceilingAt === fitRows.length - 1) {
+      fitMessage = 'Every listed model fits on this computer.';
+    } else {
+      // A window of at most three rungs ending at the first size out of
+      // reach: the ceiling stays visible and the card stays compact enough
+      // for its key content above the fold on any machine.
+      const from = Math.max(0, ceilingAt - 1);
+      fitLadder = `<ol class="fit-ladder">${fitRows.slice(from, ceilingAt + 2).map((f, i) => rung(f, from + i === ceilingAt)).join('')}</ol>`;
+    }
+    const fitBlockHtml = `<div class="fit-block">${fitLadder
+      ? `<div class="fit-head"><span class="label fit-heading">Model size</span><span class="label fit-head-status">Status</span></div>${fitLadder}`
+      : `<p class="meta fit-message">${h.esc(fitMessage)}</p>`}</div>`;
+
+    const warnings = (ms.warnings || []).map((w) => `<p class="meta machine-warning">${h.esc(w)}</p>`).join('');
+    // The runtime install panel lives inside the collapsed details on the
+    // rails; the Guided wizard promotes it to a visible slot (opts).
+    const runtimePanelHtml = (!ms.qlora.available && window.TS.runtime) ? window.TS.runtime.panelHtml() : '';
+    const runtimeSlot = (opts.promoteRuntime && runtimePanelHtml)
+      ? `<div class="machine-runtime"><div id="runtime-panel">${runtimePanelHtml}</div></div>`
+      : '';
+    const qloraPanel = (!opts.promoteRuntime && runtimePanelHtml)
+      ? `<div id="runtime-panel">${runtimePanelHtml}</div>`
+      : '';
     const qloraRow = !usableGpu
       ? `<div class="metric"><div class="row"><span>4-bit training (QLoRA)</span><span>Needs an NVIDIA graphics card</span></div></div>`
       : `<div class="metric">
         <div class="row"><span>4-bit training (QLoRA)</span><span>${ms.qlora.available ? 'Available' : 'Not available'}</span></div>
-        ${ms.qlora.available ? '' : `<div id="runtime-panel">${window.TS.runtime ? window.TS.runtime.panelHtml() : ''}</div>`}
+        ${qloraPanel}
       </div>`;
-    const fitHtml = !usableGpu
-      ? '<p class="meta">Fit estimates need an NVIDIA graphics card.</p>'
-      : ms.tier === 'unsupported'
-        ? '<p class="meta">Every listed model needs more graphics memory than this card has.</p>'
-        : fitRows
-          ? `<div class="metric computer-fit"><div class="row"><span class="label">What fits</span><span></span></div>${fitRows}</div>`
-          : '<p class="meta">No listed model fits this computer.</p>';
     const preflightHtml = !preflight ? '' : `
       <div class="metric"><div class="row"><span>Readiness check</span><span>${h.esc(new Date(preflight.checked_at).toLocaleTimeString('en-GB', { hour12: false }))}</span></div></div>
       ${preflight.ok && !preflight.warnings.length ? '<div class="meta">No blockers or warnings found.</div>' : ''}
@@ -247,23 +314,34 @@ window.TS = window.TS || {};
       ${preflight.warnings.map((w) => `<div class="meta"><strong>Warning:</strong> ${h.esc(w.message)}</div>`).join('')}`;
     const id = opts.id || 'machine-card';
     const cls = ['card', 'computer-panel', opts.className || ''].filter(Boolean).join(' ');
-    return `<section class="${cls}" id="${h.esc(id)}">
-      <div class="card-head"><h2>Your computer</h2>${h.statusPill(tierPill, tierTone)}</div>
-      <div class="verdict"><span class="verdict-mark verdict-${ms.tier === 'unsupported' ? 'red' : ms.tier === 'low' ? 'yellow' : 'green'}"></span><div><strong class="bright">${h.esc(ms.verdict)}</strong></div></div>
-      <dl class="computer-specs">
-        <div><dt>Graphics card</dt><dd>${h.esc(gpuName)}</dd></div>
-        <div><dt>Graphics memory ${h.info('graphics memory', 'Memory on your graphics card used while training.')}</dt><dd>${vramUsed != null ? `${h.gb(vramUsed)} of ${h.gb(vramTotal)} GB used` : 'Not detected'}</dd></div>
-        ${vramUsed != null ? h.meter(vramPct, false, `Graphics memory use: ${vramPct}%`) : ''}
-        <div><dt>Free storage</dt><dd>${disk.free_bytes != null ? `${h.gb(disk.free_bytes)} GB free` : 'Not detected'}</dd></div>
-        ${hasDiskTotal ? h.meter(storagePct, false, `Storage used: ${storagePct}%`) : ''}
-      </dl>
-      ${fitHtml}
+    const tierAttr = h.esc(['high', 'medium', 'low', 'unsupported'].includes(ms.tier) ? ms.tier : 'high');
+    // Guided can pass the plain-language sentence as the headline (the wizard
+    // step has room for a full sentence); the rails use the short verdict.
+    const headline = opts.headline || ms.verdict;
+    const checkButton = opts.hideCheck
+      ? ''
+      : h.iconButton('Check readiness again', 'preflight-check', 'refresh', 'ghost small', false, 'Check readiness again');
+    const primaryAction = opts.primaryActionHtml
+      ? `<div class="machine-primary-action">${opts.primaryActionHtml}</div>`
+      : '';
+    const detailsToggle = collapsible
+      ? `<div class="machine-details-row"><button type="button" class="button ghost btn-ghost btn-sm machine-details-toggle" data-action="machine-details-toggle" aria-expanded="${expanded ? 'true' : 'false'}"><span class="machine-details-label">${expanded ? 'Hide details' : 'Show details'}</span>${h.iconSvg ? h.iconSvg('chevron') : ''}</button></div>`
+      : '';
+    return `<section class="${cls}" id="${h.esc(id)}" data-tier="${tierAttr}">
+      <div class="card-head machine-head"><h2>Your computer</h2>${checkButton}</div>
+      <div class="verdict"><div><strong class="bright">${h.esc(headline)}</strong>${ms.verdict_copy ? `<p class="verdict-copy">${h.esc(ms.verdict_copy)}</p>` : ''}</div></div>
+      ${gpuIdentityHtml(gpu)}
+      ${specTilesHtml(hw)}
+      ${fitBlockHtml}
       ${warnings}
-      <div class="computer-actions">${h.button('Check readiness again', 'preflight-check', 'secondary')}${collapsible ? `<button type="button" class="button ghost btn-ghost btn-sm machine-details-toggle" data-action="machine-details-toggle" aria-expanded="${expanded ? 'true' : 'false'}">${expanded ? 'Hide details' : 'Show details'}</button>` : ''}</div>
+      ${runtimeSlot}
+      ${primaryAction}
+      ${detailsToggle}
       <div class="machine-details-body"${expanded ? '' : ' hidden'}>
       <div class="meta">Computer level: ${h.esc(tierLabels[ms.tier] || ms.tier)}</div>
       ${qloraRow}
       ${preflightHtml}
+      ${opts.extraDetailsHtml || ''}
       <div class="meta">Last checked ${h.esc(checkedAt.toLocaleString('en-GB', { hour12: false }))}</div>
       </div>
     </section>`;
@@ -326,7 +404,9 @@ window.TS = window.TS || {};
     const opening = body.hidden;
     body.hidden = !opening;
     btn.setAttribute('aria-expanded', String(opening));
-    btn.textContent = opening ? 'Hide details' : 'Show details';
+    const label = btn.querySelector('.machine-details-label');
+    if (label) label.textContent = opening ? 'Hide details' : 'Show details';
+    else btn.textContent = opening ? 'Hide details' : 'Show details';
   }
 
   async function retryBackend() {
@@ -352,6 +432,7 @@ window.TS = window.TS || {};
     state, invalidateHardware, invalidateAll,
     ensureHealth, ensureHardware, verdictSentence,
     machineSense, checkingCard, runPreflight, retryBackend, toggleDetails,
+    gpuIdentityHtml, specTilesHtml,
     setPhase, checkDeadline, LIFECYCLE_TIMEOUT_MS,
   };
 })();

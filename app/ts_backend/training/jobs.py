@@ -1210,6 +1210,13 @@ def _measured_tier() -> str:
 
 def start_job(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate, preflight and launch one training job in a subprocess."""
+    # Free the evaluation model's GPU memory before a training run starts.
+    try:
+        from ..evaluation.compare import release_inference_worker
+
+        release_inference_worker()
+    except Exception:  # noqa: BLE001 - best effort; never block training
+        pass
     repo_id = payload.get("repo_id")
     stem = validate_dataset_stem(payload.get("dataset_stem"))
     tier = payload.get("tier") or "low"

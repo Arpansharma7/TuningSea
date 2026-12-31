@@ -1,7 +1,15 @@
-﻿/* ============================================================================
-   TuningSea Studio — design tokens (premium clean)
+/* ============================================================================
+   TuningSea Studio — design tokens ("Vesper" palette, 2026-12-31)
    Single source of truth for colour, type, spacing, radius and motion.
    Loaded after styles.css so these values win over legacy declarations.
+
+   Colour proportion — the golden 38% rule (62 / 24 / 14):
+   - 62% dominant neutral field (--bg, empty canvas, large quiet areas)
+   - 24% secondary surfaces (--surface / --raised / --surface-2: cards,
+     rails, inputs, segmented tracks)
+   - 14% accent + ink moments (--accent*: primary action, selection, focus,
+     live state; semantic status colours are separate and never decorative)
+   Dark = graphite + iris; light = warm paper + deep iris. One brand hue.
 
    Contract:
    - Canonical colour tokens live in one semantic map per theme: dark in :root
@@ -9,7 +17,7 @@
    - Components use tokens only; raw colour literals live in this file only
      (enforced by scripts/check_design_tokens.cjs).
    - Text pairs are >= 4.5:1; control borders and focus rings are >= 3:1.
-   - Shadows appear only on menus and dialogs.
+   - Shadows appear only on cards, menus and dialogs (documented below).
    ============================================================================ */
 
 /* --- Vendored UI font: Geist variable (OFL, see Geist-OFL.txt) -------------
@@ -47,6 +55,15 @@
   --leading-body: 22px;
   --leading-section: 26px;
   --leading-page: 38px;
+
+  /* Display tier (section 62 deep-tide pass): an editorial page title and a
+     card-title step that sit above — never replace — the base scale. */
+  --text-display: 40px;
+  --leading-display: 46px;
+  --tracking-display: -0.034em;
+  --text-title: 21px;
+  --leading-title: 27px;
+  --tracking-title: -0.022em;
 
   /* Legacy size names kept alive for earlier sections. */
   --font-size-xs: 12px;
@@ -86,7 +103,8 @@
 
   /* Radius: softer, premium. */
   --radius-control: 10px;
-  --radius-card: 14px;
+  --radius-card: 18px;
+  --radius-dialog: 20px;
   --radius-pill: 999px;
   --radius-card-f: var(--radius-card);
   --radius-xs: 6px;
@@ -95,10 +113,10 @@
   --r-control: var(--radius-control);
   --r-card: var(--radius-card);
 
-  /* Button geometry: product scale (32/34/38px heights, 8px radius);
-     nested items use outer radius minus padding (8 - 3 = 5px). */
-  --radius-btn: 8px;
-  --radius-btn-inner: 5px;
+  /* Button geometry: product scale (32/34/38px heights, 9px radius);
+     nested items use outer radius minus padding (9 - 3 = 6px). */
+  --radius-btn: 9px;
+  --radius-btn-inner: 6px;
   --btn-height: 34px;
   --btn-height-sm: 32px;
   --btn-height-lg: 38px;
@@ -109,7 +127,7 @@
   /* Control height and layout constants. */
   --control-height: 40px;
   --sidebar-width: 88px;
-  --content-max: 1440px;
+  --content-max: 1280px;
   --side-panel-width: 320px;
 
   /* Motion: smooth, premium. */
@@ -122,40 +140,51 @@
   --mask-white: #ffffff;
 }
 
-/* --- DARK map: deep plum-charcoal surfaces, warm coral accent (no blue) --- */
+/* --- DARK map: graphite field, iris accent ("Vesper" palette) --------------
+   Proportion system — the golden 62 / 24 / 14 split (the "38% rule"):
+   ~62% dominant neutral graphite (canvas + empty field), ~24% secondary
+   surfaces (cards, rails, controls), and at most ~14% accent/ink moments
+   (primary action, selection, focus, live state). The iris is the only
+   saturated brand hue; red/amber/green are reserved for status. Depth
+   comes from stacked neutral tiers, hairline light and one soft shadow —
+   never from gradients on text. */
 :root {
   color-scheme: dark;
 
-  --bg: #1a1922;
-  --surface: #23222c;
-  --raised: #292831;
-  --border: #353340;
-  --control-border: #807d92;
-  --text: #ffffff;
-  --muted: #b5b2c4;
-  --accent: #ff837b;
-  --success: #5fd3a0;
-  --warning: #fef94f;
+  /* 62% dominant field. */
+  --bg: #0a0b10;
+  /* 24% secondary surfaces. */
+  --surface: #11131a;
+  --raised: #171a23;
+  --surface-2: #1e2230;
+  --border: #262b3a;
+  --control-border: #687089;
+  --text: #f2f4fa;
+  --muted: #9aa3bc;
+  /* 14% accent: one iris hue for state, selection and the primary action. */
+  --accent: #635fe8;
+  --success: #4fd1a1;
+  --warning: #f0b429;
   --danger: #ff837b;
 
-  --accent-hover: #ff9a93;
-  --accent-strong: #ef3403;
-  --accent-soft: #ffa29c;
-  --accent-text: #ff9b95;
-  --accent-contrast: #292831;
+  --accent-hover: #5651d8;
+  --accent-strong: #514cd6;
+  --accent-soft: #9a9cff;
+  --accent-text: #a9acff;
+  --accent-contrast: #ffffff;
 
   --danger-text: #ffa29c;
-  --danger-fill: #ef3403;
+  --danger-fill: #e5484d;
   --success-text: #6fe0b2;
-  --warning-text: #fef94f;
+  --warning-text: #f5c15a;
 
-  --focus: #ff9b95;
+  --focus: #a9acff;
 
-  /* Categorical chart ramp. */
-  --chart-1: #ff837b;
-  --chart-2: #b5b2c4;
-  --chart-3: #807d92;
-  --chart-violet: #ffa29c;
+  /* Categorical chart ramp (iris lead, neutral support, one lilac). */
+  --chart-1: #8b8cff;
+  --chart-2: #9aa3bc;
+  --chart-3: #687089;
+  --chart-violet: #c4b5fd;
 
   /* Legacy surface aliases. */
   --surface-raised: var(--raised);
@@ -165,46 +194,69 @@
   --text-strong: var(--text);
   --text-muted: var(--muted);
 
-  --scrim: rgb(10 9 14 / 0.72);
+  --scrim: rgb(6 7 12 / 0.74);
   --tint-danger: rgb(255 131 123 / 0.12);
-  --tint-accent: rgb(255 131 123 / 0.14);
-  --tint-success: rgb(95 211 160 / 0.12);
-  --tint-warning: rgb(254 249 79 / 0.12);
+  --tint-accent: rgb(124 119 240 / 0.15);
+  --tint-success: rgb(79 209 161 / 0.12);
+  --tint-warning: rgb(240 180 41 / 0.13);
 
-  /* Elevation: cards are flat; shadows only for menus and dialogs. */
-  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.48);
-  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.62);
-  --elevation-card: none;
+  /* Craft layer (section 62): hairlines that catch light, one card shadow,
+     one accent glow for the primary action. */
+  --hairline: rgb(255 255 255 / 0.055);
+  --hairline-strong: rgb(255 255 255 / 0.11);
+  --card-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.032) 0%, rgb(255 255 255 / 0) 42%);
+  --accent-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.2) 0%, rgb(255 255 255 / 0) 100%);
+  --gradient-primary: linear-gradient(180deg, #6e6bf0 0%, #635fe8 52%, #514cd6 100%);
+  --glow-accent: 0 8px 24px -10px rgb(99 95 232 / 0.55);
+  --atmo-a: rgb(124 119 240 / 0.08);
+  --atmo-b: rgb(86 99 216 / 0.07);
+  --scrollbar-thumb: rgb(255 255 255 / 0.14);
+  --scrollbar-thumb-hover: rgb(255 255 255 / 0.24);
+
+  /* Elevation: cards float on a soft shadow + lit top edge; menus and
+     dialogs step up from there. */
+  --shadow-menu: 0 16px 40px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.05);
+  --shadow-dialog: 0 32px 84px rgb(0 0 0 / 0.72), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.045) inset, 0 1px 2px rgb(0 0 0 / 0.45), 0 22px 44px -30px rgb(0 0 0 / 0.85);
+  --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.07) inset, 0 2px 4px rgb(0 0 0 / 0.45), 0 30px 60px -30px rgb(0 0 0 / 0.9);
+  --elevation-card: var(--shadow-card);
   --elevation-pop: var(--shadow-menu);
   --elevation-dialog: var(--shadow-dialog);
 
-  --wave-deep: #1a1922;
-  --hero-wordmark-a: #ffffff;
-  --hero-wordmark-b: #ffffff;
-  --hero-wordmark-c: #b5b2c4;
+  --wave-deep: #0a0b10;
+  --hero-wordmark-a: #f5f5ff;
+  --hero-wordmark-b: #e9e9ff;
+  --hero-wordmark-c: #b4b0e0;
   --grain-opacity: 0;
 }
 
-/* --- LIGHT map: airy paper surfaces, confident palette blue accent -------- */
+/* --- LIGHT map: warm paper surfaces, deep iris accent -----------------------
+   The same 62 / 24 / 14 proportion as dark: warm paper field (~62%), white
+   cards and controls (~24%), one deep iris accent (~14%). Warm neutrals
+   keep the iris refined rather than neon; the hero waves run pale iris. */
 [data-theme="light"] {
   color-scheme: light;
 
-  --bg: #f4f4f7;
-  --surface: #ffffff;
+  /* 62% dominant field. */
+  --bg: #f3f1ea;
+  /* 24% secondary surfaces. */
+  --surface: #fcfbf7;
   --raised: #ffffff;
-  --border: #e1dfe8;
-  --control-border: #777584;
-  --text: #292831;
-  --muted: #5d5b6b;
-  --accent: #2b5fae;
+  --surface-2: #f0eee5;
+  --border: #e3dfd2;
+  --control-border: #6a6789;
+  --text: #1d1b16;
+  --muted: #655f4f;
+  /* 14% accent. */
+  --accent: #5548d6;
   --success: #187a54;
   --warning: #8a6f00;
   --danger: #b32b1b;
 
-  --accent-hover: #2456a6;
-  --accent-strong: #2456a6;
-  --accent-soft: #7bb0fe;
-  --accent-text: #2456a6;
+  --accent-hover: #4a3dc7;
+  --accent-strong: #4338b8;
+  --accent-soft: #8b8cf0;
+  --accent-text: #4638c2;
   --accent-contrast: #ffffff;
 
   --danger-text: #a32818;
@@ -212,12 +264,12 @@
   --success-text: #146b49;
   --warning-text: #776000;
 
-  --focus: #2b5fae;
+  --focus: #5548d6;
 
-  --chart-1: #2b5fae;
-  --chart-2: #7bb0fe;
-  --chart-3: #b5b2c4;
-  --chart-violet: #5d5b6b;
+  --chart-1: #5548d6;
+  --chart-2: #8b8cf0;
+  --chart-3: #a7a3c9;
+  --chart-violet: #6d5bd0;
 
   --surface-raised: var(--raised);
   --surface-sunken: var(--bg);
@@ -226,24 +278,38 @@
   --text-strong: var(--text);
   --text-muted: var(--muted);
 
-  --scrim: rgb(41 40 49 / 0.42);
+  --scrim: rgb(28 25 18 / 0.42);
   --tint-danger: rgb(179 43 27 / 0.08);
-  --tint-accent: rgb(123 176 254 / 0.22);
-  --tint-success: rgb(24 122 84 / 0.10);
-  --tint-warning: rgb(254 249 79 / 0.28);
+  --tint-accent: rgb(85 72 214 / 0.1);
+  --tint-success: rgb(24 122 84 / 0.1);
+  --tint-warning: rgb(240 180 41 / 0.16);
 
-  --shadow-menu: 0 8px 24px rgb(41 40 49 / 0.10);
-  --shadow-dialog: 0 24px 64px rgb(41 40 49 / 0.18);
-  --elevation-card: none;
+  /* Craft layer (section 62). */
+  --hairline: rgb(60 50 28 / 0.09);
+  --hairline-strong: rgb(60 50 28 / 0.15);
+  --card-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.9) 0%, rgb(255 255 255 / 0) 46%);
+  --accent-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.2) 0%, rgb(255 255 255 / 0) 100%);
+  --gradient-primary: linear-gradient(180deg, #6a5ce0 0%, #5548d6 52%, #4739c4 100%);
+  --glow-accent: 0 8px 20px -10px rgb(85 72 214 / 0.45);
+  --atmo-a: rgb(85 72 214 / 0.05);
+  --atmo-b: rgb(139 140 240 / 0.1);
+  --scrollbar-thumb: rgb(60 50 28 / 0.2);
+  --scrollbar-thumb-hover: rgb(60 50 28 / 0.32);
+
+  --shadow-menu: 0 16px 40px rgb(40 34 20 / 0.16), 0 0 0 1px rgb(40 34 20 / 0.05);
+  --shadow-dialog: 0 32px 84px rgb(40 34 20 / 0.26), 0 0 0 1px rgb(40 34 20 / 0.06);
+  --shadow-card: 0 1px 2px rgb(40 34 20 / 0.05), 0 10px 24px -18px rgb(40 34 20 / 0.2);
+  --shadow-lift: 0 2px 4px rgb(40 34 20 / 0.06), 0 22px 44px -26px rgb(40 34 20 / 0.26);
+  --elevation-card: var(--shadow-card);
   --elevation-pop: var(--shadow-menu);
   --elevation-dialog: var(--shadow-dialog);
 
-  /* Ocean-blue wordmark over the light waves (replaces near-black so the
-     hero reads as one blue composition, not black type on blue). */
-  --wave-deep: #f4f4f7;
-  --hero-wordmark-a: #12357a;
-  --hero-wordmark-b: #17408a;
-  --hero-wordmark-c: #5b8fdc;
+  /* Deep-iris wordmark over the pale iris waves (same hue family, strong
+     enough contrast to read as outlined type). */
+  --wave-deep: #f3f1ea;
+  --hero-wordmark-a: #3a2da6;
+  --hero-wordmark-b: #4b3fc9;
+  --hero-wordmark-c: #8a86e8;
   --grain-opacity: 0;
 }
 
@@ -267,7 +333,6 @@
   --sea-deep: var(--accent-strong);
   --sea-violet: var(--accent-strong);
   --divider: var(--border);
-  --shadow-card: none;
   --shadow-dialog: var(--elevation-dialog);
   --visual-copy: var(--surface);
 
@@ -281,4 +346,36 @@
   --grain-tile: none;
   --grain-card: none;
   --grain-page: none;
+}
+
+/* ---- Phase 4 token delta: "Deep Tide" motion (kept names, Vesper colour) ---
+   Additive only. The ease/drift tokens are consumed by older sections; the
+   colour companions were repainted with the Vesper iris palette. */
+:root {
+  --tide-accent-2: #a9acff;
+  --tide-surface-3: #1e2230;
+  --tide-glow: 0 0 0 3px rgba(124, 119, 240, 0.22);
+  --ease-tide: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --motion-drift: 1200ms;
+}
+[data-theme="light"] {
+  --tide-accent-2: #4638c2;
+  --tide-surface-3: #f1eff8;
+  --tide-glow: 0 0 0 3px rgba(85, 72, 214, 0.18);
+}
+
+/* ---- Tideglass motion tokens (2026-12-31) --------------------------------
+   One choreography for the whole app: expo-out entrances, a soft spring for
+   travelling indicators and presses, and a single stagger step. Consumed by
+   styles.css section 71 and motion.js. */
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --dur-micro: 120ms;
+  --dur-fast: 170ms;
+  --dur-base: 260ms;
+  --dur-enter: 560ms;
+  --stagger-step: 42ms;
+  --rise-distance: 14px;
 }

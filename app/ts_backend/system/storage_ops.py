@@ -328,9 +328,14 @@ def disk_check(raw_path: Any) -> dict[str, Any]:
         raise StorageError("invalid_path", f"That drive does not exist: {candidate.anchor}")
     usage = _usage(candidate)
     current_bytes = dir_bytes(resolve_data_dir())
+    # Drive letter for the wizard status line ("… free on C:"); the anchor is
+    # guaranteed to exist by the check above.
+    anchor = candidate.anchor or ""
+    drive = anchor.rstrip("\\/") or anchor
     return {
         "path": str(candidate),
         "exists": candidate.exists(),
+        "drive": drive,
         "free_bytes": usage["free_bytes"],
         "total_bytes": usage["total_bytes"],
         "current_data_bytes": current_bytes,

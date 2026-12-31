@@ -20,29 +20,36 @@ status never by colour alone; every disabled control explains itself.
 
 ## 2. Tokens
 
-### 2.1 Colour roles (owner palette; light = blue accent, dark = coral accent)
+### 2.1 Colour roles ("Vesper" palette, 2026-12-31; graphite + iris)
 
 Current semantic maps live in `app/ui/tokens.css`; pairs are enforced by
 `app/scripts/check_contrast.cjs` (0 failures).
 
+**Proportion rule (golden 38% / 62-24-14):** ~62% dominant neutral field
+(`--bg` + empty canvas), ~24% secondary surfaces (`--surface`/`--raised`/
+`--surface-2`: cards, rails, controls), at most ~14% accent + ink moments
+(primary action, selection, focus, live state). One brand hue (iris);
+red/amber/green are status-only, never decorative.
+
 | Role | Dark | Light | Notes |
 |---|---|---|---|
-| `bg` / `surface-sunken` | `#1a1922` | `#f4f4f7` | plum-charcoal / airy paper |
-| `surface` (cards) | `#23222c` | `#ffffff` | flat cards |
-| `raised` | `#292831` | `#ffffff` | active/hover surfaces |
-| `border` | `#353340` | `#e1dfe8` | decorative hairline |
-| `control-border` | `#807d92` | `#777584` | >= 3:1 UI boundary |
-| `text` | `#ffffff` | `#292831` | |
-| `muted` | `#b5b2c4` | `#5d5b6b` | >= 4.5:1 on all surfaces |
-| `accent` | `#ff837b` | `#2b5fae` | light keeps palette blue; dark uses warm coral (no blue accent) |
-| `accent-strong` / hover | `#ef3403` / `#ff9a93` | `#2456a6` / `#2456a6` | |
-| `accent-soft` | `#ffa29c` | `#7bb0fe` | hero/tint/gradient partner |
-| `hero-wordmark-a/b/c` | `#ffffff` / `#ffffff` / `#b5b2c4` | `#12357a` / `#17408a` / `#5b8fdc` | hero shimmer gradient; light is ocean blue over the waves |
-| `accent-text` | `#ff9b95` | `#2456a6` | links + accent labels |
-| `success` | `#5fd3a0` | `#187a54` | always paired with word/icon |
-| `warning` | `#fef94f` | `#8a6f00` | palette lemon in dark |
-| `danger` | `#ff837b` | `#b32b1b` | real danger fill/border/text |
-| `focus` | `#ff9b95` | `#2b5fae` | 2px outline + 2px offset, never removed |
+| `bg` / `surface-sunken` | `#0a0b10` | `#f3f1ea` | graphite-black / warm paper |
+| `surface` (cards) | `#11131a` | `#fcfbf7` | card base |
+| `raised` | `#171a23` | `#ffffff` | raised/active surfaces |
+| `surface-2` | `#1e2230` | `#f0eee5` | tracks, segmented wells |
+| `border` | `#262b3a` | `#e3dfd2` | decorative hairline |
+| `control-border` | `#687089` | `#6a6789` | >= 3:1 UI boundary |
+| `text` | `#f2f4fa` | `#1d1b16` | |
+| `muted` | `#9aa3bc` | `#655f4f` | >= 4.5:1 on all surfaces |
+| `accent` | `#635fe8` | `#5548d6` | one iris hue in both themes; white on-accent text |
+| `accent-strong` / hover | `#514cd6` / `#5651d8` | `#4338b8` / `#4a3dc7` | gradient deep stop / hover |
+| `accent-soft` | `#9a9cff` | `#8b8cf0` | hero/tint/gradient partner |
+| `hero-wordmark-a/b/c` | `#f5f5ff` / `#e9e9ff` / `#b4b0e0` | `#3a2da6` / `#4b3fc9` / `#8a86e8` | outlined wordmark ramp; light is deep iris over pale iris waves |
+| `accent-text` | `#a9acff` | `#4638c2` | links + accent labels on neutral surfaces |
+| `success` / `success-text` | `#4fd1a1` / `#6fe0b2` | `#187a54` / `#146b49` | always paired with word/icon |
+| `warning` / `warning-text` | `#f0b429` / `#f5c15a` | `#8a6f00` / `#776000` | amber in both themes |
+| `danger` / `danger-text` | `#ff837b` / `#ffa29c` | `#b32b1b` / `#a32818` | real danger fill/border/text; distinct from iris accent |
+| `focus` | `#a9acff` | `#5548d6` | 2px outline + 2px offset, never removed |
 
 Rules: no hex outside `tokens.css` (enforced by `scripts/check_design_tokens.cjs`);
 `--sea/--sea-soft/--sea-violet` aliases collapse into the `accent` family.

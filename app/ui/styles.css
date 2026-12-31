@@ -6743,3 +6743,118 @@ html[data-theme] [data-export-panel] .button { flex: 0 0 auto; }
    collided with the CSS-drawn empty mark. The pair top-aligns instead. */
 html[data-theme] .projects-layout { align-items: start; }
 html[data-theme] .projects-card .project-list { margin-top: 4px; }
+
+/* ============================================================================
+   75. Sidebar hover rail (2027-01-01) — ported from the Magic UI /
+   Aceternity collapsible sidebar, adapted to the classic-script stack.
+
+   At rest the desktop rail is a 64px icon column (labels collapsed). While
+   the pointer or keyboard focus is inside it, app.js adds .sidebar-expanded
+   to <html>, the rail opens to 240px, every item lays out as an icon + label
+   row, and the label fades in. The grid column and the rail width animate
+   together, so the content pane glides over instead of snapping. app.js
+   re-measures the sliding nav pill on open/close because row heights change.
+
+   Same section: remove the section-59 sibling blur from the sidebar only.
+   Section 59's :has() selector computes to (0,8,2) and the section-71
+   retirement attempt sits at (0,7,2), so it loses — that is why nav items
+   still blurred each other on hover. The rule below adds .workspace plus the
+   same five :not()s to reach (0,9,1), wins for .sidebar > .nav-item only,
+   and leaves the blur that menus and segmented controls still use untouched.
+
+   Desktop only (min-width: 769px): below that the sidebar is the approved
+   horizontal bottom bar and keeps its labels. No new colour literals.
+   ============================================================================ */
+
+/* 75.1 The sibling blur never applies to nav-rail items (any width). */
+html[data-theme] .workspace .sidebar > .nav-item:not(:hover):not(:focus-visible):not(.active):not([aria-pressed="true"]):not(:disabled) {
+  filter: none;
+  transform: none;
+  opacity: 1;
+}
+
+@media (min-width: 769px) {
+  /* 75.2 Rest: a 64px icon rail; labels collapsed away. */
+  html[data-theme] .workspace {
+    grid-template-columns: 64px minmax(0, 1fr);
+    transition: grid-template-columns var(--motion-slow) var(--ease-standard);
+  }
+  html[data-theme] .sidebar {
+    width: 64px;
+    padding-left: 8px;
+    padding-right: 8px;
+    transition: width var(--motion-slow) var(--ease-standard), padding-left var(--motion-slow) var(--ease-standard), padding-right var(--motion-slow) var(--ease-standard);
+  }
+  /* Keep nav items as a stable flex row in both states so icons never jump.
+     Labels stay in the DOM but collapse to zero width/opacity (no display
+     toggling, no animation replay on tab switch). */
+  html[data-theme] .sidebar .nav-item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+    padding-left: 12px;
+    padding-right: 12px;
+    overflow: hidden;
+    transition: padding-left var(--motion-slow) var(--ease-standard), padding-right var(--motion-slow) var(--ease-standard), gap var(--motion-slow) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+  }
+  html[data-theme] .sidebar .nav-item span {
+    display: inline-block;
+    flex: 0 0 0px;
+    width: 0;
+    min-width: 0;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 13px;
+    text-align: left;
+    transform: translateX(-4px);
+    transition: max-width var(--motion-slow) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), transform var(--motion-slow) var(--ease-standard), width var(--motion-slow) var(--ease-standard), flex-basis var(--motion-slow) var(--ease-standard);
+    pointer-events: none;
+  }
+  html[data-theme] .sidebar .nav-item svg { flex: 0 0 auto; }
+
+  /* 75.3 Open: .sidebar-expanded on <html>, set by app.js on
+     mouseenter/focusin, cleared on mouseleave/focusout. */
+  html[data-theme].sidebar-expanded .workspace { grid-template-columns: 240px minmax(0, 1fr); }
+  html[data-theme].sidebar-expanded .sidebar { width: 240px; }
+  html[data-theme].sidebar-expanded .sidebar .nav-item {
+    gap: 10px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  html[data-theme].sidebar-expanded .sidebar .nav-item span {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 160px;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+}
+
+/* 75.4 Motion preferences: the rail still opens, it just does not glide. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .workspace,
+  html[data-theme] .sidebar,
+  html[data-theme] .sidebar .nav-item,
+  html[data-theme] .sidebar .nav-item span { transition: none; }
+}
+html[data-theme].reduce-motion .workspace,
+html[data-theme].reduce-motion .sidebar,
+html[data-theme].reduce-motion .sidebar .nav-item,
+html[data-theme].reduce-motion .sidebar .nav-item span { transition: none; }
+
+/* 75. Dark hero background: flat palette neutral (owner 2027-01-01) — no
+   accent-tinted gradient; the canvas shader/wordmark provides the colour. */
+html[data-theme]:not([data-theme="light"]) .hero-wordmark-card,
+:root:not([data-theme="light"]) .hero-wordmark-card {
+  background-color: var(--bg);
+  background-image: none;
+}
+html[data-theme]:not([data-theme="light"]) .hero-wordmark-card::after,
+:root:not([data-theme="light"]) .hero-wordmark-card::after {
+  background: none;
+}

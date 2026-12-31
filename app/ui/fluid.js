@@ -214,28 +214,28 @@ void main() {
 
     const opts = options || {};
     const lines = Array.isArray(opts.lines) && opts.lines.length ? opts.lines : [String(opts.text || host.textContent || '').trim()];
-    // Vesper iridescence: one cool iris family with a single cyan refraction
-    // (dark = luminous on graphite; light = deeper tones on pale iris mist).
+    // Dark wordmark: monochrome bone/greige only (owner request: single
+    // previous colour family, no extra hue). Light keeps the iris family.
     const themeLight = document.documentElement.dataset.theme === 'light';
     const defaultColors = themeLight
       ? ['#4f46e5', '#7c3aed', '#0e7490', '#be185d']
-      : ['#7c83ff', '#22d3ee', '#a78bfa', '#f0abfc'];
+      : ['#d1cfc0', '#e8e3da', '#8e8a83', '#d1cfc0'];
     const colors = (Array.isArray(opts.colors) && opts.colors.length ? opts.colors : defaultColors).slice();
     const spill = typeof opts.spill === 'number' ? opts.spill : 0.16;
     const linger = typeof opts.linger === 'number' ? opts.linger : 2.8;
     const swirl = typeof opts.swirl === 'number' ? opts.swirl : 1;
     const aberration = typeof opts.aberration === 'number' ? opts.aberration : 50;
     const mark = opts.mark || null;
-    // Outline colour follows the theme: iris-tinted white over graphite,
-    // deep iris ink over the pale light-theme waves (white on the light
-    // hero washed out completely).
+    // Outline colour follows the theme: bone white over the near-black
+    // dark hero, deep iris ink over the pale light-theme waves (white on
+    // the light hero washed out completely).
     const inkMode = themeLight ? 1 : 0;
     const outlineDefault = inkMode
       ? 'rgba(58,45,166,1)'
-      : 'rgba(244,244,255,0.95)';
+      : 'rgba(232,227,218,0.95)';
     const fallbackInk = inkMode
       ? 'rgba(58,45,166,0.95)'
-      : 'rgba(242,244,250,0.92)';
+      : 'rgba(232,227,218,0.92)';
     const outline = typeof opts.outline === 'string' ? opts.outline : outlineDefault;
 
     const reduced = motionReduced();
@@ -462,7 +462,22 @@ void main() {
     const to = [0, 0, 0, 0];
     const vel = [0, 0];
 
-    const layout = () => {
+    const rebuildTargets = () => {
+      if (still) return;
+      freeTargets();
+      const pw = Math.max(16, Math.round(W / 4));
+      const ph = Math.max(16, Math.round(H / 4));
+      const lw = Math.max(8, Math.round(W / 8));
+      const lh = Math.max(8, Math.round(H / 8));
+      curr = target(pw, ph);
+      prevT = target(pw, ph);
+      low = target(lw, lh);
+      lowTmp = target(lw, lh);
+      vel[0] = vel[1] = 0;
+      fresh = true;
+    };
+
+    const layout = (opts = {}) => {
       W = host.clientWidth;
       H = host.clientHeight;
       // Render the canvas at >=1.5x and the masks at 2x of that (2026-12-30):
@@ -470,19 +485,7 @@ void main() {
       dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
       canvas.width = Math.max(1, Math.round(W * dpr));
       canvas.height = Math.max(1, Math.round(H * dpr));
-      if (!still) {
-        freeTargets();
-        const pw = Math.max(16, Math.round(W / 4));
-        const ph = Math.max(16, Math.round(H / 4));
-        const lw = Math.max(8, Math.round(W / 8));
-        const lh = Math.max(8, Math.round(H / 8));
-        curr = target(pw, ph);
-        prevT = target(pw, ph);
-        low = target(lw, lh);
-        lowTmp = target(lw, lh);
-        vel[0] = vel[1] = 0;
-        fresh = true;
-      }
+      if (opts.rebuild !== false) rebuildTargets();
       if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(() => { if (!disposed) { paintMask(); wake(true); } });
       }
@@ -658,10 +661,32 @@ void main() {
     host.addEventListener('pointermove', onMove);
     host.addEventListener('pointerleave', onLeave);
 
-    let timer = 0;
+    let resizeRaf = 0;
+    let resizeSettle = 0;
+    let lastW = 0;
+    let lastH = 0;
     const ro = new ResizeObserver(() => {
-      clearTimeout(timer);
-      timer = window.setTimeout(() => { layout(); wake(true); }, 100);
+      if (resizeRaf) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (disposed) return;
+        const nw = host.clientWidth;
+        const nh = host.clientHeight;
+        if (nw === lastW && nh === lastH) return;
+        lastW = nw; lastH = nh;
+        // Repaint mask/canvas each frame (no sim-target reset) so text tracks
+        // the sidebar transition without going blank or jumping at settle.
+        layout({ rebuild: false });
+        wake(true);
+      });
+      clearTimeout(resizeSettle);
+      resizeSettle = window.setTimeout(() => {
+        if (disposed) return;
+        // Final crisp repaint at settled size (no target reset = no jump).
+        lastW = 0; lastH = 0;
+        layout({ rebuild: false });
+        wake(true);
+      }, 150);
     });
     ro.observe(host);
     layout();
@@ -670,7 +695,8 @@ void main() {
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(raf);
-      clearTimeout(timer);
+      cancelAnimationFrame(resizeRaf);
+      clearTimeout(resizeSettle);
       io.disconnect();
       ro.disconnect();
       host.removeEventListener('pointermove', onMove);

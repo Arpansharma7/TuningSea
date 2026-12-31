@@ -277,7 +277,11 @@ window.TS = window.TS || {};
   function isStale(gen) { return gen !== generation; }
   function finishRender(view) {
     syncPageTools();
-    if (view && hasRendered) view.focus({ preventScroll: true });
+    // Don't steal focus from the hovered sidebar rail on route change —
+    // that triggers focusout and collapses the rail under the pointer.
+    const side = document.querySelector('.sidebar');
+    const hoverRail = !!(side && side.matches(':hover'));
+    if (view && hasRendered && !hoverRail) view.focus({ preventScroll: true });
     hasRendered = true;
   }
 

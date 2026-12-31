@@ -560,7 +560,7 @@ window.TS = window.TS || {};
     if (hw && window.TS.machine && typeof window.TS.machine.machineSense === 'function') {
       return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, false, true, { id: 'machine-card', className: 'span-4' });
     }
-    return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2>Your computer</h2></div>
+    return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2 class="label">Your computer</h2></div>
           ${gpu ? `<p class="muted">${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</p>` : '<p class="muted">Hardware unavailable.</p>'}
         </section>`;
   }

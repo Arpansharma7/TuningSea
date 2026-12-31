@@ -725,6 +725,50 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
   assert.ok(helpersSrc.includes('syncPageTools'), 'fresh tools are theme-synced on render');
 });
 
+test('CTL-NAV-01: sidebar rests as an icon rail, opens on hover, and never blurs its siblings', () => {
+  const css = fs.readFileSync(path.join(UI, 'styles.css'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  // The section-59 sibling blur stays for other groups (menus, segmented)...
+  assert.ok(css.includes('filter: blur(1px)'), 'the sibling blur still exists outside the sidebar');
+  // ...but is neutralized for the nav rail: our later, higher-specificity rule
+  // must beat section 59's :has() selector (0,8,2) — hence .workspace + :not chain.
+  assert.ok(
+    /html\[data-theme\] \.workspace \.sidebar > \.nav-item:not\(:hover\):not\(:focus-visible\):not\(:?\.?active\)?[^{]*\{[^}]*filter: none;/s.test(css),
+    'sidebar nav siblings get filter: none (the blur is removed just from the sidebar)'
+  );
+  // Rest state: a 64px icon rail with labels collapsed (desktop only).
+  assert.ok(
+    /html\[data-theme\] \.workspace \{\s*grid-template-columns: 64px minmax\(0, 1fr\);/.test(css),
+    'the rail rests collapsed at 64px'
+  );
+  assert.ok(
+    css.includes('html[data-theme] .sidebar .nav-item span { display: none;'),
+    'labels are hidden while the rail rests'
+  );
+  // Open state: wider column, labels back, rows beside their icons.
+  assert.ok(
+    css.includes('html[data-theme].sidebar-expanded .workspace { grid-template-columns: 240px minmax(0, 1fr);'),
+    'hovering opens the rail to 240px'
+  );
+  assert.ok(
+    /html\[data-theme\]\.sidebar-expanded \.sidebar \.nav-item span \{\s*display: inline-block;/.test(css),
+    'labels come back when the rail opens'
+  );
+  assert.ok(
+    /html\[data-theme\]\.sidebar-expanded \.sidebar \.nav-item \{[^}]*flex-direction: row;/s.test(css),
+    'open-state items lay out as icon + label rows'
+  );
+  // The width change is animated and motion-preference aware.
+  assert.ok(css.includes('transition: grid-template-columns var(--motion-slow)'), 'the rail width animates');
+  assert.ok(css.includes('@keyframes sidebar-label-in'), 'labels fade in');
+  // JS mirrors the reference component's open/setOpen state and re-measures
+  // the sliding nav pill because open-state rows change height.
+  assert.ok(appSrc.includes("'sidebar-expanded'"), 'app.js toggles the expanded state');
+  assert.ok(appSrc.includes('mouseenter') && appSrc.includes('mouseleave'), 'the rail opens on hover');
+  assert.ok(/focusin[\s\S]*sidebar-expanded|sidebar-expanded[\s\S]*focusin/.test(appSrc), 'keyboard focus also opens the rail');
+  assert.ok(/setSidebarOpen\([^)]*\)[\s\S]{0,120}syncNavPill\(\)/.test(appSrc), 'the nav pill re-measures when the rail opens');
+});
+
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
   const api = {
     available: () => true,
@@ -1210,6 +1254,9 @@ test('CTL-MC-01: machine card is verdict-first, shows only measured numbers, mar
   assert.ok(!html.includes('spec-meta'), 'spec caption lines are removed');
   assert.ok(!html.includes('meter--ticks'), 'spec tick gauges are removed');
   assert.ok(html.includes('machine-gpu-glyph'), 'the GPU identity has its glyph slot');
+  // frame_measure.cjs locates this card by a .label whose text is exactly
+  // "Your computer"; the eyebrow title carries the class so that holds.
+  assert.ok(/<h2 class="label">Your computer<\/h2>/.test(html), 'the card title is findable by frame_measure');
   const css = fs.readFileSync(path.join(UI, 'styles.css'), 'utf8');
   assert.ok(css.includes('.fit-ladder'), 'fit ladder styling exists');
   assert.ok(css.includes('.machine-gpu-glyph'), 'minimal spec-sheet styling exists');

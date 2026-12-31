@@ -1,5 +1,6 @@
 /* ============================================================================
-   TuningSea Studio — design tokens ("Vesper" palette, 2026-12-31)
+   TuningSea Studio — design tokens (dark: owner palette 2027-01-01;
+   light: "Vesper" 2026-12-31)
    Single source of truth for colour, type, spacing, radius and motion.
    Loaded after styles.css so these values win over legacy declarations.
 
@@ -9,7 +10,9 @@
      rails, inputs, segmented tracks)
    - 14% accent + ink moments (--accent*: primary action, selection, focus,
      live state; semantic status colours are separate and never decorative)
-   Dark = graphite + iris; light = warm paper + deep iris. One brand hue.
+   Dark = warm near-black + bone greige (owner palette, 2027-01-01,
+     palette-only: coral #f26a4b is the one hue); light = warm paper +
+     deep iris. One brand hue per theme.
 
    Contract:
    - Canonical colour tokens live in one semantic map per theme: dark in :root
@@ -140,51 +143,56 @@
   --mask-white: #ffffff;
 }
 
-/* --- DARK map: graphite field, iris accent ("Vesper" palette) --------------
-   Proportion system — the golden 62 / 24 / 14 split (the "38% rule"):
-   ~62% dominant neutral graphite (canvas + empty field), ~24% secondary
-   surfaces (cards, rails, controls), and at most ~14% accent/ink moments
-   (primary action, selection, focus, live state). The iris is the only
-   saturated brand hue; red/amber/green are reserved for status. Depth
-   comes from stacked neutral tiers, hairline light and one soft shadow —
+/* --- DARK map: warm near-black field, bone greige, one coral hue -----------
+   Owner palette (2027-01-01): the dark theme uses ONLY these colours —
+   near-black grounds (#101010 / #141414 / #1c1c1c), warm greige surfaces
+   (#222222 / #2a2a2a / #2c2c2c / #363636), bone ink #e8e3da, greige
+   primary #d1cfc0, and one saturated hue: coral #f26a4b for data and
+   danger (solid destructive fills use red #ef4444). The palette has no
+   green or amber, so status is tone, not hue (owner: palette-only, no
+   exceptions): success = bone #d9cfc2, warning = mid grey #8e8a83,
+   danger = coral. The 62 / 24 / 14 proportion is unchanged. Depth comes
+   from stacked neutral tiers, hairline light and one soft shadow —
    never from gradients on text. */
 :root {
   color-scheme: dark;
 
   /* 62% dominant field. */
-  --bg: #0a0b10;
+  --bg: #141414;
   /* 24% secondary surfaces. */
-  --surface: #11131a;
-  --raised: #171a23;
-  --surface-2: #1e2230;
-  --border: #262b3a;
-  --control-border: #687089;
-  --text: #f2f4fa;
-  --muted: #9aa3bc;
-  /* 14% accent: one iris hue for state, selection and the primary action. */
-  --accent: #635fe8;
-  --success: #4fd1a1;
-  --warning: #f0b429;
-  --danger: #ff837b;
+  --surface: #1c1c1c;
+  --raised: #222222;
+  --surface-2: #2a2a2a;
+  --border: #2c2c2c;
+  --control-border: #8e8a83;
+  --text: #e8e3da;
+  --muted: #8e8a83;
+  /* 14% accent: the greige primary carries state, selection and the
+     primary action; coral is the only saturated hue and stays with data
+     and danger. */
+  --accent: #d1cfc0;
+  --success: #d9cfc2;
+  --warning: #8e8a83;
+  --danger: #f26a4b;
 
-  --accent-hover: #5651d8;
-  --accent-strong: #514cd6;
-  --accent-soft: #9a9cff;
-  --accent-text: #a9acff;
-  --accent-contrast: #ffffff;
+  --accent-hover: #e8e3da;
+  --accent-strong: #e8e3da;
+  --accent-soft: #ffffff;
+  --accent-text: #d1cfc0;
+  --accent-contrast: #363636;
 
-  --danger-text: #ffa29c;
-  --danger-fill: #e5484d;
-  --success-text: #6fe0b2;
-  --warning-text: #f5c15a;
+  --danger-text: #f26a4b;
+  --danger-fill: #ef4444;
+  --success-text: #d9cfc2;
+  --warning-text: #8e8a83;
 
-  --focus: #a9acff;
+  --focus: #d1cfc0;
 
-  /* Categorical chart ramp (iris lead, neutral support, one lilac). */
-  --chart-1: #8b8cff;
-  --chart-2: #9aa3bc;
-  --chart-3: #687089;
-  --chart-violet: #c4b5fd;
+  /* Categorical chart ramp (coral lead, bone and warm grey support). */
+  --chart-1: #f26a4b;
+  --chart-2: #d9cfc2;
+  --chart-3: #8e8a83;
+  --chart-violet: #5c5a56;
 
   /* Legacy surface aliases. */
   --surface-raised: var(--raised);
@@ -194,22 +202,23 @@
   --text-strong: var(--text);
   --text-muted: var(--muted);
 
-  --scrim: rgb(6 7 12 / 0.74);
-  --tint-danger: rgb(255 131 123 / 0.12);
-  --tint-accent: rgb(124 119 240 / 0.15);
-  --tint-success: rgb(79 209 161 / 0.12);
-  --tint-warning: rgb(240 180 41 / 0.13);
+  --scrim: rgb(0 0 0 / 0.74);
+  --tint-danger: rgb(239 68 68 / 0.12);
+  --tint-accent: rgb(209 207 192 / 0.15);
+  --tint-success: rgb(217 207 194 / 0.12);
+  --tint-warning: rgb(142 138 131 / 0.13);
 
-  /* Craft layer (section 62): hairlines that catch light, one card shadow,
-     one accent glow for the primary action. */
+  /* Craft layer: hairlines that catch light, one card shadow, one greige
+     glow for the primary action. White and black are palette colours
+     (destructive-foreground / shadow-color). */
   --hairline: rgb(255 255 255 / 0.055);
   --hairline-strong: rgb(255 255 255 / 0.11);
   --card-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.032) 0%, rgb(255 255 255 / 0) 42%);
   --accent-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.2) 0%, rgb(255 255 255 / 0) 100%);
-  --gradient-primary: linear-gradient(180deg, #6e6bf0 0%, #635fe8 52%, #514cd6 100%);
-  --glow-accent: 0 8px 24px -10px rgb(99 95 232 / 0.55);
-  --atmo-a: rgb(124 119 240 / 0.08);
-  --atmo-b: rgb(86 99 216 / 0.07);
+  --gradient-primary: linear-gradient(180deg, #ffffff 0%, #e8e3da 52%, #d1cfc0 100%);
+  --glow-accent: 0 8px 24px -10px rgb(209 207 192 / 0.55);
+  --atmo-a: rgb(209 207 192 / 0.08);
+  --atmo-b: rgb(242 106 75 / 0.07);
   --scrollbar-thumb: rgb(255 255 255 / 0.14);
   --scrollbar-thumb-hover: rgb(255 255 255 / 0.24);
 
@@ -223,10 +232,10 @@
   --elevation-pop: var(--shadow-menu);
   --elevation-dialog: var(--shadow-dialog);
 
-  --wave-deep: #0a0b10;
-  --hero-wordmark-a: #f5f5ff;
-  --hero-wordmark-b: #e9e9ff;
-  --hero-wordmark-c: #b4b0e0;
+  --wave-deep: #141414;
+  --hero-wordmark-a: #ffffff;
+  --hero-wordmark-b: #e8e3da;
+  --hero-wordmark-c: #d1cfc0;
   --grain-opacity: 0;
 }
 
@@ -348,13 +357,14 @@
   --grain-page: none;
 }
 
-/* ---- Phase 4 token delta: "Deep Tide" motion (kept names, Vesper colour) ---
+/* ---- Phase 4 token delta: "Deep Tide" motion (kept names, palette colour) --
    Additive only. The ease/drift tokens are consumed by older sections; the
-   colour companions were repainted with the Vesper iris palette. */
+   colour companions follow the dark owner palette (bone greige) in dark and
+   stay deep iris in light. */
 :root {
-  --tide-accent-2: #a9acff;
-  --tide-surface-3: #1e2230;
-  --tide-glow: 0 0 0 3px rgba(124, 119, 240, 0.22);
+  --tide-accent-2: #d1cfc0;
+  --tide-surface-3: #2a2a2a;
+  --tide-glow: 0 0 0 3px rgba(209, 207, 192, 0.22);
   --ease-tide: cubic-bezier(0.22, 0.61, 0.36, 1);
   --motion-drift: 1200ms;
 }

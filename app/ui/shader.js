@@ -313,15 +313,16 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Theme accent ramps ("Vesper"): dark runs luminous iris over graphite
-  // indigo; light runs pale iris mist over warm paper. Palette index 3
-  // paints the top of the card, index 0 the bottom.
+  // Theme accent ramps: dark is a single flat near-black (#141414, owner
+  // request — no colored gradient in the hero background animation).
+  // Light runs pale iris mist over warm paper.
+  // Palette index 3 paints the top of the card, index 0 the bottom.
   const PALETTES = {
     dark: [
-      [0.5450980392156862, 0.5490196078431373, 1],                    // #8b8cff periwinkle (bottom rim)
-      [0.3568627450980392, 0.3411764705882353, 0.8784313725490196],    // #5b57e0 iris
-      [0.17254901960784313, 0.16470588235294117, 0.3686274509803922],  // #2c2a5e deep indigo mid
-      [0.07450980392156863, 0.07450980392156863, 0.13333333333333333], // #131322 graphite violet (top)
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414 (single-color, owner request)
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414
     ],
     light: [
       [0.5450980392156862, 0.5529411764705883, 0.9411764705882353],    // #8b8df0 iris flow (bottom)
@@ -447,8 +448,12 @@ void main() {
       }
     };
 
+    let activeDark = (document.documentElement.dataset.theme !== 'light');
+
     function requestRender() {
-      if (!disposed && visible && inView && raf === 0) {
+      // Dark mode hero is intentionally flat (owner request): skip the
+      // continuous rAF loop to avoid unnecessary GPU/CPU work.
+      if (!disposed && visible && inView && raf === 0 && !activeDark) {
         raf = requestAnimationFrame(render);
       }
     }
@@ -560,8 +565,13 @@ void main() {
     // remounting (helpers.applyTheme routes here).
     function setThemeForThisCanvas(theme) {
       if (disposed) return;
+      activeDark = (theme !== 'light');
       gl.uniform3fv(uni.colors, new Float32Array([].concat.apply([], paletteFor(theme))));
       lastNow = null;
+      if (activeDark) {
+        if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; }
+        return;
+      }
       requestRender();
     }
     activeSetTheme = setThemeForThisCanvas;

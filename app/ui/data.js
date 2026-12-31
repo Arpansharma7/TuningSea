@@ -152,7 +152,8 @@ window.TS = window.TS || {};
   }
 
   // Categorical chart palette. Use token vars (no raw hex in JS) so the
-  // design-token guard stays green; values map to accent / #7C8CA8 / #C9D1DF.
+  // design-token guard stays green; values map to --chart-1 / --chart-2 /
+  // --chart-3 (coral / bone / warm grey in dark, iris ramp in light).
   const SPLIT_COLORS = { train: 'var(--chart-1)', validation: 'var(--chart-2)', held_out: 'var(--chart-3)', all: 'var(--text-muted)' };
 
   // --- small SVG builders (no chart library; CSP keeps everything local) ---

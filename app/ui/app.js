@@ -44,6 +44,43 @@ window.TS = window.TS || {};
     syncNavPill();
   }
 
+  // Section 75: the desktop rail rests as a 64px icon column and opens to
+  // full labels while the pointer or keyboard focus is inside it (the
+  // reference component's open/setOpen state). Opening/closing re-measures
+  // the nav pill because open-state rows change height.
+  function setSidebarOpen(open) {
+    const root = document.documentElement;
+    if (root.classList.contains('sidebar-expanded') === open) return;
+    root.classList.toggle('sidebar-expanded', open);
+    syncNavPill();
+  }
+  function reconcileSidebar() {
+    const side = h.$('.sidebar');
+    if (!side) return;
+    if (!side.matches(':hover') && !side.contains(document.activeElement)) setSidebarOpen(false);
+  }
+  function wireSidebarRail() {
+    const side = h.$('.sidebar');
+    if (!side) return;
+    side.addEventListener('mouseenter', () => setSidebarOpen(true));
+    side.addEventListener('mouseleave', () => {
+      // Keep it open while keyboard focus is still on a nav item.
+      if (document.documentElement.classList.contains('route-transition')) return;
+      if (!side.contains(document.activeElement)) setSidebarOpen(false);
+    });
+    side.addEventListener('focusin', () => setSidebarOpen(true));
+    side.addEventListener('focusout', (e) => {
+      // Don't collapse when focus moves programmatically (e.g. finishRender
+      // focuses #view after navigation) while the pointer is still over the rail.
+      // :hover can be unreliable during a View Transition, so also hold while
+      // a route transition is active.
+      if (side.contains(e.relatedTarget)) return;
+      if (side.matches(':hover')) return;
+      if (document.documentElement.classList.contains('route-transition')) return;
+      setSidebarOpen(false);
+    });
+  }
+
   function renderRecovery(message) {
     const view = h.$('#view');
     if (!view) return;
@@ -100,7 +137,7 @@ window.TS = window.TS || {};
     const root = document.documentElement;
     if (document.startViewTransition && !prefersReducedMotion()) {
       const seq = ++routeTransitionSeq;
-      const finish = () => { if (seq === routeTransitionSeq) root.classList.remove('route-transition'); };
+      const finish = () => { if (seq === routeTransitionSeq) { root.classList.remove('route-transition'); reconcileSidebar(); } };
       root.classList.add('route-transition');
       try {
         const transition = document.startViewTransition(() => render(route));
@@ -827,6 +864,7 @@ window.TS = window.TS || {};
     });
     fillBootCopy();
     window.addEventListener('resize', syncNavPill);
+    wireSidebarRail();
     void bootGate();
   });
 })();

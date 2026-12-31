@@ -199,7 +199,7 @@ window.TS = window.TS || {};
         mc.outerHTML = window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight);
       } else if (mc && hwError && !window.TS.machine.state.hardware) {
         mc.className = 'card computer-panel';
-        mc.innerHTML = `<div class="card-head"><h2>Your computer</h2></div><p class="muted">Couldn't check this computer yet.</p>${h.button('Restart local service', 'backend-retry', 'secondary')}`;
+        mc.innerHTML = `<div class="card-head"><h2 class="label">Your computer</h2></div><p class="muted">Couldn't check this computer yet.</p>${h.button('Restart local service', 'backend-retry', 'secondary')}`;
       }
     })();
     // Real projects live in one list card filled once project history loads.

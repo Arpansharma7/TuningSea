@@ -328,7 +328,7 @@ window.TS = window.TS || {};
       ? `<div class="machine-details-row"><button type="button" class="button ghost btn-ghost btn-sm machine-details-toggle" data-action="machine-details-toggle" aria-expanded="${expanded ? 'true' : 'false'}"><span class="machine-details-label">${expanded ? 'Hide details' : 'Show details'}</span>${h.iconSvg ? h.iconSvg('chevron') : ''}</button></div>`
       : '';
     return `<section class="${cls}" id="${h.esc(id)}" data-tier="${tierAttr}">
-      <div class="card-head machine-head"><h2>Your computer</h2>${checkButton}</div>
+      <div class="card-head machine-head"><h2 class="label">Your computer</h2>${checkButton}</div>
       <div class="verdict"><div><strong class="bright">${h.esc(headline)}</strong>${ms.verdict_copy ? `<p class="verdict-copy">${h.esc(ms.verdict_copy)}</p>` : ''}</div></div>
       ${gpuIdentityHtml(gpu)}
       ${specTilesHtml(hw)}
@@ -350,7 +350,7 @@ window.TS = window.TS || {};
   // Honest placeholder while the real measurement is in flight (no mock numbers).
   function checkingCard(id = 'machine-card', className = '') {
     const cls = ['card', 'computer-panel', className].filter(Boolean).join(' ');
-    return `<section class="${cls}" id="${h.esc(id)}"><div class="card-head"><h2>Your computer</h2></div>
+    return `<section class="${cls}" id="${h.esc(id)}"><div class="card-head"><h2 class="label">Your computer</h2></div>
       <p class="muted">${h.dotMatrix('think', 'Checking this computer')}Checking this computer…</p></section>`;
   }
 

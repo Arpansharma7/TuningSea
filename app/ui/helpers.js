@@ -20,8 +20,8 @@ window.TS = window.TS || {};
   }
 
   const GB = 1024 ** 3;
-  function gb(bytes) {
-    return bytes == null ? 'n/a' : (bytes / GB).toFixed(1);
+  function gb(bytes, decimals = 1) {
+    return bytes == null ? 'n/a' : (bytes / GB).toFixed(decimals);
   }
 
   function simple() {
@@ -109,6 +109,7 @@ window.TS = window.TS || {};
       download: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11"/><path d="m7.5 11 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>',
       trash: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"/><path d="M9.5 7V5h5v2"/><path d="M7 7l1 12h8l1-12"/></svg>',
       external: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 14v3a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3"/></svg>',
+      chip: '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/><path d="M9.5 2.8v3.7M14.5 2.8v3.7M9.5 17.5v3.7M14.5 17.5v3.7M2.8 9.5h3.7M2.8 14.5h3.7M17.5 9.5h3.7M17.5 14.5h3.7"/><rect x="9.8" y="9.8" width="4.4" height="4.4" rx="1"/></svg>',
     };
     return icons[name] || '';
   }
@@ -123,10 +124,16 @@ window.TS = window.TS || {};
   }
 
   // --- shared layout components ------------------------------------------
-  function pageHead(section, title, copy, action = '') {
-    // `section` is kept in the signature for existing callers; the eyebrow
-    // label is intentionally not rendered: one title, one description.
-    return `<header class="page-head"><div class="page-head-main"><h1>${esc(title)}</h1><p class="page-head-desc">${esc(copy)}</p></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
+  // opts.eyebrow renders `section` as a mono kicker; opts.compact tightens the
+  // block and lights the rule start. Opt-in only, so every existing caller
+  // keeps its exact output until a screen is rolled out.
+  function pageHead(section, title, copy, action = '', opts = {}) {
+    // Owner pass 2026-12-31: subtitles/description lines removed app-wide —
+    // the header is eyebrow + title + actions only. The `copy` argument is
+    // accepted for call-site compatibility but intentionally not rendered.
+    const eyebrow = opts.eyebrow && section ? `<span class="page-head-eyebrow">${esc(section)}</span>` : '';
+    const cls = ['page-head', opts.compact ? 'page-head--compact' : ''].filter(Boolean).join(' ');
+    return `<header class="${cls}"><div class="page-head-main">${eyebrow}<h1>${esc(title)}</h1></div><div class="page-head-side">${action}<span class="page-head-tools"></span></div></header>`;
   }
 
   function card(title, bodyHtml, opts = {}) {
@@ -165,16 +172,22 @@ window.TS = window.TS || {};
   }
 
   const PILL_TONES = ['neutral', 'success', 'warning', 'danger', 'accent'];
+  // opts.glyph adds a decorative icon before the label, so status never reads
+  // as colour alone (it is hidden from assistive tech; the label carries it).
   function statusPill(text, tone = 'neutral', opts = {}) {
     const t = PILL_TONES.includes(tone) ? tone : 'neutral';
     const cls = ['status-pill', 'status-pill--' + t, opts.className || ''].filter(Boolean).join(' ');
-    return `<span class="${cls}">${esc(text)}</span>`;
+    const glyph = opts.glyph ? `<span class="status-pill-glyph" aria-hidden="true">${esc(opts.glyph)}</span>` : '';
+    return `<span class="${cls}">${glyph}${esc(text)}</span>`;
   }
 
-  function meter(value, tone = false, label = 'Progress') {
+  // opts.ticks draws the fill as discrete segments (a measured level reads
+  // as telemetry, not as a task in flight); the number stays the source of truth.
+  function meter(value, tone = false, label = 'Progress', opts = {}) {
     const v = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
     const t = typeof tone === 'string' && ['accent', 'success', 'warning', 'danger'].includes(tone) ? tone : (tone ? 'accent' : 'accent');
-    return `<div class="meter meter--${t}${tone === true ? ' gradient' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i style="width:${v}%"></i></div>`;
+    const extra = (opts && opts.ticks ? ' meter--ticks' : '') + (opts && opts.live ? ' meter--live' : '');
+    return `<div class="meter meter--${t}${tone === true ? ' gradient' : ''}${extra}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i style="width:${v}%"></i></div>`;
   }
 
   function stepper(steps, opts = {}) {
@@ -226,7 +239,9 @@ window.TS = window.TS || {};
   }
 
   function emptyState(title, copy, actionHtml = '') {
-    return `<div class="empty-state"><div><h3>${esc(title)}</h3><p>${esc(copy)}</p>${actionHtml}</div></div>`;
+    // A subtitle-less empty state: title + one optional line + the one action.
+    const body = copy ? `<p>${esc(copy)}</p>` : '';
+    return `<div class="empty-state"><div><h3>${esc(title)}</h3>${body}${actionHtml}</div></div>`;
   }
 
   function loadErrorCard(copy) {
@@ -262,7 +277,11 @@ window.TS = window.TS || {};
   function isStale(gen) { return gen !== generation; }
   function finishRender(view) {
     syncPageTools();
-    if (view && hasRendered) view.focus({ preventScroll: true });
+    // Don't steal focus from the hovered sidebar rail on route change —
+    // that triggers focusout and collapses the rail under the pointer.
+    const side = document.querySelector('.sidebar');
+    const hoverRail = !!(side && side.matches(':hover'));
+    if (view && hasRendered && !hoverRail) view.focus({ preventScroll: true });
     hasRendered = true;
   }
 

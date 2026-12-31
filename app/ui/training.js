@@ -30,6 +30,19 @@ window.TS = window.TS || {};
   // reaches a terminal state, even though Pause/Stop controls no longer apply.
   const ACTIVE = ['starting', 'running', 'stopping'];
 
+  // Status is colour + icon + label (never colour or glow alone): each state
+  // gets a human word, a tone and a decorative glyph for the Runs pill.
+  const STATUS_VIEW = {
+    running: { label: 'Training', tone: 'accent', glyph: '▶' },
+    starting: { label: 'Starting', tone: 'accent', glyph: '▶' },
+    stopping: { label: 'Stopping', tone: 'warning', glyph: '■' },
+    paused: { label: 'Paused', tone: 'neutral', glyph: '‖' },
+    stopped: { label: 'Stopped', tone: 'neutral', glyph: '■' },
+    interrupted: { label: 'Interrupted', tone: 'neutral', glyph: '‖' },
+    completed: { label: 'Complete', tone: 'success', glyph: '✓' },
+    failed: { label: 'Failed', tone: 'danger', glyph: '✕' },
+  };
+
   function lossesOf(job) {
     return ((job && job.losses) || []).map((l) => Number(l.loss)).filter((v) => Number.isFinite(v));
   }
@@ -69,10 +82,10 @@ window.TS = window.TS || {};
   function recoveryButtons(job) {
     const buttons = [];
     const offer = lowerOffer(job);
-    if (offer) buttons.push(h.button('Try a lighter setting', 'train-start-lighter', 'big-action'));
-    if (resumable(job)) buttons.push(h.button('Resume', 'train-resume', offer ? '' : 'big-action'));
-    if (!buttons.length) buttons.push(h.button('Start again', 'train-start', 'big-action'));
-    return buttons.join(' ');
+    if (offer) buttons.push(h.button('Try a lighter setting', 'train-start-lighter', 'big-action primary'));
+    if (resumable(job)) buttons.push(h.button('Resume', 'train-resume', offer ? 'big-action' : 'big-action primary'));
+    if (!buttons.length) buttons.push(h.button('Start again', 'train-start', 'big-action primary'));
+    return `<div class="cta-row">${buttons.join('')}</div>`;
   }
 
   function errorDetailHtml(job) {
@@ -228,7 +241,7 @@ window.TS = window.TS || {};
       const eta = job.eta_minutes != null ? String(S.trainMinutesLeft || '').replace('{n}', String(Math.ceil(job.eta_minutes))) : (S.trainWorking || '');
       return `<div class="found-box" role="status">
         <p><strong>${h.esc(eta)}</strong></p><p>${h.esc(S.trainWorking || '')}</p>
-        ${h.meter(pct, true, `Learning progress: ${pct}%`)}
+        ${h.meter(pct, true, `Learning progress: ${pct}%`, { live: true })}
         ${state.batteryNote ? `<p class="meta"><strong>${h.esc(state.batteryNote)}</strong></p>` : ''}
         <div class="row"><span></span>${h.button(S.trainPause || 'Pause', 'train-pause', 'small')}</div></div>`;
     }
@@ -236,16 +249,16 @@ window.TS = window.TS || {};
       const pct = pctOf(job);
       return `<div class="found-box" role="status">
         <p><strong>Stopping…</strong></p><p>${h.esc(S.trainWorking || '')}</p>
-        ${h.meter(pct, true, `Learning progress: ${pct}%`)}</div>`;
+        ${h.meter(pct, true, `Learning progress: ${pct}%`, { live: true })}</div>`;
     }
     if (['paused', 'interrupted', 'stopped'].includes(job.status)) {
       if (resumable(job)) {
         return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || S.trainWorking || '')}</p>
-          ${h.button(S.trainResume || 'Continue training', 'train-resume', 'big-action')}</div>`;
+          ${h.button(S.trainResume || 'Continue training', 'train-resume', 'big-action primary')}</div>`;
       }
       return `<div class="found-box" role="status"><p>${h.esc(job.error_plain || 'Nothing was saved yet.')}</p>
         ${errorDetailHtml(job)}
-        ${h.button('Start again', 'train-start', 'big-action')}</div>`;
+        ${h.button('Start again', 'train-start', 'big-action primary')}</div>`;
     }
     if (job.status === 'failed') {
       return `<div class="error-card" role="alert"><h2>${h.esc(S.errorsTitle || 'Something went wrong')}</h2>
@@ -253,7 +266,7 @@ window.TS = window.TS || {};
     }
     if (job.status === 'completed') {
       return `<div class="found-box" role="status"><p><strong>${h.esc(S.trainDone || '')}</strong></p>
-        ${h.button(S.trainTryIt || 'Try it', 'simple-goto-try', 'big-action')}</div>`;
+        ${h.button(S.trainTryIt || 'Try it', 'simple-goto-try', 'big-action primary')}</div>`;
     }
     return '';
   }
@@ -307,6 +320,15 @@ window.TS = window.TS || {};
     state.timer = setTimeout(tick, 1500);
   }
 
+  // A start failure stays on the form that failed: danger-tinted block with a
+  // Retry that re-reads the form (same action as Start training). Guidance
+  // hints (need a model / need data) keep the neutral <p> path.
+  function showFormError(message) {
+    const errEl = h.$('#train-error');
+    if (!errEl) return;
+    errEl.innerHTML = `<div class="train-error">${h.esc(message)}${h.button('Try again', 'train-start-advanced', 'ghost small')}</div>`;
+  }
+
   async function startFlow() {
     if (!api.available() || state.starting) return;
     state.starting = true;
@@ -330,7 +352,7 @@ window.TS = window.TS || {};
       const res = await api.startTraining(payload);
       if (res.status !== 200) {
         const msg = (res.data && res.data.error && res.data.error.message) || 'Training could not start. Try again.';
-        if (errEl) errEl.innerHTML = `<p>${h.esc(msg)}</p>`;
+        showFormError(msg);
         return;
       }
       state.job = res.data;
@@ -345,7 +367,7 @@ window.TS = window.TS || {};
       setTimeout(() => { const v = h.$('#view'); if (v) v.scrollTo(0, 0); }, 400);
       poll();
     } catch (err) {
-      if (errEl) errEl.innerHTML = `<p>${h.esc(err && err.message ? err.message : 'Training could not start. Try again.')}</p>`;
+      showFormError(err && err.message ? err.message : 'Training could not start. Try again.');
     } finally {
       state.starting = false;
     }
@@ -391,7 +413,7 @@ window.TS = window.TS || {};
         : job.status === 'failed'
           ? `Run #${job.id} failed and is saved in its project. Starting a new run will not change it. The new-run form will open below.`
           : `Run #${job.id} is ${job.status} and saved. You can resume it any time — it will not be lost. The new-run form will open below.`;
-    h.openModal(`<div class="label">Runs</div><h2>Start a new run?</h2><p class="muted">${h.esc(body)}</p><div class="modal-actions">${h.button(running ? 'Pause run & open form' : 'Keep this run & open form', 'train-new-run-confirm')}${h.button('Cancel', 'train-new-run-cancel', 'ghost')}</div>`);
+    h.openModal(`<div class="label">Runs</div><h2>Start a new run?</h2><p class="muted">${h.esc(body)}</p><div class="modal-actions">${h.button('Cancel', 'train-new-run-cancel', 'ghost')}${h.button(running ? 'Pause run & open form' : 'Keep this run & open form', 'train-new-run-confirm', 'primary')}</div>`);
   }
 
   function cancelNewRun() {
@@ -445,7 +467,7 @@ window.TS = window.TS || {};
       const res = await api.startTraining(payload);
       if (res.status !== 200) {
         const msg = (res.data && res.data.error && res.data.error.message) || 'Training could not start with the lighter setting.';
-        if (errEl) errEl.innerHTML = `<p>${h.esc(msg)}</p>`;
+        if (errEl) showFormError(msg);
         else h.toast(msg);
         return;
       }
@@ -457,17 +479,27 @@ window.TS = window.TS || {};
       poll();
     } catch (err) {
       const msg = 'Training could not start with the lighter setting.';
-      if (errEl) errEl.innerHTML = `<p>${h.esc(err && err.message ? err.message : msg)}</p>`;
+      if (errEl) showFormError(err && err.message ? err.message : msg);
       else h.toast(msg);
     } finally {
       state.starting = false;
     }
   }
 
-  // Original Runs progress card, fed by the real latest job (or an honest empty state).
+  // Original Runs progress card, fed by the real latest job (or an honest empty
+  // state that offers the one next action instead of a dead end).
   function runsJobHtml(job) {
     if (!job) {
-      return `${h.emptyState('No training runs yet', 'Download a model, add data, then start a run from the form above or the Guided path.')}`;
+      const hasModel = Boolean(window.TS.models && typeof window.TS.models.selectedModelId === 'function'
+        && window.TS.models.selectedModelId());
+      const hasData = Boolean(window.TS.data && typeof window.TS.data.datasetStem === 'function'
+        && window.TS.data.datasetStem());
+      const next = !hasModel
+        ? `<button class="button ghost btn-ghost small btn-sm" data-route="models" type="button">Open Models</button>`
+        : !hasData
+          ? `<button class="button ghost btn-ghost small btn-sm" data-route="data" type="button">Add data</button>`
+          : '';
+      return `${h.emptyState('No training runs yet', '', next)}`;
     }
     const pct = pctOf(job);
     const losses = lossesOf(job);
@@ -478,26 +510,31 @@ window.TS = window.TS || {};
       : 'Paused — ready to resume';
     const steps = `<div class="step ${job.status === 'completed' ? 'done' : 'active'}">${job.status === 'completed' ? '✓ ' : '1 '}Train</div>`;
     const controls = [];
-    if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost'), h.button('Stop', 'train-stop', 'danger'));
+    if (RUNNING.includes(job.status)) controls.push(h.button('Pause', 'train-pause', 'ghost small'), h.button('Stop', 'train-stop', 'danger small'));
     const offer = lowerOffer(job);
-    if (offer) controls.push(h.button('Try a lighter setting', 'train-start-lighter', ''));
-    if (resumable(job)) controls.push(h.button('Resume training', 'train-resume', ''));
-    else if (!offer && RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', ''));
+    if (offer) controls.push(h.button('Try a lighter setting', 'train-start-lighter', 'secondary small'));
+    if (resumable(job)) controls.push(h.button('Resume training', 'train-resume', 'primary small'));
+    else if (!offer && RESUMABLE_STATUSES.includes(job.status)) controls.push(h.button('Start again', 'train-start', 'primary small'));
     if (job && TERMINAL.includes(job.status)) controls.push(h.button('Delete run', `storage-delete-run:${job.id}`, 'danger small'));
     const proj = job.project_id != null && window.TS.projects && window.TS.projects.state
       ? (window.TS.projects.state.projects || []).find((p) => Number(p.id) === Number(job.project_id)) : null;
     const customRunName = h.runName ? h.runName(job.id) : '';
     const runIdLabel = customRunName ? `${customRunName} · Run #${job.id}` : `Run #${job.id}`;
     const projLabel = proj ? `${proj.name} · ${runIdLabel}` : runIdLabel;
-    return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}${job.sample_rows ? ` · sample ${h.esc(job.sample_rows)}` : ''}</div></div><div class="big">${Math.floor(pct)}%</div></div>
-      <div class="label">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)} · ${Math.floor(pct)}%</div>
-      ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`)}
-      <div class="row meta"><span>Update ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</span><span>${job.eta_minutes != null ? `about ${h.esc(Math.ceil(job.eta_minutes))} minutes remaining` : ''}</span></div>
+    const view = STATUS_VIEW[job.status] || { label: job.status, tone: 'neutral', glyph: '●' };
+    const live = RUNNING.includes(job.status) || job.status === 'stopping';
+    const etaRow = job.eta_minutes != null && live
+      ? `<div class="row meta"><span>Time left</span><span class="num">about ${h.esc(Math.ceil(job.eta_minutes))} minutes</span></div>`
+      : '';
+    return `<div class="card-head"><div><div class="label">${h.esc(projLabel)}</div><h2>${headline}</h2><div class="meta">${h.esc(job.repo_id || '—')} · ${h.esc(job.dataset_stem || '—')} · ${h.esc(job.tier || '—')} · ${h.esc(job.quantization || '—')}${job.sample_rows ? ` · sample ${h.esc(job.sample_rows)}` : ''}</div></div><div class="runs-metric"><span class="runs-metric-label">Progress</span><span class="runs-metric-value">${Math.floor(pct)}%</span></div></div>
+      <div class="label runs-eyebrow">Training · step ${h.esc(job.current_step || 0)} of ${h.esc(job.total_steps || 0)}</div>
+      ${h.meter(pct, true, `Training progress: ${Math.floor(pct)}%`, { live })}
+      ${etaRow}
       <div class="steps steps-single" aria-label="Training steps">${steps}</div>
       ${job.error_plain ? `<p class="meta">${h.esc(job.error_plain)}</p>` : ''}
       ${errorDetailHtml(job)}
-      <div class="row"><span class="status ${job.status === 'completed' ? 'complete' : ''}">${h.esc(job.status)}</span><div>${controls.join(' ')}</div></div>
-      ${losses.length > 1 ? `<div class="label stack-4">Training loss</div>${h.chart(losses, { x: 'Training updates', y: 'Loss', takeaway: losses[losses.length - 1] < losses[0] ? 'Loss is falling, which means the model is learning.' : 'Loss so far — keep an eye on the trend.' })}` : ''}`;
+      <div class="row"><span>${h.statusPill(view.label, view.tone, { glyph: view.glyph })}</span><div class="runs-controls" role="group" aria-label="Run actions">${controls.join('')}</div></div>
+      ${losses.length > 1 ? `<div class="label stack-4">Training loss</div>${h.chart(losses, {})}` : ''}`;
   }
 
   function modelOptionsHtml() {
@@ -523,7 +560,7 @@ window.TS = window.TS || {};
     if (hw && window.TS.machine && typeof window.TS.machine.machineSense === 'function') {
       return window.TS.machine.machineSense(hw, window.TS.machine.state.preflight, false, true, { id: 'machine-card', className: 'span-4' });
     }
-    return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2>Your computer</h2></div>
+    return `<section class="card computer-panel span-4" id="machine-card"><div class="card-head"><h2 class="label">Your computer</h2></div>
           ${gpu ? `<p class="muted">${h.esc(gpu.present ? (gpu.name || 'graphics processor') : 'No graphics processor detected')}</p>` : '<p class="muted">Hardware unavailable.</p>'}
         </section>`;
   }
@@ -550,7 +587,7 @@ window.TS = window.TS || {};
     }
     const generation = h.bumpGeneration();
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', '', '')}
+      ${h.pageHead('Training', 'Runs', '', '', { eyebrow: true, compact: true })}
       <div class="grid">${h.loadingCard('runs')}</div>
     </div>`;
     h.finishRender(view);
@@ -589,11 +626,11 @@ window.TS = window.TS || {};
     const losses = lossesOf(state.job);
     const tierLabels = { low: 'Low', medium: 'Medium', high: 'High', unsupported: 'Unsupported' };
     const formSection = `<section class="card span-8" id="new-run-form">
-          <div class="card-head"><div><h2>New run</h2><p class="meta">Choose a project, model, and dataset. Training runs on this computer.</p></div></div>
+          <div class="card-head"><div><h2>New run</h2></div></div>
           <div class="form-layout">
           <div class="field"><label for="train-project">Project</label><select id="train-project" class="select">${projectOptionsHtml()}</select></div>
           <div class="field"><label for="train-repo">Model</label><select id="train-repo" class="select">${options || '<option value="">No models available</option>'}</select></div>
-          ${selectedRepoId ? '' : '<div class="meta">No model downloaded yet. Download one in Models first.</div>'}
+          ${selectedRepoId ? '' : `<div class="runs-hint"><span>No model downloaded yet. Download one in Models first.</span><button class="button ghost btn-ghost small btn-sm" data-route="models" type="button">Open Models</button></div>`}
           <div class="field"><label for="train-stem">Dataset</label><select id="train-stem" class="select">${stemOptions}</select>
             <div class="meta" id="train-stem-hint">${h.esc(stemHint)}${datasetsError ? ` ${h.button(retryLabel, 'dataset-refresh', 'ghost small')}` : ''}</div>
           </div>
@@ -610,11 +647,11 @@ window.TS = window.TS || {};
         </section>`;
     const computerSection = computerSectionHtml(gpu);
     const jobSection = `<section class="card span-8" id="runs-job-panel">${runsJobHtml(state.job)}</section>`;
-    const detailsSection = `<section class="card"><div class="label">Training details</div>
-          ${state.job ? `<div class="big">${losses.length ? losses[losses.length - 1].toFixed(3) : '—'}</div><div class="muted">Current loss ${h.info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
-          <div class="metric"><div class="row"><span>Learning rate</span><span>${h.esc(state.job.preset.learning_rate)}</span></div></div>
-          <div class="metric"><div class="row"><span>Pass through data</span><span>${h.esc(state.job.preset.epochs)} epochs (preset)</span></div></div>
-          <div class="metric"><div class="row"><span>Latest step ${h.info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span>${h.esc(state.job.current_step || 0)}</span></div></div>` : '<p class="muted">No runs yet — details appear here after a run starts.</p>'}
+    const detailsSection = `<section class="card runs-details"><div class="label">Training details</div>
+          ${state.job ? `<div class="big num">${losses.length ? losses[losses.length - 1].toFixed(3) : '—'}</div><div class="muted">Current loss ${h.info('training loss', 'A lower training loss usually means the model is learning the examples more closely.')}</div>
+          <div class="metric"><div class="row"><span>Learning rate</span><span class="num">${h.esc(state.job.preset.learning_rate)}</span></div></div>
+          <div class="metric"><div class="row"><span>Pass through data</span><span class="num">${h.esc(state.job.preset.epochs)} epochs (preset)</span></div></div>
+          <div class="metric"><div class="row"><span>Latest step ${h.info('recovery point', 'A saved checkpoint lets you resume after an interruption.')}</span><span class="num">${h.esc(state.job.current_step || 0)}</span></div></div>` : '<p class="muted">No runs yet — details appear here after a run starts.</p>'}
         </section>
 `;
     const logSection = `<section class="card span-12"><details class="details"><summary>Detailed activity</summary><pre class="log" id="run-log">${h.esc(state.job && state.job.log_tail && state.job.log_tail.length ? state.job.log_tail.join('\n') : 'No activity recorded yet.')}</pre></details></section>`;
@@ -632,7 +669,7 @@ window.TS = window.TS || {};
       ? h.button('New run', 'train-new-run')
       : (state.job ? h.button('Back to run', 'train-back-to-run', 'ghost') : '');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Training', 'Runs', '', topAction)}
+      ${h.pageHead('Training', 'Runs', '', topAction, { eyebrow: true, compact: true })}
       <div class="grid">
         ${firstRow}
         ${showRun ? richDetail + logSection : ''}
@@ -705,12 +742,12 @@ window.TS = window.TS || {};
       ${!downloadedRepo ? `<p>${h.esc(S.trainNeedModel || '')}</p>` : ''}
       ${!hasData ? `<p>${h.esc(S.trainNeedData || '')}</p>` : ''}
       ${estimateHtml()}
-      <button class="button big-action" data-action="train-start" type="button" ${canStart ? '' : 'disabled'}>${h.esc(S.trainStart || 'Start training')}</button>` : ''}
+      <button class="button primary btn-primary big-action" data-action="train-start" type="button" ${canStart ? '' : 'disabled'}>${h.esc(S.trainStart || 'Start training')}</button>` : ''}
     </section>`;
   }
 
   window.TS.training = {
     state, lossesOf, pctOf, hasCheckpoint, resumable, lowerOffer, loadEstimate, refreshEstimateFromDom, estimateHtml, onSamplePctInput, ensureJob, applyStartAgainForm, panelHtml,
-    poll, startFlow, startLighter, pause, stop, resume, openNewRunDialog, confirmNewRun, cancelNewRun, backToRun, runsJobHtml, renderScreen, guidedTrainHtml,
+    poll, startFlow, startLighter, pause, stop, resume, openNewRunDialog, confirmNewRun, cancelNewRun, backToRun, runsJobHtml, renderScreen, guidedTrainHtml, showFormError,
   };
 })();

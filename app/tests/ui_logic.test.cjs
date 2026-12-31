@@ -42,7 +42,7 @@ function makeH(elements) {
     iconTextButton: (label, action, iconName, type = '', disabled = false) =>
       `<button class="button ${escText(type)}" data-action="${escText(action)}" type="button" ${disabled ? 'disabled' : ''}>${escText(label)}</button>`,
     iconSvg: () => '',
-    meter: () => '<meter></meter>',
+    meter: (v, tone, label, opts) => `<meter${opts && opts.ticks ? ' data-ticks="1"' : ''}></meter>`,
     chart: () => '<chart></chart>',
     info: (label) => String(label || ''),
     segmented: (options, value, actionFor) => `<div class="segmented">${(options||[]).map((o)=>`<button type="button" data-action="${escText(o.action || (typeof actionFor==='function'?actionFor(o.value):''))}" aria-pressed="${String(o.value)===String(value)}">${escText(o.label||o.value)}</button>`).join('')}</div>`,
@@ -319,7 +319,7 @@ test('HARDEN: render() crash shows recovery and Reload this screen restores work
 test('AUDIT-01: history detail for a stopping run offers no resume/start/open actions', () => {
   const loaded = loadUiModule('history.js', { api: { available: () => true } });
   const html = loaded.TS.history.renderRunDetailHtml(fakeJob('stopping', { has_checkpoint: true, resumable: false }));
-  assert.match(html, /stopping/, 'history row shows the raw stopping status');
+  assert.match(html, /stopping/i, 'history detail shows the stopping status (humanized pill label)');
   assert.doesNotMatch(html, /Resume training|Start again|Open in Library|Open in Evaluation/, 'stopping is not actionable yet');
 });
 
@@ -715,7 +715,7 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
   assert.ok(css.includes('--page-pad: clamp(16px, 2vw, 32px)'), 'page-pad token defined');
   assert.ok(!/\.app-shell\s*\{[^}]*max-width:\s*calc\(88px/.test(css), 'centred max-width shell rule removed (not overridden)');
   assert.ok(!css.includes('max-width: var(--content-advanced)'), 'centred .page cap removed');
-  assert.ok(css.includes('height: clamp(140px, 18vh, 240px)'), 'hero height clamp present');
+  assert.ok(css.includes('height: clamp(196px, 26vh, 320px)'), 'hero height clamp present');
   assert.ok(css.includes('grid-template-columns: var(--sidebar-w) minmax(0, 1fr)'), 'sidebar/main fr grid present');
   assert.ok(!html.includes('class="titlebar"'), 'separate header row removed from index.html');
   assert.ok(html.indexOf('class="brand"') > html.indexOf('class="sidebar"'), 'brand lives at the top of the sidebar');
@@ -723,6 +723,50 @@ test('CTL-FRAME-01: full-bleed frame (page-pad token, no centred shell, hero cla
   assert.ok(!helpersSrc.includes('id="theme-toggle"'), 'theme toggle removed from page heads; it lives in Settings (R-061)');
   assert.ok(!html.includes('theme-toggle'), 'no theme toggle in index.html');
   assert.ok(helpersSrc.includes('syncPageTools'), 'fresh tools are theme-synced on render');
+});
+
+test('CTL-NAV-01: sidebar rests as an icon rail, opens on hover, and never blurs its siblings', () => {
+  const css = fs.readFileSync(path.join(UI, 'styles.css'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(UI, 'app.js'), 'utf8');
+  // The section-59 sibling blur stays for other groups (menus, segmented)...
+  assert.ok(css.includes('filter: blur(1px)'), 'the sibling blur still exists outside the sidebar');
+  // ...but is neutralized for the nav rail: our later, higher-specificity rule
+  // must beat section 59's :has() selector (0,8,2) — hence .workspace + :not chain.
+  assert.ok(
+    /html\[data-theme\] \.workspace \.sidebar > \.nav-item:not\(:hover\):not\(:focus-visible\):not\(:?\.?active\)?[^{]*\{[^}]*filter: none;/s.test(css),
+    'sidebar nav siblings get filter: none (the blur is removed just from the sidebar)'
+  );
+  // Rest state: a 64px icon rail with labels collapsed (desktop only).
+  assert.ok(
+    /html\[data-theme\] \.workspace \{\s*grid-template-columns: 64px minmax\(0, 1fr\);/.test(css),
+    'the rail rests collapsed at 64px'
+  );
+  assert.ok(
+    css.includes('html[data-theme] .sidebar .nav-item span { display: none;'),
+    'labels are hidden while the rail rests'
+  );
+  // Open state: wider column, labels back, rows beside their icons.
+  assert.ok(
+    css.includes('html[data-theme].sidebar-expanded .workspace { grid-template-columns: 240px minmax(0, 1fr);'),
+    'hovering opens the rail to 240px'
+  );
+  assert.ok(
+    /html\[data-theme\]\.sidebar-expanded \.sidebar \.nav-item span \{\s*display: inline-block;/.test(css),
+    'labels come back when the rail opens'
+  );
+  assert.ok(
+    /html\[data-theme\]\.sidebar-expanded \.sidebar \.nav-item \{[^}]*flex-direction: row;/s.test(css),
+    'open-state items lay out as icon + label rows'
+  );
+  // The width change is animated and motion-preference aware.
+  assert.ok(css.includes('transition: grid-template-columns var(--motion-slow)'), 'the rail width animates');
+  assert.ok(css.includes('@keyframes sidebar-label-in'), 'labels fade in');
+  // JS mirrors the reference component's open/setOpen state and re-measures
+  // the sliding nav pill because open-state rows change height.
+  assert.ok(appSrc.includes("'sidebar-expanded'"), 'app.js toggles the expanded state');
+  assert.ok(appSrc.includes('mouseenter') && appSrc.includes('mouseleave'), 'the rail opens on hover');
+  assert.ok(/focusin[\s\S]*sidebar-expanded|sidebar-expanded[\s\S]*focusin/.test(appSrc), 'keyboard focus also opens the rail');
+  assert.ok(/setSidebarOpen\([^)]*\)[\s\S]{0,120}syncNavPill\(\)/.test(appSrc), 'the nav pill re-measures when the rail opens');
 });
 
 test('AUDIT-01 gating: Evaluation completedRun skips stopping and failed runs', async () => {
@@ -1163,5 +1207,87 @@ test('HARDEN-A: IPC resolves but service stays down -> watchdog fails, never stu
   m.checkDeadline();
   assert.equal(m.state.lifecycle.phase, 'failed', 'watchdog/deadline moves to failed');
   assert.notEqual(m.state.lifecycle.phase, 'ready');
+});
+
+// --- Machine card redesign: measured numbers only, fit ceiling marked ---
+
+function machineHwFixture(fit) {
+  const GiB = 1024 ** 3;
+  return {
+    checked_at: '2026-12-29T10:00:00Z',
+    machine_sense: {
+      tier: 'medium',
+      verdict: 'Ready to train',
+      verdict_copy: '8.0 GB of graphics memory - about 7B models in memory-saving mode should fit.',
+      fit,
+      warnings: [],
+      qlora: { available: true },
+    },
+    gpu: { present: true, cuda_available: true, name: 'NVIDIA GeForce RTX 4060', vram_total_bytes: 8 * GiB, vram_free_bytes: 6 * GiB },
+    ram: { total_bytes: 16 * GiB, available_bytes: 10 * GiB },
+    disk: { data_directory: { free_bytes: 150 * GiB, total_bytes: 500 * GiB, used_bytes: 350 * GiB } },
+  };
+}
+
+test('CTL-MC-01: machine card is verdict-first, shows only measured numbers, marks the fit ceiling', () => {
+  const loaded = loadUiModule('machine.js', { api: machineApi() });
+  const fit = [
+    { label: '1B', fits: true, needs_4bit_support: false, reason: 'needs about 0.5 GB' },
+    { label: '3B', fits: true, needs_4bit_support: false, reason: 'needs about 1.5 GB' },
+    { label: '7B', fits: false, needs_4bit_support: false, reason: 'needs about 3.5 GB' },
+    { label: '13B', fits: false, needs_4bit_support: false, reason: 'needs about 6.5 GB' },
+  ];
+  const html = loaded.TS.machine.machineSense(machineHwFixture(fit), null, false, true, { id: 'machine-card', className: 'span-4' });
+
+  // Every number shown is the measured value from the profile, never invented.
+  assert.ok(html.includes(String(8 * 1024 ** 3)), 'graphics memory total is the measured value');
+  assert.ok(html.includes(String(150 * 1024 ** 3)), 'free storage is the measured value');
+  assert.ok(!/\bscore\b/i.test(html), 'no invented score');
+  assert.ok(!/out of 100/i.test(html), 'no invented rating');
+
+  // Verdict-first hierarchy: one verdict line (plain explanation kept for
+  // assistive tech), three measured spec rows, and the fit ladder. The 2027
+  // minimal pass removed the per-spec captions and tick gauges.
+  assert.ok(html.includes('class="verdict"'), 'the verdict is present');
+  assert.ok(html.includes('verdict-copy'), 'the tier is explained in plain words');
+  assert.equal((html.match(/class="spec-tile"/g) || []).length, 3, 'one row per measured spec');
+  assert.ok(!html.includes('spec-meta'), 'spec caption lines are removed');
+  assert.ok(!html.includes('meter--ticks'), 'spec tick gauges are removed');
+  assert.ok(html.includes('machine-gpu-glyph'), 'the GPU identity has its glyph slot');
+  // frame_measure.cjs locates this card by a .label whose text is exactly
+  // "Your computer"; the eyebrow title carries the class so that holds.
+  assert.ok(/<h2 class="label">Your computer<\/h2>/.test(html), 'the card title is findable by frame_measure');
+  const css = fs.readFileSync(path.join(UI, 'styles.css'), 'utf8');
+  assert.ok(css.includes('.fit-ladder'), 'fit ladder styling exists');
+  assert.ok(css.includes('.machine-gpu-glyph'), 'minimal spec-sheet styling exists');
+
+  // Fit ladder: 3B is the last size that fits, 7B the first out of reach.
+  assert.ok(html.includes('class="fit-ladder"'), 'the fit ladder is rendered');
+  assert.ok(/class="fit-rung fit-rung--fit fit-rung--ceiling"/.test(html), 'the ceiling rung is marked');
+  assert.ok(html.includes('Biggest that fits here'), 'the ceiling is called out in words');
+  assert.ok(/fit-name" title="3B">3B</.test(html), 'the ceiling is the last size that fits');
+  assert.ok(/fit-name" title="7B">7B</.test(html), 'the first size out of reach stays visible');
+  assert.ok(!html.includes('13B'), 'sizes past the first out-of-reach are not listed');
+  assert.ok(html.includes('Fits') && html.includes('Too big'), 'every rung states its verdict');
+
+  // e2e contract: id, above-the-fold label/verdict/action, details hooks, grid span.
+  assert.ok(html.includes('id="machine-card"'), 'stable card id');
+  assert.ok(html.includes('class="label fit-heading"'), 'a .label sits above the fold');
+  assert.ok(html.includes('data-action="preflight-check"'), 'the readiness action is present');
+  assert.ok(html.includes('class="machine-details-body"') && html.includes('machine-details-toggle'), 'details body + toggle hooks survive');
+  assert.ok(html.includes('span-4'), 'runPreflight outerHTML swap keeps the grid span');
+
+  // A stronger machine must not grow the ladder: at most three rungs, so the
+  // primary action stays above the fold at 1366x768 on any tier.
+  const strong = machineHwFixture([
+    { label: '1B', fits: true, needs_4bit_support: false, reason: 'a' },
+    { label: '3B', fits: true, needs_4bit_support: false, reason: 'b' },
+    { label: '7B', fits: true, needs_4bit_support: false, reason: 'c' },
+    { label: '13B', fits: true, needs_4bit_support: false, reason: 'd' },
+    { label: '34B', fits: false, needs_4bit_support: false, reason: 'e' },
+  ]);
+  const strongHtml = loaded.TS.machine.machineSense(strong, null, false, true, { id: 'machine-card' });
+  assert.equal((strongHtml.match(/fit-rung fit-rung--/g) || []).length, 3, 'the ladder is capped at three rungs');
+  assert.ok(/fit-rung--fit fit-rung--ceiling">\s*<span class="fit-dot"[^>]*><\/span>\s*<span class="fit-name" title="13B">/.test(strongHtml), 'the window still ends at the ceiling plus the first size out of reach');
 });
 

@@ -42,14 +42,14 @@ window.TS = window.TS || {};
       const label = plain ? (h.simple().saveCopyReady || 'Your copy is saved here: {path}') : 'Saved here: {path}';
       const labelHtml = label.split('{path}').map(esc).join(`<code class="file-path">${esc(record.dest_path || '')}</code>`);
       const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
-      return `<span class="status complete">Done</span> <span class="meta">${labelHtml}</span>${del}`;
+      return `${h.statusPill('Done', 'success', { glyph: '✓' })} <span class="meta">${labelHtml}</span>${del}`;
     }
     if (status === 'failed' || status === 'cancelled') {
       const offerAdapter = record.offer_adapter_only
         ? ` ${h.button(plain ? (h.simple().saveCopyButton || 'Save a copy of my model') : 'Export adapter instead', `library-export:adapter:${record.run_id}`, 'small')}`
         : '';
       const del = record.id ? ` ${h.button('Delete export', `storage-delete-export:${record.id}`, 'danger small')}` : '';
-      return `<span class="status blocked">${status === 'failed' ? 'Failed' : 'Canceled'}</span> <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}${del}`;
+      return `${h.statusPill(status === 'failed' ? 'Failed' : 'Canceled', status === 'failed' ? 'danger' : 'neutral', { glyph: status === 'failed' ? '✕' : '■' })} <span class="meta">${esc(record.error_plain || 'Export failed. Try again.')}</span>${offerAdapter}${del}`;
     }
     const active = ACTIVE.includes(status);
     const label = status === 'queued' ? 'Waiting to start'
@@ -60,7 +60,7 @@ window.TS = window.TS || {};
     const cancel = active && record.id
       ? ` ${h.button('Cancel export', `library-export-cancel:${record.id}`, 'ghost small')}`
       : '';
-    return `<span class="status">${esc(label)}</span>${cancel}`;
+    return `${h.statusPill(label, 'accent', { glyph: '▶' })}${cancel}`;
   }
 
   function exportPanelHtml(runId, kind, plain) {
@@ -212,12 +212,20 @@ window.TS = window.TS || {};
 
   function chatPanelHtml(item) {
     const S = h.simple();
-    return `<section class="card span-6"><div class="card-head"><div><h2>Ask your model</h2></div><span class="pill">${esc(item.display_name)}</span></div>
-      <div class="field"><label for="library-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
-      <textarea id="library-prompt" rows="3" placeholder="What is the capital of France?">${esc(state.chatPrompt)}</textarea></div>
-      <div class="action-row-end">${h.button(state.chatBusy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), `library-ask:${item.run_id}`, 'small', state.chatBusy)}</div>
+    const answer = state.chatBusy
+      ? `<div class="eval-thinking" role="status" aria-label="Asking">${h.dotMatrix('wave', 'Asking')}<span>Thinking…</span></div><div class="eval-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>`
+      : state.chatResult ? `<div class="eval-answer">${esc(state.chatResult.answer || '—')}</div>` : '';
+    return `<section class="card span-6 lib-chat-card"><div class="card-head"><div><h2>Ask your model</h2></div><span class="pill">${esc(item.display_name)}</span></div>
+      <div class="eval-composer lib-composer">
+        <label class="sr-only" for="library-prompt">${esc(S.tryAskLabel || 'Ask your model a question')}</label>
+        <textarea id="library-prompt" rows="2" placeholder="What is the capital of France?"${state.chatBusy ? ' disabled' : ''}>${esc(state.chatPrompt)}</textarea>
+        <div class="eval-composer-foot">
+          <span class="eval-hint">Ctrl + Enter sends</span>
+          ${h.button(state.chatBusy ? (S.tryAsking || 'Asking…') : (S.tryAskButton || 'Ask'), `library-ask:${item.run_id}`, 'primary', state.chatBusy)}
+        </div>
+      </div>
       ${state.error ? `<div class="error-card" role="alert"><p>${esc(state.error)}</p></div>` : ''}
-      ${state.chatResult ? `<div class="label stack-4">Your model's answer</div><div class="response">${esc(state.chatResult.answer || '—')}</div>` : ''}
+      ${answer ? `<div class="eval-lane eval-lane--tuned lib-answer-lane"><header class="eval-lane-head"><span class="eval-lane-dot" aria-hidden="true"></span><span class="eval-lane-label">Your model's answer</span><span class="eval-lane-sub">${esc(item.display_name)}</span></header>${answer}</div>` : ''}
     </section>`;
   }
 
@@ -241,7 +249,7 @@ window.TS = window.TS || {};
     if (!view) return;
     const generation = h.bumpGeneration();
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Saved models', 'Library', '')}
+      ${h.pageHead('Saved models', 'Library', '', '', { eyebrow: true, compact: true })}
       <div class="grid">${h.loadingCard('library')}</div>
     </div>`;
     h.finishRender(view);
@@ -253,21 +261,22 @@ window.TS = window.TS || {};
       const usable = Boolean(i.adapter && i.adapter.usable);
       const sizeGb = i.adapter && i.adapter.size_bytes ? `${(i.adapter.size_bytes / h.GB).toFixed(2)} GB` : 'n/a';
       const when = i.finished_at ? new Date(i.finished_at).toLocaleString('en-GB') : '';
-      return `<div class="library-row">
+      const isSel = i.run_id === state.selectedRunId;
+      return `<div class="library-row library-card${isSel ? ' library-card--on' : ''}">
         <div><div class="item-title">${h.runName && h.runName(i.run_id) ? `${esc(h.runName(i.run_id))} · ` : ''}${esc(i.display_name)} #${esc(i.run_id)}</div><div class="meta">${esc(i.repo_id)}</div><div class="muted">${esc(i.dataset_stem)} · ${esc(i.tier)} · ${esc(i.quantization)}${i.project_name ? ` · Project: ${esc(i.project_name)}` : ''}${when ? ' · ' + esc(when) : ''}</div></div>
-        <div>${esc(sizeGb)}</div>
-        <div><span class="status ${usable ? 'complete' : 'blocked'}">${usable ? 'Ready to use' : 'Files missing'}</span>${i.output_dir ? `<div class="meta"><code class="file-path">${esc(i.output_dir)}</code></div>` : ''}</div>
+        <div class="num">${esc(sizeGb)}</div>
+        <div>${h.statusPill(usable ? 'Ready to use' : 'Files missing', usable ? 'success' : 'danger', { glyph: usable ? '✓' : '✕' })}${i.output_dir ? `<div class="meta"><code class="file-path">${esc(i.output_dir)}</code></div>` : ''}</div>
         ${usable ? h.button(i.run_id === state.selectedRunId ? 'In use' : 'Ask', `library-select:${i.run_id}`, 'small', i.run_id === state.selectedRunId) : '<span></span>'}
       </div>`;
     }).join('');
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Saved models', 'Library', '')}
+      ${h.pageHead('Saved models', 'Library', '', '', { eyebrow: true, compact: true })}
       <div class="grid">
         <section class="card span-12">
           <div class="card-head"><div><div class="label">Saved versions</div><h2>${state.items.length} saved model${state.items.length === 1 ? '' : 's'}</h2></div></div>
           ${state.items.length ? rows : (state.itemsError
             ? h.loadErrorCard('Could not load saved models.')
-            : h.emptyState('No saved models yet', 'Finish a training run first. Completed models appear here.'))}
+            : h.emptyState('No saved models yet', '', '<button class="button ghost small" type="button" data-route="runs">Open Runs</button>'))}
         </section>
         ${item && item.adapter && item.adapter.usable ? chatPanelHtml(item) : ''}
         ${item && item.adapter && item.adapter.usable ? exportCardHtml(item) : ''}

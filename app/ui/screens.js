@@ -157,12 +157,12 @@ window.TS = window.TS || {};
     const generation = h.bumpGeneration();
     const hw = window.TS.machine.state.hardware;
     view.innerHTML = `<div class="page">
-      ${h.pageHead('Your workspace', 'Projects', '', `<span class="page-head-actions">${h.button('Start guided setup', 'guided-start', 'ghost')}${h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new', 'primary')}</span>`)}
+      ${h.pageHead('Your workspace', 'Projects', '', `<span class="page-head-actions">${h.button('Start guided setup', 'guided-start', 'ghost')}${h.button((window.STRINGS.projects && window.STRINGS.projects.newProject) || 'New project', 'project-new', 'primary')}</span>`, { eyebrow: true, compact: true })}
       <div class="grid">
         <section class="card span-12 hero-panel hero-wordmark-card${(window.TS.history && window.TS.history.state && window.TS.history.state.total > 0) ? ' hero-collapsed' : ''}">
           ${heroWaveArt}
           <canvas class="hero-shader" aria-hidden="true"></canvas>
-          <div class="chrome-word wordmark">Tuning Sea</div>
+          <div class="chrome-word wordmark hero-fluid-host" data-fluid-hero aria-label="Tuning Sea"></div>
         </section>
       </div>
       <div class="page-grid projects-layout">
@@ -182,6 +182,12 @@ window.TS = window.TS || {};
       const heroCard = heroCanvas.closest('.hero-wordmark-card');
       if (heroCard) heroCard.classList.add('shader-on');
     }
+    // FluidType hero wordmark: outlined "Tuning Sea" revealed by a liquid
+    // glass cursor trail (WebGL2). Replaces the old shimmer/hero-sheen text.
+    const fluidHost = view.querySelector('[data-fluid-hero]');
+    if (fluidHost && window.TS.fluid && window.TS.fluid.mount) {
+      window.TS.fluid.mount(fluidHost, { lines: ['Tuning Sea'] });
+    }
     // Background hardware fill is localized to the computer panel.
     (async () => {
       if (!api.available()) return;
@@ -193,7 +199,7 @@ window.TS = window.TS || {};
         mc.outerHTML = window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight);
       } else if (mc && hwError && !window.TS.machine.state.hardware) {
         mc.className = 'card computer-panel';
-        mc.innerHTML = `<div class="card-head"><h2>Your computer</h2></div><p class="muted">Couldn't check this computer yet.</p>${h.button('Restart local service', 'backend-retry', 'secondary')}`;
+        mc.innerHTML = `<div class="card-head"><h2 class="label">Your computer</h2></div><p class="muted">Couldn't check this computer yet.</p>${h.button('Restart local service', 'backend-retry', 'secondary')}`;
       }
     })();
     // Real projects live in one list card filled once project history loads.

@@ -837,6 +837,13 @@ def _run_merged_export(export_id: int, run: dict[str, Any], model: dict[str, Any
     log_path = Path(record["log_path"]) if record and record.get("log_path") else stage / "export.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("ab") as log_handle:
+        # Free the evaluation model's GPU memory before the export runner starts.
+        try:
+            from ..evaluation.compare import release_inference_worker
+
+            release_inference_worker()
+        except Exception:  # noqa: BLE001 - best effort; never block an export
+            pass
         proc = subprocess.Popen(
             [sys.executable, "-X", "utf8", str(stage / "runner.py"), str(payload_path)],
             stdout=log_handle,

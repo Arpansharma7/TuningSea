@@ -64,13 +64,13 @@ async function main() {
   }
   const markers = {
     projects: "document.body.innerText.includes('Tuning Sea')",
-    guided: "document.body.innerText.includes('Guided setup')",
+    guided: "document.body.innerText.toLowerCase().includes('guided setup')",
     data: "document.body.innerText.includes('Drop a file here')",
     models: "document.body.innerText.includes('approved models') || document.body.innerText.includes('Compatible with your computer')",
     runs: "document.body.innerText.includes('New run')",
     evaluation: "document.body.innerText.includes('No trained model yet') || document.body.innerText.includes('Ask both models')",
     library: "document.body.innerText.includes('No saved models yet') || document.body.innerText.includes('Saved versions')",
-    settings: "document.body.innerText.includes('App preferences')",
+    settings: "document.body.innerText.toLowerCase().includes('app preferences')",
   };
   const censusExpr = `(() => {
     const main = document.querySelector('main#view');

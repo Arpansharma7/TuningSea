@@ -313,21 +313,22 @@ void main() {
   let activeUnmount = null;
   let activeSetTheme = null;
 
-  // Theme accent ramps: dark runs a warm coral over plum abyss (no blue);
-  // light runs the palette blue family. Palette index 3 paints the top of
-  // the card, index 0 the bottom.
+  // Theme accent ramps: dark is a single flat near-black (#141414, owner
+  // request — no colored gradient in the hero background animation).
+  // Light runs pale iris mist over warm paper.
+  // Palette index 3 paints the top of the card, index 0 the bottom.
   const PALETTES = {
     dark: [
-      [1, 0.5137254901960784, 0.4823529411764706],                     // #ff837b coral (bottom rim)
-      [0.7215686274509804, 0.23137254901960785, 0.16862745098039217],  // #b83b2b deep ember
-      [0.27058823529411763, 0.12156862745098039, 0.1411764705882353],  // #451f24 warm plum mid
-      [0.10196078431372549, 0.09803921568627451, 0.13333333333333333], // #1a1922 plum abyss (top)
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414 (single-color, owner request)
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414
+      [0.07843137254901961, 0.07843137254901961, 0.07843137254901961], // #141414
     ],
     light: [
-      [0.4823529411764706, 0.6901960784313725, 0.996078431372549],     // #7bb0fe bright flow (bottom)
-      [0.5764705882352941, 0.7490196078431373, 0.9921568627450981],    // #93bffd soft blue
-      [0.7098039215686275, 0.8196078431372549, 0.996078431372549],     // #b5d1fe airy blue
-      [0.8509803921568627, 0.9019607843137255, 1],                     // #d9e6ff pale mist (top)
+      [0.5450980392156862, 0.5529411764705883, 0.9411764705882353],    // #8b8df0 iris flow (bottom)
+      [0.6823529411764706, 0.6901960784313725, 0.9647058823529412],    // #aeb0f6 soft iris
+      [0.8117647058823529, 0.8156862745098039, 0.9803921568627451],    // #cfd0fa pale iris
+      [0.9137254901960784, 0.9098039215686274, 0.9921568627450981],    // #e9e8fd iris mist (top)
     ],
   };
 
@@ -447,8 +448,12 @@ void main() {
       }
     };
 
+    let activeDark = (document.documentElement.dataset.theme !== 'light');
+
     function requestRender() {
-      if (!disposed && visible && inView && raf === 0) {
+      // Dark mode hero is intentionally flat (owner request): skip the
+      // continuous rAF loop to avoid unnecessary GPU/CPU work.
+      if (!disposed && visible && inView && raf === 0 && !activeDark) {
         raf = requestAnimationFrame(render);
       }
     }
@@ -560,8 +565,13 @@ void main() {
     // remounting (helpers.applyTheme routes here).
     function setThemeForThisCanvas(theme) {
       if (disposed) return;
+      activeDark = (theme !== 'light');
       gl.uniform3fv(uni.colors, new Float32Array([].concat.apply([], paletteFor(theme))));
       lastNow = null;
+      if (activeDark) {
+        if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; }
+        return;
+      }
       requestRender();
     }
     activeSetTheme = setThemeForThisCanvas;

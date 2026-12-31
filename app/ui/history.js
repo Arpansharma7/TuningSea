@@ -87,10 +87,22 @@ window.TS = window.TS || {};
     if (n == null) return '—';
     return n >= h.GB ? `${h.gb(n)} GB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
   }
+  // Colour + glyph + label, same view map as the Runs screen: the raw status
+  // word becomes a human label with a decorative icon beside it.
+  const STATUS_VIEW = {
+    completed: ['Complete', 'success', '✓'],
+    failed: ['Failed', 'danger', '✕'],
+    running: ['Training', 'accent', '▶'],
+    starting: ['Starting', 'accent', '▶'],
+    stopping: ['Stopping', 'warning', '■'],
+    paused: ['Paused', 'neutral', '‖'],
+    interrupted: ['Interrupted', 'neutral', '‖'],
+    stopped: ['Stopped', 'neutral', '■'],
+  };
   function statusPillHtml(status) {
     const s = String(status || '—');
-    const cls = s === 'completed' ? 'complete' : s === 'failed' ? 'blocked' : '';
-    return `<span class="status ${cls}">${esc(s)}</span>`;
+    const v = STATUS_VIEW[s];
+    return v ? h.statusPill(v[0], v[1], { glyph: v[2] }) : h.statusPill(s, 'neutral', { glyph: '●' });
   }
 
   // --- payload normalization (backend envelope variants tolerated) ---
@@ -413,9 +425,9 @@ window.TS = window.TS || {};
     const completed = String(run.status || '') === 'completed';
     const actions = [];
     if (isResumable(run)) {
-      actions.push(h.button('Resume training', `history-resume:${run.id}`, 'small'));
+      actions.push(h.button('Resume training', `history-resume:${run.id}`, 'primary small'));
     } else if (RESUMABLE.includes(String(run.status || ''))) {
-      actions.push(h.button('Start again', `history-start-again:${run.id}`, 'small'));
+      actions.push(h.button('Start again', `history-start-again:${run.id}`, 'primary small'));
     }
     if (completed) {
       actions.push(h.button('Open in Library', `history-open-library:${run.id}`, 'ghost small'));

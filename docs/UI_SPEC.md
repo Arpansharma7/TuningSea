@@ -20,29 +20,46 @@ status never by colour alone; every disabled control explains itself.
 
 ## 2. Tokens
 
-### 2.1 Colour roles (owner palette; light = blue accent, dark = coral accent)
+### 2.1 Colour roles (dark: owner palette 2027-01-01; light: "Vesper" 2026-12-31)
 
 Current semantic maps live in `app/ui/tokens.css`; pairs are enforced by
 `app/scripts/check_contrast.cjs` (0 failures).
 
+**Dark theme = owner palette only (2027-01-01):** the dark map uses
+exactly the owner-supplied shadcn-style colours — near-black grounds
+(`#101010`/`#141414`/`#1c1c1c`), warm greige surfaces (`#222222` →
+`#363636`), bone ink `#e8e3da`, greige primary `#d1cfc0`, coral `#f26a4b`
+as the one saturated hue (data + danger), red `#ef4444` for solid
+destructive fills, white/black for hairlines and shadows. The palette has
+no green or amber, so **status in dark is tone, not hue** (owner decision:
+palette-only, no exceptions): success = bone `#d9cfc2`, warning = mid grey
+`#8e8a83`, danger = coral — always paired with a word/icon.
+
+**Proportion rule (golden 38% / 62-24-14):** ~62% dominant neutral field
+(`--bg` + empty canvas), ~24% secondary surfaces (`--surface`/`--raised`/
+`--surface-2`: cards, rails, controls), at most ~14% accent + ink moments
+(primary action, selection, focus, live state). One brand hue per theme
+(dark: coral; light: iris); status colours are never decorative.
+
 | Role | Dark | Light | Notes |
 |---|---|---|---|
-| `bg` / `surface-sunken` | `#1a1922` | `#f4f4f7` | plum-charcoal / airy paper |
-| `surface` (cards) | `#23222c` | `#ffffff` | flat cards |
-| `raised` | `#292831` | `#ffffff` | active/hover surfaces |
-| `border` | `#353340` | `#e1dfe8` | decorative hairline |
-| `control-border` | `#807d92` | `#777584` | >= 3:1 UI boundary |
-| `text` | `#ffffff` | `#292831` | |
-| `muted` | `#b5b2c4` | `#5d5b6b` | >= 4.5:1 on all surfaces |
-| `accent` | `#ff837b` | `#2b5fae` | light keeps palette blue; dark uses warm coral (no blue accent) |
-| `accent-strong` / hover | `#ef3403` / `#ff9a93` | `#2456a6` / `#2456a6` | |
-| `accent-soft` | `#ffa29c` | `#7bb0fe` | hero/tint/gradient partner |
-| `hero-wordmark-a/b/c` | `#ffffff` / `#ffffff` / `#b5b2c4` | `#12357a` / `#17408a` / `#5b8fdc` | hero shimmer gradient; light is ocean blue over the waves |
-| `accent-text` | `#ff9b95` | `#2456a6` | links + accent labels |
-| `success` | `#5fd3a0` | `#187a54` | always paired with word/icon |
-| `warning` | `#fef94f` | `#8a6f00` | palette lemon in dark |
-| `danger` | `#ff837b` | `#b32b1b` | real danger fill/border/text |
-| `focus` | `#ff9b95` | `#2b5fae` | 2px outline + 2px offset, never removed |
+| `bg` / `surface-sunken` | `#141414` | `#f3f1ea` | warm near-black / warm paper |
+| `surface` (cards) | `#1c1c1c` | `#fcfbf7` | card base |
+| `raised` | `#222222` | `#ffffff` | raised/active surfaces |
+| `surface-2` | `#2a2a2a` | `#f0eee5` | tracks, segmented wells |
+| `border` | `#2c2c2c` | `#e3dfd2` | decorative hairline |
+| `control-border` | `#8e8a83` | `#6a6789` | >= 3:1 UI boundary |
+| `text` | `#e8e3da` | `#1d1b16` | bone ink |
+| `muted` | `#8e8a83` | `#655f4f` | >= 4.5:1 on all surfaces |
+| `accent` | `#d1cfc0` | `#5548d6` | dark: greige primary, `#363636` on-accent text; light: iris, white on-accent text |
+| `accent-strong` / hover | `#e8e3da` / `#e8e3da` | `#4338b8` / `#4a3dc7` | gradient deep stop / hover |
+| `accent-soft` | `#ffffff` | `#8b8cf0` | hero/tint/gradient partner |
+| `hero-wordmark-a/b/c` | `#ffffff` / `#e8e3da` / `#d1cfc0` | `#3a2da6` / `#4b3fc9` / `#8a86e8` | outlined wordmark ramp; dark is bone over near-black waves, light is deep iris over pale iris waves |
+| `accent-text` | `#d1cfc0` | `#4638c2` | links + accent labels on neutral surfaces |
+| `success` / `success-text` | `#d9cfc2` / `#d9cfc2` | `#187a54` / `#146b49` | dark: palette tone (no green exists); always paired with word/icon |
+| `warning` / `warning-text` | `#8e8a83` / `#8e8a83` | `#8a6f00` / `#776000` | dark: palette tone (no amber exists); light: amber |
+| `danger` / `danger-text` | `#f26a4b` / `#f26a4b` (fill `#ef4444`) | `#b32b1b` / `#a32818` | real danger border/text (coral passes 4.5:1; red is fill-only); light distinct from iris accent |
+| `focus` | `#d1cfc0` | `#5548d6` | 2px outline + 2px offset, never removed |
 
 Rules: no hex outside `tokens.css` (enforced by `scripts/check_design_tokens.cjs`);
 `--sea/--sea-soft/--sea-violet` aliases collapse into the `accent` family.

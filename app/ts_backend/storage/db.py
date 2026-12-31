@@ -193,10 +193,19 @@ def default_data_dir() -> Path:
 
 
 def pointer_path() -> Path:
-    """Where the data-location pointer file lives (survives a move)."""
+    """Where the data-location pointer file lives (survives a move).
+
+    Mirrors ``main.cjs`` storagePointerPath(): an explicit TS_STORAGE_POINTER
+    wins, then a TS_DATA_DIR test override keeps its pointer inside the test
+    directory (tests must never write the real user pointer), else the default
+    app-data folder.
+    """
     override = os.environ.get("TS_STORAGE_POINTER", "").strip()
     if override:
         return Path(override)
+    test_root = os.environ.get("TS_DATA_DIR", "").strip()
+    if test_root:
+        return Path(test_root) / "storage-location.json"
     return default_data_dir() / "storage-location.json"
 
 

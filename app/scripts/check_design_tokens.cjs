@@ -61,7 +61,9 @@ if (bannerIdx < 0) {
 
 // --- every other ui file: no raw colour at all ---
 for (const name of fs.readdirSync(ROOT)) {
-  if (name === 'tokens.css' || name === 'shader.js' || name === 'styles.css') continue;
+  // shader.js / fluid.js are canvas-art renderers (WebGL palettes), like the
+  // shader exemption; colour lives in their own artistic defaults.
+  if (name === 'tokens.css' || name === 'shader.js' || name === 'fluid.js' || name === 'styles.css') continue;
   const file = path.join(ROOT, name);
   if (!fs.statSync(file).isFile() || !/\.(js|css|html)$/.test(name)) continue;
   const src = fs.readFileSync(file, 'utf8');

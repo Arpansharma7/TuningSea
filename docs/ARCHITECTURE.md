@@ -82,7 +82,7 @@ complete `app/runtime/` (CTL-PKG-01). `app/NOTICE.txt` and
 | Runs | Start form, current job, loss chart, log, pause/stop/resume, one-click lighter preset after OOM | **GPU usage, GPU temperature** (TD-18) | `training.js` (OOM offer); `test_training.py` |
 | Evaluation | Ask both models the same question (side-by-side answers), automatic validation + held-out score cards | — | `evaluation.js`; `test_evaluation.py` |
 | Library | Saved versions, tuned-only chat, adapter + merged export, cancel | **GGUF, Ollama, Local API** | `library.js`; `test_exports.py` |
-| Settings | Mode switch, HF token save, storage location/sizes/open/delete/move, keep-last-checkpoint, machine card | **Privacy toggles x4** (TD-17) | `settings.js`; `test_storage_ops.py`, Node storage HTTP test, storage e2e screenshots |
+| Settings | Mode switch, HF token save, storage location/sizes/open/delete/move, keep-last-checkpoint | **Privacy toggles x4** (TD-17) | `settings.js`; `test_storage_ops.py`, Node storage HTTP test, storage e2e screenshots |
 
 Rendered Coming soon:
 GGUF/Ollama/Local API, GPU usage/temperature, privacy toggles x4.

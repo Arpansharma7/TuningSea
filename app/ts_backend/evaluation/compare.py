@@ -14,11 +14,14 @@ database afterwards) so it stays a held-out test.
 from __future__ import annotations
 
 import json
+import os
+import queue
 import re
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -259,8 +262,8 @@ result_path.write_text(json.dumps(result), encoding="utf-8")
 )
 
 
-def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
-    """Run inference in a subprocess; returns the runner's result dict.
+def _run_runner_oneshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """One-shot inference subprocess (cold start; the worker fallback).
 
     Each call gets a unique temporary stage directory (cleaned up after),
     so concurrent calls can never share payload/result files or read a
@@ -314,6 +317,233 @@ def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
         raise EvaluationError(
             "inference_failed",
             "We couldn't prepare the comparison. Check free disk space and try again.",
+        ) from exc
+
+
+# ---------------------------------------------------------- warm worker ----
+# 2026-12-30: a question used to pay a cold start every time (torch +
+# transformers import, 4-bit model load, adapter wrap). The worker process
+# keeps the model (and the merged adapter) resident between questions and
+# exits on an idle timer so the GPU is free for training.
+
+_WORKER_IDLE_SECONDS = 180.0
+
+
+class _WorkerUnavailable(RuntimeError):
+    """The warm worker could not be started; callers use the one-shot runner."""
+
+
+class _InferenceWorker:
+    """One inference_worker.py subprocess, reused across requests."""
+
+    def __init__(self) -> None:
+        self._proc: subprocess.Popen[str] | None = None
+        self._lines: queue.Queue[str] = queue.Queue()
+        self._lock = threading.Lock()
+        self._req = 0
+        self._idle: threading.Timer | None = None
+        self._log_path: Path | None = None
+        self._release_pending = False
+
+    def _alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _spawn(self) -> None:
+        script = Path(__file__).with_name("inference_worker.py")
+        if not script.is_file():
+            raise _WorkerUnavailable("inference_worker.py is missing")
+        base = resolve_data_dir() / "evaluation"
+        base.mkdir(parents=True, exist_ok=True)
+        self._log_path = base / "worker.log"
+        try:
+            log = self._log_path.open("ab")
+        except OSError as exc:
+            raise _WorkerUnavailable(f"worker log is not writable: {exc}") from exc
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-X", "utf8", "-u", str(script)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=log,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
+                cwd=str(base),
+                env=runner_env(runner_paths()),
+            )
+        except OSError as exc:
+            log.close()
+            raise _WorkerUnavailable(str(exc)) from exc
+        try:
+            log.close()
+        except OSError:
+            pass
+        self._proc = proc
+        self._lines = queue.Queue()
+        lines = self._lines
+
+        def _pump() -> None:
+            try:
+                if proc.stdout is not None:
+                    for line in proc.stdout:
+                        lines.put(line)
+            except (OSError, ValueError):
+                pass
+            finally:
+                lines.put("")  # EOF sentinel: the worker is gone
+
+        threading.Thread(target=_pump, name="ts-inference-reader", daemon=True).start()
+
+    def _kill(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None and proc.stdin is not None:
+                proc.stdin.write('{"cmd": "shutdown"}\n')
+                proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
+        try:
+            proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    def _cancel_idle(self) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+            self._idle = None
+
+    def _schedule_idle(self) -> None:
+        self._cancel_idle()
+        if self._release_pending:
+            self._kill()
+            self._release_pending = False
+            return
+        timer = threading.Timer(_WORKER_IDLE_SECONDS, self._idle_release)
+        timer.daemon = True
+        self._idle = timer
+        timer.start()
+
+    def _idle_release(self) -> None:
+        if self._lock.acquire(blocking=False):
+            try:
+                self._cancel_idle()
+                self._kill()
+            finally:
+                self._lock.release()
+
+    def release(self) -> None:
+        """Free the GPU (training/export about to start, or app shutdown)."""
+        self._cancel_idle()
+        if self._lock.acquire(blocking=False):
+            try:
+                self._kill()
+            finally:
+                self._lock.release()
+        else:
+            self._release_pending = True
+
+    def request(self, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        with self._lock:
+            self._cancel_idle()
+            if not self._alive():
+                self._spawn()
+            proc = self._proc
+            if proc is None or proc.stdin is None:
+                raise _WorkerUnavailable("worker stdin unavailable")
+            self._req += 1
+            rid = self._req
+            try:
+                proc.stdin.write(json.dumps({"id": rid, "payload": payload}) + "\n")
+                proc.stdin.flush()
+            except (OSError, ValueError) as exc:
+                self._kill()
+                raise _WorkerUnavailable(f"worker write failed: {exc}") from exc
+            deadline = time.monotonic() + timeout
+            try:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self._kill()
+                        raise TimeoutError("inference worker timed out")
+                    try:
+                        line = self._lines.get(timeout=min(remaining, 1.0))
+                    except queue.Empty:
+                        if not self._alive():
+                            self._kill()
+                            raise _WorkerUnavailable("worker exited during the request") from None
+                        continue
+                    if not line:
+                        self._kill()
+                        raise _WorkerUnavailable("worker exited during the request")
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if msg.get("id") != rid or "progress" in msg:
+                        continue
+                    if msg.get("ok"):
+                        return msg.get("result") or {}
+                    detail = str(msg.get("error") or "inference failed")
+                    logger.error("inference worker request failed", extra={"extra": {"error": detail}})
+                    raise EvaluationError(
+                        "inference_failed",
+                        "We couldn't run the comparison. The model may need more free memory — "
+                        "close other apps and try again.",
+                    )
+            finally:
+                self._schedule_idle()
+
+
+_worker: _InferenceWorker | None = None
+_worker_guard = threading.Lock()
+
+
+def _get_worker() -> _InferenceWorker:
+    global _worker
+    with _worker_guard:
+        if _worker is None:
+            _worker = _InferenceWorker()
+        return _worker
+
+
+def release_inference_worker() -> None:
+    """Close the warm model process so training/export can use the GPU."""
+    with _worker_guard:
+        worker = _worker
+    if worker is not None:
+        worker.release()
+
+
+def _run_runner(payload: dict[str, Any]) -> dict[str, Any]:
+    """Run one inference request, preferring the warm worker process.
+
+    Falls back to the original one-shot runner when the worker cannot start,
+    so a broken worker degrades to the old behaviour instead of failing.
+    TS_DISABLE_INFERENCE_WORKER=1 forces the one-shot path.
+    """
+    if os.environ.get("TS_DISABLE_INFERENCE_WORKER") == "1":
+        return _run_runner_oneshot(payload)
+    try:
+        return _get_worker().request(payload, timeout=RUNNER_TIMEOUT_SECONDS)
+    except _WorkerUnavailable as exc:
+        logger.info("inference worker unavailable; using the one-shot runner", extra={"extra": {"error": str(exc)}})
+        return _run_runner_oneshot(payload)
+    except TimeoutError as exc:
+        logger.error("inference worker timed out", extra={"extra": {"error": str(exc)}})
+        raise EvaluationError(
+            "inference_failed",
+            "Running the model took too long or failed to start. Close other apps and try again.",
         ) from exc
 
 

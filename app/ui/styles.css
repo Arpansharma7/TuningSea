@@ -88,12 +88,11 @@ main { min-width: 0; }
 .eyebrow, .label { color: var(--mut); font-size: 12px; }
 .page-head h1 { margin: 5px 0 0; color: var(--hi); font-size: clamp(24px, 4vw, 44px); line-height: 1; letter-spacing: -.04em; }
 .page-head p { max-width: 520px; margin: 7px 0 0; color: var(--secondary); }
-/* Shimmer loop is seamless: the 200% tile shifts by exactly one tile width
-   (background-position 0% -> -200%), and the gradient starts/ends on the
-   same #555 (with flat 5% plateaus) so tile seams are invisible too. */
-.chrome-word { display: inline-block; font-family: var(--display); font-size: clamp(62px, 10vw, 112px); line-height: .8; letter-spacing: -.06em; background: linear-gradient(100deg, #555 0%, #555 5%, #fff 28%, #7a7a7a 46%, #fff 64%, #555 95%, #555 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px #fff3); animation: shimmer 6s linear infinite; }
+/* Hero wordmark host: font metrics are read by the FluidType canvas
+   (app/ui/fluid.js) which draws the outlined/glass text. No CSS text
+   animation here — the effect is the WebGL canvas. */
+.chrome-word { display: inline-block; font-family: var(--display); font-size: clamp(62px, 10vw, 112px); line-height: .8; letter-spacing: -.06em; color: transparent; }
 .chrome-word.wordmark { width: 100%; max-width: 100%; padding: .14em 6px .28em; overflow: visible; font-size: clamp(60px, 10vw, 140px); line-height: 1.18; letter-spacing: -.055em; text-align: center; white-space: nowrap; }
-@keyframes shimmer { from { background-position: 0% 0; } to { background-position: -200% 0; } }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
 .card { grid-column: span 4; position: relative; overflow: hidden; min-height: 150px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }
 .card.span-8 { grid-column: span 8; }
@@ -801,7 +800,7 @@ main#view { min-width: 0; padding: var(--page-pad); }
 .page-head { gap: var(--page-pad); margin-bottom: var(--page-pad); padding: 6px 0 calc(var(--page-pad) * 0.75); }
 .page-head-side { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: calc(var(--page-pad) / 2); margin-left: auto; }
 .page-head-tools { display: inline-flex; align-items: center; gap: calc(var(--page-pad) / 2); }
-.hero-wordmark-card { height: clamp(140px, 18vh, 240px); min-height: 0; }
+.hero-wordmark-card { height: clamp(360px, 44vh, 560px); min-height: 360px; }
 .hero-wordmark-card .chrome-word.wordmark { font-size: clamp(34px, 8.5vh, 112px); line-height: 1.15; padding-top: .1em; padding-bottom: .14em; margin-top: clamp(8px, 1.5vh, 18px); margin-bottom: 24px; }
 .hero-wordmark-card.hero-collapsed { height: auto; min-height: 64px; }
 .hero-wordmark-card.hero-collapsed .chrome-word { font-size: clamp(30px, 4vw, 52px); margin-top: 0; margin-bottom: 56px; }
@@ -1410,42 +1409,52 @@ html[data-theme] summary:focus-visible {
    luminance masks, a functional value rather than a theme colour */
 .dhw-mask-white { fill: var(--mask-white); }
 
-/* 42m. Wordmark: restored color-wave shimmer (owner request), theme-aware
-   and restrained. Reduced-motion falls back to the static solid treatment. */
+/* 42m. Wordmark: FluidType liquid-glass canvas (app/ui/fluid.js) replaces
+   the old shimmer/hero-sheen text animation. The host keeps font metrics
+   for mask measurement; the canvas paints the outlined/glass wordmark. */
 .hero-wordmark-card .chrome-word,
 [data-theme="light"] .hero-wordmark-card .chrome-word {
-  background-image: linear-gradient(105deg,
-    var(--hero-wordmark-b) 0%,
-    var(--hero-wordmark-b) 42%,
-    var(--hero-wordmark-a) 47%,
-    var(--hero-wordmark-c) 50%,
-    var(--hero-wordmark-a) 53%,
-    var(--hero-wordmark-b) 58%,
-    var(--hero-wordmark-b) 100%);
-  background-size: 260% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  background: none;
+  -webkit-text-fill-color: initial;
   color: transparent;
   filter: none;
-  animation: hero-sheen 6s linear infinite;
-}
-@keyframes hero-sheen {
-  0% { background-position: 100% 0; }
-  41.67% { background-position: 0% 0; }
-  100% { background-position: 0% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-wordmark-card .chrome-word,
-  [data-theme="light"] .hero-wordmark-card .chrome-word {
-    animation: none;
-    background-size: 100% 100%;
-  }
-}
-.reduce-motion .hero-wordmark-card .chrome-word,
-.reduce-motion [data-theme="light"] .hero-wordmark-card .chrome-word {
   animation: none;
-  background-size: 100% 100%;
+}
+.hero-wordmark-card .chrome-word.hero-fluid-host {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  align-self: auto;
+  isolation: isolate;
+  z-index: 2;
+}
+.hero-wordmark-card.hero-collapsed .hero-fluid-host {
+  min-height: 0;
+  max-height: none;
+}
+.hero-fluid-host .fluid-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.hero-fluid-host .sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(1px, 1px, 1px, 1px);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* 42n. Guided verdict lights and small affordances. The default light is a
@@ -1644,7 +1653,7 @@ body { min-height: 100svh; }
 @media (min-width: 769px) and (max-height: 699px) {
   main { max-height: calc(100svh - 70px); }
 }
-.hero-wordmark-card { height: clamp(140px, 18svh, 240px); }
+.hero-wordmark-card { height: clamp(360px, 44svh, 560px); min-height: 360px; }
 .hero-wordmark-card .chrome-word.wordmark {
   font-size: clamp(38px, 10svh, 118px);
   margin-top: clamp(8px, 1.5svh, 18px);
@@ -4043,3 +4052,2809 @@ html.reduce-motion :where(.segmented, .segmented-control, .example-tabs, .sideba
 /* 60. Evaluation run picker: selector + rename action on one row. */
 .eval-run-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .eval-run-row select { flex: 1 1 240px; min-width: 0; }
+
+/* 61. Machine card redesign (design hunt, 2026-12-29): verdict-first
+   hierarchy, a one-number-per-tile spec strip with segmented tick gauges
+   (a measured level reads as telemetry, not as a task in flight), and a
+   fit ladder that marks this computer's ceiling. Every number shown is
+   measured by the backend; nothing is scored or invented. */
+.computer-panel { gap: 8px; }
+/* The card must keep label + verdict + primary action above the fold at
+   1366x768 (packaged_app_clicks contract), so the head spacing is tight. */
+#machine-card .card-head { margin-bottom: 0; }
+
+/* Verdict is the hero line; the copy under it explains the tier. */
+#machine-card .verdict { display: block; margin: 0; padding: 0; border: 0; background: transparent; }
+#machine-card .verdict .bright { font-size: 17px; line-height: 1.3; font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.verdict-copy { margin: 4px 0 0; font-size: var(--text-caption); line-height: var(--leading-caption); color: var(--muted); }
+
+/* Identity: the one hardware name, never truncated (wraps instead). */
+.spec-identity { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.spec-key { font-size: 10px; line-height: 1.4; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.spec-name { font-size: var(--text-body); line-height: 1.35; font-weight: var(--weight-semibold); color: var(--text); overflow-wrap: anywhere; }
+
+/* Spec tiles: muted label, oversized tabular number, one line of context,
+   one tick gauge. Two type tiers per tile, no prose. */
+.spec-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
+.spec-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--raised); }
+.spec-value { font-size: 22px; line-height: 1.05; font-weight: var(--weight-semibold); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+.spec-unit { margin-left: 3px; font-size: 11px; font-weight: var(--weight-semibold); letter-spacing: 0; color: var(--muted); }
+.spec-value--text { font-size: 13px; letter-spacing: 0; color: var(--muted); }
+.spec-meta { min-height: 14px; font-size: 10px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Segmented tick gauge: discrete segments read as a measurement; the
+   paired number stays the source of truth. */
+.meter.meter--ticks { height: 8px; border-radius: 3px; background: repeating-linear-gradient(90deg, var(--border) 0 5px, transparent 5px 8px); }
+.meter.meter--ticks > i { border-radius: 3px; background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 8px); }
+
+/* Fit ladder: model sizes in order on a rail, this computer's ceiling
+   called out on the last size that fits. */
+.fit-block { display: flex; flex-direction: column; gap: 2px; }
+.fit-heading { display: flex; align-items: center; }
+.fit-ladder { display: flex; flex-direction: column; margin: 2px 0 0; padding: 0; list-style: none; }
+.fit-rung { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 8px 4px 11px; border-radius: 6px; font-size: var(--text-caption); line-height: var(--leading-caption); }
+.fit-rung::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.fit-rung:first-child::before { top: 50%; }
+.fit-rung:last-child::before { bottom: 50%; }
+.fit-dot { position: relative; z-index: 1; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.fit-rung--fit .fit-dot { background: var(--success); }
+.fit-rung--blocked .fit-dot { background: var(--warning); }
+.fit-name { flex: 1 1 auto; min-width: 0; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-rung--over .fit-name { color: var(--muted); }
+.fit-status { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fit-rung--fit .fit-status { color: var(--success-text); font-weight: 600; }
+.fit-rung--blocked .fit-status { color: var(--warning-text); font-weight: 600; }
+.fit-rung--ceiling { background: var(--inset); box-shadow: inset 0 0 0 1px var(--border); }
+.fit-ceiling { flex-basis: 100%; margin-left: 16px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-text); }
+
+
+/* ============================================================================
+   62. Deep-tide visual pass (premium restyle, CSS only).
+
+   Brief: one calm, deep-sea instrument. Surfaces sit on a stack of tones
+   (abyss → surface → raised) separated by hairlines that catch light, with
+   one warm accent reserved for the primary action and live state. Type is
+   editorial — a 40px page title, 21px card titles, tabular figures — and
+   depth comes from one soft shadow per surface, never from decoration.
+
+   Nothing here changes markup, behaviour, copy or the layout contracts
+   (single scroll container, 960x600 minimum, fold checks): every rule is
+   colour, type, spacing-rhythm, radius or shadow. Colour literals stay in
+   tokens.css; this section consumes tokens through color-mix.
+   ============================================================================ */
+
+/* --- 62a. Atmosphere: the page sits in a faint tide wash, not flat paint */
+html[data-theme] { background: var(--bg); }
+html[data-theme] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1100px 520px at 6% -8%, var(--atmo-a) 0%, transparent 62%),
+    radial-gradient(900px 640px at 100% 0%, var(--atmo-b) 0%, transparent 56%);
+  background-attachment: fixed;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+html[data-theme] ::selection {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--text);
+}
+html[data-theme] ::-webkit-scrollbar { width: 12px; height: 12px; }
+html[data-theme] ::-webkit-scrollbar-track { background: transparent; }
+html[data-theme] ::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: var(--scrollbar-thumb);
+  background-clip: content-box;
+}
+html[data-theme] ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+html[data-theme] ::-webkit-scrollbar-corner { background: transparent; }
+
+/* Page rhythm: symmetric gutters on the main column, a capped measure on
+   large displays so the composition stays centred instead of stretching. */
+html[data-theme] main#view { padding-right: var(--page-pad); }
+html[data-theme] .page { max-width: var(--content-max); margin-inline: auto; }
+
+/* --- 62b. Navigation rail: a quiet control column with one lit pill ---- */
+html[data-theme] .sidebar {
+  padding-top: 22px;
+  border-right: 1px solid var(--hairline);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--raised) 42%, transparent) 0%, transparent 74%);
+}
+html[data-theme] .brand .logo-mark { width: 40px; height: 40px; border-radius: 12px; }
+html[data-theme] .nav-item {
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0.004em;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+html[data-theme] .nav-item svg { width: 21px; height: 21px; stroke-width: 1.5; }
+html[data-theme] .nav-item:hover {
+  background-color: color-mix(in srgb, var(--text) 6%, transparent);
+  border-color: var(--hairline);
+  color: var(--text);
+}
+html[data-theme] .nav-item.active { color: var(--text); }
+html[data-theme] .nav-item.active > svg { color: var(--accent-text); }
+html[data-theme] .nav-pill {
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 13px;
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  background-image: var(--card-sheen);
+  box-shadow: 0 1px 0 var(--hairline) inset, 0 10px 24px -18px color-mix(in srgb, var(--bg) 80%, var(--accent));
+}
+
+/* --- 62c. Page head: editorial title block over a hairline rule -------- */
+html[data-theme] .page-head {
+  min-height: 0;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 2px 2px 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--hairline);
+  background: transparent;
+  border-radius: 0;
+}
+html[data-theme] .page-head h1,
+html[data-theme] .message-screen h1:not(.simple-verdict) {
+  font-size: clamp(32px, 3vw, var(--text-display));
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-theme] .page-head p,
+html[data-theme] .page-head-desc { color: var(--muted); font-size: var(--text-body); line-height: var(--leading-body); }
+html[data-theme] .page-head-side { gap: 12px; }
+html[data-theme] .page-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+
+/* --- 62d. Cards: one raised surface, lit top edge, soft ground shadow -- */
+html[data-theme] .card {
+  padding: 22px 24px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background-color: var(--raised);
+  background-image: var(--card-sheen);
+  box-shadow: var(--shadow-card);
+}
+html[data-theme] .card-head { align-items: center; margin-bottom: 16px; gap: 12px; }
+html[data-theme] .card h2,
+html[data-theme] .card-head h2 {
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
+  letter-spacing: var(--tracking-title);
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-theme] .card h3 { font-size: var(--text-body); font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+html[data-theme] .card p { color: var(--muted); }
+html[data-theme] .card strong, html[data-theme] .card b { color: var(--text); }
+html[data-theme] .card .muted { color: var(--muted); }
+html[data-theme] .card .bright { color: var(--text); }
+html[data-theme] .meta { color: var(--muted); font-size: var(--text-caption); line-height: var(--leading-caption); }
+html[data-theme] .label { color: var(--muted); letter-spacing: 0.03em; }
+html[data-theme] .item-title { color: var(--text); font-weight: 600; letter-spacing: -0.008em; }
+
+/* --- 62e. Buttons: one lit primary, quiet companions ------------------- */
+html[data-theme] .button,
+html[data-theme] button.button {
+  border-radius: var(--radius-btn);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.004em;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    filter var(--motion-fast) var(--ease-standard),
+    transform 90ms var(--ease-standard);
+}
+html[data-theme] .button:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme] .button.primary:not(:disabled),
+html[data-theme] .button.btn-primary:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--accent-strong));
+  background-color: var(--accent);
+  background-image: var(--gradient-primary);
+  color: var(--accent-contrast);
+  box-shadow: var(--glow-accent);
+}
+html[data-theme] .button.primary:hover:not(:disabled),
+html[data-theme] .button.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  background-image: var(--gradient-primary);
+  border-color: var(--accent-hover);
+  color: var(--accent-contrast);
+  filter: brightness(1.06);
+  box-shadow: var(--glow-accent);
+}
+html[data-theme] .button.secondary:not(:disabled),
+html[data-theme] .button.btn-secondary:not(:disabled) {
+  border-color: var(--border);
+  background-color: color-mix(in srgb, var(--raised) 88%, var(--text));
+  background-image: var(--card-sheen);
+  color: var(--text);
+  box-shadow: 0 1px 0 var(--hairline) inset;
+}
+html[data-theme] .button.secondary:hover:not(:disabled),
+html[data-theme] .button.btn-secondary:hover:not(:disabled) {
+  border-color: var(--control-border);
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+html[data-theme] .button.ghost:not(:disabled),
+html[data-theme] .button.btn-ghost:not(:disabled) { color: var(--muted); }
+html[data-theme] .button.ghost:hover:not(:disabled),
+html[data-theme] .button.btn-ghost:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: transparent;
+  color: var(--text);
+}
+html[data-theme] .button.danger:not(:disabled),
+html[data-theme] .button.btn-danger:not(:disabled) { color: var(--danger-text); }
+html[data-theme] .button.danger:hover:not(:disabled),
+html[data-theme] .button.btn-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+  background-color: var(--danger-bg);
+  color: var(--danger-text);
+}
+html[data-theme] .button:disabled { box-shadow: none; background-image: none; opacity: 1; }
+html[data-theme] .button :is(.btn-icon) { opacity: 0.9; }
+html[data-theme] .more-actions-btn:hover,
+html[data-theme] .proj-actions > summary:hover { border-color: var(--control-border); background: color-mix(in srgb, var(--text) 6%, transparent); }
+
+/* --- 62f. Fields and choices: sunken wells with a focused halo --------- */
+html[data-theme] .field label { color: var(--muted); font-weight: 500; letter-spacing: 0.012em; }
+html[data-theme] .field input:not([type="radio"]):not([type="checkbox"]),
+html[data-theme] .field select,
+html[data-theme] .field textarea,
+html[data-theme] .select,
+html[data-theme] input[type="text"],
+html[data-theme] input[type="password"],
+html[data-theme] input[type="number"],
+html[data-theme] input[type="search"],
+html[data-theme] select,
+html[data-theme] textarea {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--bg) 55%, transparent);
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+html[data-theme] .field input:not([type="radio"]):not([type="checkbox"]):hover,
+html[data-theme] .field select:hover,
+html[data-theme] .field textarea:hover,
+html[data-theme] .select:hover,
+html[data-theme] input[type="text"]:hover, html[data-theme] input[type="search"]:hover,
+html[data-theme] select:hover, html[data-theme] textarea:hover { border-color: var(--control-border); }
+html[data-theme] .field input:focus-visible,
+html[data-theme] .field select:focus-visible,
+html[data-theme] .field textarea:focus-visible,
+html[data-theme] .select:focus-visible,
+html[data-theme] input[type="text"]:focus-visible,
+html[data-theme] input[type="password"]:focus-visible,
+html[data-theme] input[type="number"]:focus-visible,
+html[data-theme] input[type="search"]:focus-visible,
+html[data-theme] select:focus-visible,
+html[data-theme] textarea:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html[data-theme] .dropzone {
+  border: 1px dashed color-mix(in srgb, var(--control-border) 70%, transparent);
+  border-radius: var(--radius-card);
+  background-color: color-mix(in srgb, var(--bg) 70%, transparent);
+  background-image: none;
+}
+html[data-theme] .dropzone:hover {
+  border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 7%, var(--bg));
+}
+html[data-theme] .goal-option { border-radius: var(--radius-md); }
+html[data-theme] .goal-option.sel {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background-color: color-mix(in srgb, var(--accent) 9%, var(--raised));
+  box-shadow: 0 1px 0 var(--hairline) inset;
+}
+
+/* Segmented controls read as a sunken track with one raised chip. */
+html[data-theme] .segmented,
+html[data-theme] .segmented-control {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background-color: var(--bg);
+  background-image: none;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--bg) 60%, transparent);
+}
+html[data-theme] .segmented-item,
+html[data-theme] .segmented-control > button { color: var(--muted); border-radius: var(--radius-btn-inner); }
+html[data-theme] .segmented-item:hover,
+html[data-theme] .segmented-control > button:hover { color: var(--text); }
+html[data-theme] .segmented-item.active,
+html[data-theme] .segmented-item[aria-pressed="true"],
+html[data-theme] .segmented-control > button[aria-pressed="true"] {
+  border-color: var(--hairline);
+  background-color: var(--raised);
+  background-image: var(--card-sheen);
+  color: var(--text);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--bg) 70%, transparent), 0 1px 0 var(--hairline) inset;
+}
+html[data-theme] .toggle { border-color: var(--border); background-color: var(--bg); }
+html[data-theme] .toggle.on { border-color: var(--accent); background-color: var(--accent); background-image: var(--gradient-primary); }
+html[data-theme] .theme-switch { border-color: var(--border); background-color: var(--bg); }
+html[data-theme] .theme-switch-knob {
+  border-color: var(--hairline);
+  background-color: var(--raised);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+/* --- 62g. Status, meters, spec tiles: semantic colour, quiet chrome ---- */
+html[data-theme] .status-pill {
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  background-image: none;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.012em;
+  box-shadow: 0 1px 0 var(--hairline) inset;
+}
+html[data-theme] .status-pill--neutral { color: var(--muted); background-color: color-mix(in srgb, var(--text) 7%, transparent); }
+html[data-theme] .pill { border-color: var(--hairline); background-color: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted); }
+html[data-theme] .meter { background-color: color-mix(in srgb, var(--text) 9%, transparent); }
+html[data-theme] .meter > i { background-image: linear-gradient(90deg, var(--accent-strong), var(--accent)); }
+html[data-theme] .spec-tile {
+  padding: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--bg) 76%, transparent);
+  background-image: var(--card-sheen);
+}
+html[data-theme] .spec-value { font-size: 24px; letter-spacing: -0.03em; }
+html[data-theme] .spec-key { letter-spacing: 0.08em; }
+html[data-theme] .fit-rung--ceiling { background-color: var(--bg); box-shadow: inset 0 0 0 1px var(--hairline); }
+html[data-theme] .chart-grid, html[data-theme] .axis-line { stroke: var(--hairline); }
+html[data-theme] .chart-line { stroke: var(--accent); }
+html[data-theme] .takeaway { color: var(--muted); }
+html[data-theme] .tabular, html[data-theme] .spec-value, html[data-theme] .status-pill, html[data-theme] .pill { font-variant-numeric: tabular-nums; }
+
+/* --- 62h. Tables and rows: hairline rules, scannable heads, hover tint - */
+html[data-theme] .models-table thead th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+html[data-theme] .models-table td { padding: 13px 12px; border-top: 1px solid var(--hairline); }
+html[data-theme] .models-table tbody tr { transition: background-color var(--motion-fast) var(--ease-standard); }
+html[data-theme] .models-table tbody tr:hover { background-color: color-mix(in srgb, var(--text) 3%, transparent); }
+html[data-theme] .models-table tbody tr.model-row--dim { opacity: 0.62; }
+html[data-theme] .project-row,
+html[data-theme] .data-row,
+html[data-theme] .model-row,
+html[data-theme] .run-row,
+html[data-theme] .library-row,
+html[data-theme] .setting-row,
+html[data-theme] .storage-row { border-top-color: var(--hairline); }
+html[data-theme] #project-detail { border-top-color: var(--hairline); }
+html[data-theme] .setting-row { padding: 16px 0; }
+html[data-theme] .fit-ok { color: var(--success-text); font-weight: var(--weight-semibold); }
+html[data-theme] .fit-no { color: var(--warning-text); font-weight: var(--weight-medium); }
+html[data-theme] .log { color: var(--muted); }
+
+/* --- 62i. Empty, loading and message states ---------------------------- */
+html[data-theme] .empty-state { min-height: 200px; padding: 44px 24px; gap: 6px; }
+/* A small beacon above the copy: the same accent dot language the machine
+   card verdict uses, so an empty screen still feels like part of the app. */
+html[data-theme] .empty-state > div { position: relative; padding-top: 60px; }
+html[data-theme] .empty-state > div::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 72%);
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--accent) 70%, transparent);
+  content: "";
+}
+html[data-theme] .empty-state > div::after {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  content: "";
+}
+html[data-theme] .empty-state h3 { font-size: 17px; letter-spacing: -0.016em; color: var(--text); }
+html[data-theme] .empty-state p { max-width: 46ch; color: var(--muted); font-size: var(--text-body); line-height: 1.6; }
+html[data-theme] .message-screen { padding: 26px 28px; }
+html[data-theme] .error-card { border-radius: var(--radius-card); background-image: none; }
+html[data-theme] .found-box { border-color: var(--hairline); background-color: var(--bg); border-radius: var(--radius-md); }
+html[data-theme] .details summary { color: var(--muted); font-size: var(--text-caption); letter-spacing: 0.01em; }
+html[data-theme] .details summary:hover { color: var(--text); }
+
+/* --- 62j. Overlays: menus, dialogs, toasts, banners ------------------- */
+html[data-theme] .menu,
+html[data-theme] .proj-actions-menu,
+html[data-theme] .more-actions-menu {
+  padding: 5px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--raised) 92%, transparent);
+  background-image: var(--card-sheen);
+  box-shadow: var(--shadow-menu);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+html[data-theme] .menu-item:hover,
+html[data-theme] .proj-actions-menu .button:hover,
+html[data-theme] .more-actions-menu .button:hover { background-color: color-mix(in srgb, var(--text) 7%, transparent); }
+html[data-theme] .menu-divider { background: var(--hairline); }
+html[data-theme] .modal-card {
+  padding: 26px 26px 22px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-dialog);
+  background-color: var(--raised);
+  background-image: var(--card-sheen);
+  box-shadow: var(--shadow-dialog);
+}
+html[data-theme] .modal-card h2 { font-size: 22px; line-height: 28px; letter-spacing: -0.024em; font-weight: 600; color: var(--text); }
+html[data-theme] .modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
+html[data-theme] .toast {
+  padding: 12px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background-color: var(--raised);
+  box-shadow: var(--elevation-pop);
+  color: var(--text);
+  font-size: 13px;
+}
+html[data-theme] .ts-banner {
+  padding: 10px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background-color: var(--raised);
+  background-image: var(--card-sheen);
+  box-shadow: var(--shadow-card);
+}
+html[data-theme] .boot-card { border-radius: var(--radius-dialog); }
+html[data-theme] .skip-link { border-radius: var(--radius-btn); }
+
+/* --- 62k. Hero band: the wordmark canvas gets a deeper frame ---------- */
+html[data-theme] .hero-wordmark-card {
+  border: 1px solid var(--hairline);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+}
+html[data-theme] .hero-wordmark-card.shader-on { background-color: var(--bg); }
+/* Owner direction (2026-12-30): the hero is a proper band at every state,
+   not a 64px strip once history exists — but measured down after the first
+   pass ran too tall. Collapsed sits near 150px at 768 (enough to read the
+   wordmark, still leaving the Projects list and computer card at the fold);
+   the open state steps up for fresh installs. */
+html[data-theme] .hero-wordmark-card {
+  height: clamp(196px, 26vh, 320px);
+  min-height: 0;
+  padding: 0;
+}
+html[data-theme] .hero-wordmark-card.hero-collapsed { height: clamp(150px, 19vh, 230px); }
+html[data-theme] .hero-wordmark-card .chrome-word.wordmark,
+html[data-theme] .hero-wordmark-card.hero-collapsed .chrome-word {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: .1em;
+  padding-bottom: .1em;
+  font-size: clamp(40px, 7vh, 100px);
+}
+
+/* --- 62l. Guided stepper: one accent spine, completed steps settle ---- */
+html[data-theme] .steps.guided-steps .step {
+  border-radius: var(--radius-md);
+  color: var(--muted);
+}
+html[data-theme] .steps .step.active {
+  border-color: color-mix(in srgb, var(--accent) 54%, var(--border));
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  color: var(--text);
+  box-shadow: 0 1px 0 var(--hairline) inset;
+}
+html[data-theme] .steps .step.done { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+html[data-theme] .simple-verdict { font-size: 24px; line-height: 1.28; letter-spacing: -0.022em; }
+html[data-theme] .big-action { border-radius: 12px; }
+
+/* --- 62m. Motion hygiene: entrance polish, reduced-motion untouched --- */
+@keyframes ts-card-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+html[data-theme] .page .card { animation: ts-card-in 260ms var(--ease-smooth) both; }
+html[data-theme] .page .card:nth-child(2) { animation-delay: 30ms; }
+html[data-theme] .page .card:nth-child(3) { animation-delay: 60ms; }
+html[data-theme] .page .card:nth-child(n + 4) { animation-delay: 90ms; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .page .card { animation: none; }
+  html[data-theme] .button:active:not(:disabled) { transform: none; }
+}
+html.reduce-motion .page .card { animation: none; }
+
+/* ============================================================================
+   63. "Your computer" card — reference-led redesign (2026-12-30).
+
+   References: Linear's usage/limits panel (label left, tabular value right,
+   one slim bar), Vercel usage meters (single neutral bar per resource, no
+   boxes), Apple's storage bar (value + caption, not a gauge row), and
+   "can I run it" requirement lists (a fit ladder with a marked ceiling).
+   The first pass used three side-by-side tiles, which at the 320px Projects
+   rail wrapped their labels onto different baselines, mixed three bar styles
+   and left tiny 10px captions — cramped and inconsistent.
+
+   New shape: the card title becomes an eyebrow, the verdict becomes the
+   hero with a tone LED, the action sits directly under the verdict (so it
+   stays at the fold on any card height), then one stacked metric row per
+   resource — label left, big tabular value right, caption under it, one
+   continuous 4px bar — and the fit ladder with a pill-marked ceiling.
+   Markup keeps every contract hook (CTL-MC-01); only machine.js added
+   data-tier on the section and moved the action above the specs.
+   ============================================================================ */
+
+html[data-theme] #machine-card { padding: 18px 18px 14px; gap: 0; }
+
+/* Card title as an eyebrow: the verdict is what the eye should hit first. */
+html[data-theme] #machine-card .card-head { margin-bottom: 12px; align-items: center; }
+html[data-theme] #machine-card .card-head h2 {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Verdict panel: the one place the tone colour shows on the card. */
+html[data-theme] #machine-card .verdict {
+  display: block;
+  margin: 0 0 12px;
+  padding: 12px 13px 12px 32px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background-color: color-mix(in srgb, var(--bg) 74%, transparent);
+  background-image: var(--card-sheen);
+  position: relative;
+}
+html[data-theme] #machine-card .verdict > div { position: relative; }
+html[data-theme] #machine-card .verdict > div::before {
+  position: absolute;
+  top: 5px;
+  left: -20px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+  content: "";
+}
+html[data-theme] #machine-card[data-tier="low"] .verdict { border-color: color-mix(in srgb, var(--warning) 34%, transparent); }
+html[data-theme] #machine-card[data-tier="low"] .verdict > div::before { background-color: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent); }
+html[data-theme] #machine-card[data-tier="unsupported"] .verdict { border-color: color-mix(in srgb, var(--danger) 36%, transparent); }
+html[data-theme] #machine-card[data-tier="unsupported"] .verdict > div::before { background-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent); }
+html[data-theme] #machine-card[data-tier="medium"] .verdict,
+html[data-theme] #machine-card[data-tier="high"] .verdict { border-color: color-mix(in srgb, var(--success) 30%, transparent); }
+html[data-theme] #machine-card[data-tier="medium"] .verdict > div::before,
+html[data-theme] #machine-card[data-tier="high"] .verdict > div::before { background-color: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); }
+html[data-theme] #machine-card .verdict .bright {
+  display: block;
+  font-size: 20px;
+  line-height: 1.22;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.024em;
+  color: var(--text);
+}
+html[data-theme] #machine-card .verdict-copy { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+/* Action directly under the verdict: the answer, then the proof. */
+html[data-theme] #machine-card .computer-actions { margin: 12px 0 16px; display: flex; align-items: center; gap: 8px; }
+html[data-theme] #machine-card .computer-actions .button {
+  flex: 1 1 auto;
+  min-height: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  font-size: 12.5px;
+}
+
+/* GPU identity: eyebrow + name, no box. */
+html[data-theme] #machine-card .spec-identity { gap: 2px; margin: 0 0 4px; }
+html[data-theme] #machine-card .spec-identity .spec-key { font-size: 10.5px; letter-spacing: 0.1em; }
+html[data-theme] #machine-card .spec-identity .spec-name { font-size: 15px; line-height: 1.3; letter-spacing: -0.01em; }
+
+/* Metric rows: label left, value right, caption right, one slim bar. */
+html[data-theme] #machine-card .spec-tiles {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  margin: 10px 0 0;
+  border-top: 1px solid var(--hairline);
+}
+html[data-theme] #machine-card .spec-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "key value"
+    "meta meta"
+    "meter meter";
+  column-gap: 12px;
+  row-gap: 5px;
+  min-width: 0;
+  padding: 11px 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+html[data-theme] #machine-card .spec-key {
+  grid-area: key;
+  align-self: center;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme] #machine-card .spec-value {
+  grid-area: value;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px;
+  font-size: 18px;
+  line-height: 1.15;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.028em;
+  color: var(--text);
+  white-space: nowrap;
+}
+html[data-theme] #machine-card .spec-value--text { font-size: 12.5px; letter-spacing: 0; font-weight: var(--weight-medium); color: var(--muted); }
+html[data-theme] #machine-card .spec-unit { margin: 0; font-size: 11px; font-weight: var(--weight-semibold); letter-spacing: 0; color: var(--muted); }
+html[data-theme] #machine-card .spec-meta {
+  grid-area: meta;
+  min-height: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] #machine-card .spec-meta:empty { display: none; }
+html[data-theme] #machine-card .meter,
+html[data-theme] #machine-card .meter.meter--ticks {
+  grid-area: meter;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--text) 9%, transparent);
+  background-image: none;
+  overflow: visible;
+}
+html[data-theme] #machine-card .meter > i,
+html[data-theme] #machine-card .meter.meter--ticks > i {
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--text) 55%, transparent);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--text) 40%, transparent) 0%, color-mix(in srgb, var(--text) 72%, transparent) 100%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
+}
+html[data-theme] #machine-card[data-tier="low"] .spec-tile:first-child .meter > i { background-image: linear-gradient(90deg, color-mix(in srgb, var(--warning) 55%, transparent) 0%, var(--warning) 100%); }
+html[data-theme] #machine-card .spec-tile:last-child { border-bottom: 0; }
+
+/* Fit ladder: quiet rungs, ceiling marked by an accent pill, no rail line. */
+html[data-theme] #machine-card .fit-block { margin: 0; }
+html[data-theme] #machine-card .fit-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  color: var(--muted);
+}
+html[data-theme] #machine-card .fit-ladder { gap: 2px; margin: 0; }
+html[data-theme] #machine-card .fit-rung {
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+html[data-theme] #machine-card .fit-rung::before { display: none; }
+html[data-theme] #machine-card .fit-dot { width: 7px; height: 7px; }
+html[data-theme] #machine-card .fit-rung--fit .fit-dot { background-color: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 16%, transparent); }
+html[data-theme] #machine-card .fit-rung--over .fit-dot { background-color: color-mix(in srgb, var(--muted) 55%, transparent); box-shadow: none; }
+html[data-theme] #machine-card .fit-rung--blocked .fit-dot { background-color: var(--warning); box-shadow: none; }
+html[data-theme] #machine-card .fit-rung--ceiling {
+  background-color: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+html[data-theme] #machine-card .fit-ceiling {
+  flex-basis: 100%;
+  width: fit-content;
+  margin: 4px 0 0 16px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.06em;
+}
+html[data-theme] #machine-card .fit-name { font-size: 12.5px; font-weight: var(--weight-medium); }
+html[data-theme] #machine-card .fit-status { font-size: 11.5px; }
+
+/* Details: one quiet text toggle pinned to the bottom edge of the card. */
+html[data-theme] #machine-card .machine-details-row { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; }
+html[data-theme] #machine-card .machine-details-toggle {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+}
+html[data-theme] #machine-card .machine-details-toggle:hover { background-color: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+html[data-theme] #machine-card .machine-details-body { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+html[data-theme] #machine-card .machine-details-body .metric { margin: 8px 0; }
+html[data-theme] #machine-card .machine-details-body .meta { font-size: 11.5px; }
+
+/* 63b. Machine card polish (2026-12-30): "Too big" must not vanish into the
+   muted grey, and the tier pill steps down so the verdict stays the headline. */
+html[data-theme] #machine-card .fit-rung--over .fit-status { color: var(--text); opacity: 0.62; font-weight: var(--weight-medium); }
+html[data-theme] #machine-card .fit-rung--over .fit-name { color: var(--muted); }
+html[data-theme] #machine-card .card-head .status-pill { height: 26px; font-size: 11px; padding: 0 9px; }
+html[data-theme] #machine-card .fit-rung--ceiling { padding-bottom: 9px; }
+
+/* ============================================================================
+   64. Ratio pass (2026-12-30): one spacing scale, one grid ratio.
+
+   Measured on Projects at 1366x768 before this section: page gutter 27.3px
+   (a vw clamp, off any scale), main-right padding 27.3 vs left 32, hero gap
+   0px, card grid gap 16px, inner card padding 22/24 — five different
+   paddings on one screen, which is what read as "random".
+
+   Scale from here on: 4 / 8 / 12 / 16 / 24 / 32 / 48.
+   - Gutter = gutter: page padding and grid gap share --page-pad (32 desktop,
+     24 compact), so every edge is one of two numbers.
+   - Grid ratio = 2:1: content column 2fr, side rail 1fr (min 320px) — the
+     "Your computer" rail grows from 320 to ~395 at 1366 instead of looking
+     squeezed beside the list.
+   - Vertical rhythm = 24 between blocks, 16 inside a card header, 8 tight.
+   - Radii = 8 controls, 12 chips, 18 cards and hero (one card radius).
+   - Symmetric main padding (left = right = gutter; the old right:0 rule is
+     retired here).
+   ============================================================================ */
+
+@media (min-width: 1100px) { :root { --page-pad: 32px; } }
+@media (max-width: 1099px) { :root { --page-pad: 24px; } }
+
+html[data-theme] main#view { padding: var(--page-pad); }
+html[data-theme] .page { max-width: none; }
+
+/* One gap everywhere on the 8-scale. */
+html[data-theme] .grid,
+html[data-theme] .page-grid,
+html[data-theme] .projects-layout { gap: var(--space-5); }
+
+/* Blocks stack with the same rhythm the grid uses. */
+html[data-theme] .page > .grid + .page-grid,
+html[data-theme] .page > .grid + .grid { margin-top: var(--space-5); }
+
+/* 2:1 content / side rail. */
+html[data-theme] .projects-layout {
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+}
+html[data-theme] .page-head {
+  padding: 0 2px var(--space-5);
+  margin-bottom: var(--space-5);
+}
+html[data-theme] .card { padding: var(--space-5); border-radius: var(--radius-card); }
+html[data-theme] .hero-wordmark-card { border-radius: var(--radius-card); }
+html[data-theme] .card-head { margin-bottom: var(--space-4); }
+html[data-theme] #machine-card { padding: var(--space-5); }
+html[data-theme] #machine-card .card-head { margin-bottom: var(--space-3); }
+html[data-theme] .settings-grid,
+html[data-theme] .page .grid.settings-grid,
+html[data-theme] .form-layout { gap: var(--space-5); }
+
+@media (max-width: 1099px) {
+  html[data-theme] .projects-layout { grid-template-columns: minmax(0, 1fr); }
+  html[data-theme] .projects-layout > .side-panel { grid-column: 1; }
+}
+
+/* ============================================================================
+   65. Models — download-card list (alternative A, 2026-12-30).
+
+   Reference: Docker Model Runner's model cards, Atomic-Chat's "hub rows open
+   in place" ADR, Unsloth Studio's model picker. The 6-column table turned the
+   decision (does it fit / what does it cost in GB / download or not) into a
+   spreadsheet and duplicated it in a separate recommendation card. Now each
+   model is one row that IS the card: name + recommended chip, one facts line,
+   a fit badge, and the row's own action. The recommendation is the first
+   fitting row (accent-tinted) plus one sentence in the header.
+   ============================================================================ */
+
+html[data-theme] .models-card { padding: var(--space-5); }
+html[data-theme] .models-head { align-items: flex-start; margin-bottom: 12px; }
+html[data-theme] .models-head > div:first-child { min-width: 0; }
+html[data-theme] .models-note {
+  margin: 6px 0 0;
+  max-width: 62ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+html[data-theme] .models-head .field { min-width: 216px; flex: none; }
+
+html[data-theme] .model-list {
+  margin: 4px 0 14px;
+  padding: 0;
+  border-top: 1px solid var(--hairline);
+  list-style: none;
+}
+html[data-theme] .model-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px auto;
+  align-items: center;
+  column-gap: 20px;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 12px;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+html[data-theme] .model-item:hover { background-color: color-mix(in srgb, var(--text) 3.5%, transparent); }
+html[data-theme] .model-item--rec {
+  margin: 6px 0;
+  border-bottom-color: transparent;
+  background-color: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html[data-theme] .model-item--rec:hover { background-color: color-mix(in srgb, var(--accent) 10%, transparent); }
+html[data-theme] .model-item--dim .model-name { color: var(--muted); }
+html[data-theme] .model-id { min-width: 0; }
+html[data-theme] .model-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.012em;
+  color: var(--text);
+}
+html[data-theme] .model-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] .model-facts span + span::before { margin: 0 7px; color: color-mix(in srgb, var(--muted) 55%, transparent); content: "·"; }
+html[data-theme] .chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  line-height: 1;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+html[data-theme] .chip--rec { background-color: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-text); }
+html[data-theme] .model-fit { justify-self: start; display: flex; flex-direction: column; gap: 3px; }
+html[data-theme] .fit-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+html[data-theme] .fit-badge::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+html[data-theme] .fit-badge--ok { border-color: color-mix(in srgb, var(--success) 26%, transparent); background-color: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success-text); }
+html[data-theme] .fit-badge--no { border-color: color-mix(in srgb, var(--warning) 24%, transparent); background-color: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--warning-text); }
+html[data-theme] .fit-badge--wait { background-color: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted); }
+html[data-theme] .fit-why { font-size: 11px; line-height: 14px; color: var(--muted); }
+html[data-theme] .model-act { justify-self: end; display: flex; align-items: center; gap: 8px; }
+html[data-theme] .model-action-cell { display: inline-flex; align-items: center; gap: 8px; }
+html[data-theme] .model-download-progress { width: 184px; }
+html[data-theme] .model-item .button { min-width: 92px; }
+
+@media (max-width: 900px) {
+  html[data-theme] .model-item { grid-template-columns: minmax(0, 1fr) auto; row-gap: 10px; }
+  html[data-theme] .model-fit { grid-column: 1; }
+  html[data-theme] .model-act { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+}
+
+/* ============================================================================
+   66. Evaluation — prompt rail + two answer lanes (alternative A, 2026-12-30).
+
+   Reference: AI playground patterns (LiteLLM model-compare, Anthropic-style
+   side-by-side). One composer sends the question to both models; the two
+   lanes are cards with their own identity (starting model vs your model,
+   accent dot on yours), answers read like text not form fields, a quiet
+   line says whether they differ, and the last five asks replay from a list.
+   ============================================================================ */
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(1px, 1px, 1px, 1px);
+  white-space: nowrap;
+  border: 0;
+}
+
+html[data-theme] .eval-card { padding: var(--space-5); }
+html[data-theme] .eval-head { align-items: flex-start; margin-bottom: 10px; }
+html[data-theme] .eval-sub { margin: 6px 0 0; max-width: 64ch; font-size: 13px; line-height: 1.5; color: var(--muted); }
+html[data-theme] .eval-card .field { max-width: 560px; }
+html[data-theme] .eval-run-row { display: flex; align-items: center; gap: 8px; }
+html[data-theme] .eval-run-row select { flex: 1 1 auto; min-width: 0; }
+html[data-theme] .eval-empty-note { margin: 10px 0 0; }
+
+/* Matchup strip: who answers whom. */
+html[data-theme] .eval-matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background-color: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+html[data-theme] .eval-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html[data-theme] .eval-side--tuned { text-align: right; }
+html[data-theme] .eval-side-key { font-size: 10.5px; font-weight: var(--weight-semibold); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+html[data-theme] .eval-side-name { font-size: 14px; font-weight: var(--weight-semibold); letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme] .eval-side--tuned .eval-side-name { color: var(--accent-text); }
+html[data-theme] .eval-vs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  background-color: var(--raised);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Composer: one field, one primary action. */
+html[data-theme] .eval-composer {
+  display: grid;
+  gap: 4px;
+  padding: 4px 6px 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background-color: var(--bg);
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+html[data-theme] .eval-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+html[data-theme] .eval-composer textarea {
+  field-sizing: content;
+  min-height: 46px;
+  max-height: 220px;
+  padding: 10px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.55;
+  resize: none;
+}
+html[data-theme] .eval-composer textarea:focus-visible { outline: none; box-shadow: none; border-color: transparent; }
+html[data-theme] .eval-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 2px; }
+html[data-theme] .eval-hint { font-size: 11.5px; color: var(--muted); }
+html[data-theme] .eval-composer .button { min-width: 136px; }
+
+/* Two answer lanes. */
+html[data-theme] .eval-lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+html[data-theme] .eval-lane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background-color: var(--raised);
+}
+html[data-theme] .eval-lane--base { background-color: color-mix(in srgb, var(--bg) 55%, var(--raised)); }
+html[data-theme] .eval-lane--tuned {
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+html[data-theme] .eval-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+html[data-theme] .eval-lane-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background-color: var(--muted); }
+html[data-theme] .eval-lane--tuned .eval-lane-dot { background-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+html[data-theme] .eval-lane-label { font-size: 12.5px; font-weight: var(--weight-semibold); color: var(--text); white-space: nowrap; }
+html[data-theme] .eval-lane-sub { margin-left: auto; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+html[data-theme] .eval-answer {
+  min-height: 132px;
+  padding: 16px;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+html[data-theme] .eval-thinking { display: flex; align-items: center; gap: 8px; padding: 16px 16px 4px; font-size: 12.5px; color: var(--muted); }
+html[data-theme] .eval-skeleton { display: grid; gap: 8px; padding: 6px 16px 18px; }
+html[data-theme] .eval-skeleton i {
+  display: block;
+  height: 10px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--text) 7%, transparent);
+  background-image: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--text) 14%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: eval-shimmer 1400ms linear infinite;
+}
+html[data-theme] .eval-skeleton i:nth-child(2) { width: 86%; animation-delay: 120ms; }
+html[data-theme] .eval-skeleton i:nth-child(3) { width: 62%; animation-delay: 240ms; }
+@keyframes eval-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+html[data-theme] .eval-diff { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
+html[data-theme] .eval-diff-dot { width: 6px; height: 6px; border-radius: 50%; background-color: var(--accent-soft); }
+
+/* No model chosen yet: two ghost lanes keep the layout honest. */
+html[data-theme] .eval-lanes--ghost { opacity: 0.6; }
+html[data-theme] .eval-lane-ghost { padding: 30px 16px; text-align: center; font-size: 12.5px; color: var(--muted); }
+
+/* Asked in this session. */
+html[data-theme] .eval-history { display: grid; gap: 4px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+html[data-theme] .eval-history .label { margin-bottom: 2px; font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; }
+html[data-theme] .eval-hist-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+}
+html[data-theme] .eval-hist-item:hover { border-color: var(--hairline); background-color: color-mix(in srgb, var(--text) 5%, transparent); }
+html[data-theme] .eval-hist-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
+html[data-theme] .eval-hist-mark { flex: none; font-size: 11px; color: var(--muted); }
+
+@media (max-width: 900px) {
+  html[data-theme] .eval-lanes { grid-template-columns: 1fr; }
+  html[data-theme] .eval-matchup { grid-template-columns: 1fr; }
+  html[data-theme] .eval-side--tuned { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .eval-skeleton i { animation: none; }
+}
+
+/* ============================================================================
+   67. Library — saved models as cards + answer lane (alternative A, 2026-12-30).
+
+   Before: three cards of different weight — a dense list, a plain chat box
+   and an export form with a 120px label column. Now: every saved model is a
+   quiet card row (name + facts left, size, state, one action), the chat panel
+   borrows the Evaluation composer + answer lane so the two screens speak one
+   language, and the export options are option tiles instead of form rows.
+   Contract hooks kept: .library-row, `<section class="card span-6">`,
+   .action-row / .action-buttons, data-export-panel.
+   ============================================================================ */
+
+html[data-theme] .library-card {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-top: 1px solid var(--hairline);
+  border-radius: 14px;
+  background-color: color-mix(in srgb, var(--bg) 45%, var(--raised));
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+html[data-theme] .library-card:first-child { border-top: 1px solid var(--hairline); padding-top: 14px; }
+html[data-theme] .library-card:hover { border-color: var(--hairline-strong); background-color: color-mix(in srgb, var(--bg) 25%, var(--raised)); }
+html[data-theme] .library-card--on {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 7%, var(--raised));
+}
+html[data-theme] .library-card .item-title { font-size: 15px; }
+html[data-theme] .library-card .file-path { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; vertical-align: bottom; }
+html[data-theme] .library-card > div:nth-child(2) { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
+html[data-theme] .library-card > div:nth-child(3) { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+html[data-theme] .library-card > :last-child { justify-self: end; }
+
+html[data-theme] .lib-chat-card .pill { background-color: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); border-color: transparent; }
+html[data-theme] .lib-composer { margin-bottom: 4px; }
+html[data-theme] .lib-composer .button { min-width: 104px; }
+html[data-theme] .lib-answer-lane { margin-top: 14px; }
+html[data-theme] .lib-answer-lane .eval-answer { min-height: 104px; }
+
+/* Export card: each option is a tile that explains itself in one line. */
+html[data-theme] .lib-chat-card + .card .action-row,
+html[data-theme] .card:has(.action-row) .action-row {
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--bg) 40%, transparent);
+}
+html[data-theme] .card:has(.action-row) .action-row + .action-row { margin-top: 8px; }
+html[data-theme] .card .action-row .action-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html[data-theme] .card .action-row .action-text .meta:first-child { font-size: 13px; font-weight: var(--weight-semibold); color: var(--text); letter-spacing: -0.005em; }
+html[data-theme] .card .action-row .action-text .meta + .meta { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+html[data-theme] .card .action-row .action-buttons { flex: none; }
+
+@media (max-width: 900px) {
+  html[data-theme] .library-card { grid-template-columns: minmax(0, 1fr) auto; row-gap: 10px; }
+  html[data-theme] .library-card > div:nth-child(2) { display: none; }
+  html[data-theme] .library-card > :last-child { grid-column: 2; grid-row: 1; }
+}
+
+/* 66b. Evaluation polish (2026-12-30): the match line sits ABOVE the lanes —
+   it is the result, so it lands in view with the answers rather than below
+   the fold. */
+html[data-theme] .eval-diff { margin: 16px 0 0; }
+html[data-theme] .eval-diff + .eval-lanes { margin-top: 10px; }
+
+/* 68. Data — import as a checklist (2026-12-30, Deep Tide concept A) -------
+   The drop surface states the file contract, behaves like a file row while
+   the file is checked, and the import result reports checks as a stat strip.
+   Colour comes from tokens only (tide tokens added in tokens.css). */
+html[data-theme] .dz {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4) var(--space-5);
+  min-height: 112px;
+  padding: var(--space-5) var(--space-6);
+  border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent);
+  border-radius: var(--radius-card);
+  background:
+    radial-gradient(130% 120% at 50% 150%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
+    var(--surface-sunken);
+  transition: border-color var(--motion-fast) var(--ease-tide),
+    box-shadow var(--motion-fast) var(--ease-tide),
+    background-color var(--motion-fast) var(--ease-tide);
+}
+html[data-theme] .dz:hover,
+html[data-theme] .dz:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--tide-glow);
+  outline: none;
+}
+html[data-theme] .dz.is-drag {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: var(--tide-glow);
+  background:
+    radial-gradient(130% 140% at 50% 150%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 68%),
+    var(--surface-sunken);
+}
+html[data-theme] .dz-ico {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+}
+html[data-theme] .dz-ico svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html[data-theme] .dz-text { flex: 0 1 auto; display: grid; gap: 2px; min-width: 0; max-width: 46ch; text-align: left; }
+html[data-theme] .dz-title {
+  font-size: var(--font-size-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme] .dz-sub { font-size: var(--font-size-caption); color: var(--text-muted); }
+html[data-theme] .dz-cta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--btn-height);
+  padding: 0 var(--btn-pad);
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--font-size-body-sm, var(--font-size-sm));
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease-tide);
+}
+html[data-theme] .dz:hover .dz-cta,
+html[data-theme] .dz:focus-visible .dz-cta { background: var(--accent-hover); }
+html[data-theme] .dz-keys { display: block; margin-top: 2px; color: var(--text-muted); }
+html[data-theme] .dz.is-busy { border-style: solid; border-color: var(--accent); }
+html[data-theme] .dz.is-busy .dz-ico { animation: dz-pulse var(--motion-drift) var(--ease-tide) infinite; }
+@keyframes dz-pulse { 50% { border-color: var(--accent); box-shadow: var(--tide-glow); } }
+html[data-theme] .dz-status { margin-top: var(--space-3); }
+html[data-theme] .dz-guide { margin-top: var(--space-2); max-width: 62ch; }
+
+html[data-theme] .dz-result { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+html[data-theme] .dz-result-line { margin: 0; color: var(--text-muted); }
+html[data-theme] .dz-result-line strong { color: var(--text-strong); }
+html[data-theme] .dz-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+html[data-theme] .dz-stat {
+  border-top: 1px solid var(--hairline-strong, var(--border));
+  padding-top: var(--space-3);
+  min-width: 0;
+}
+html[data-theme] .dz-stat b {
+  display: block;
+  font-size: var(--font-size-title);
+  letter-spacing: var(--tracking-title, -0.02em);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+html[data-theme] .dz-stat small {
+  display: block;
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+}
+html[data-theme] .dz-stat.is-ok b { color: var(--success-text, var(--success)); }
+html[data-theme] .dz-stat.is-warn b { color: var(--warning-text, var(--warning)); }
+html[data-theme] .dz-warn { margin: 0; color: var(--warning-text, var(--warning)); }
+/* After a successful import the next step is the primary action; the
+   button uses the shared primary variant (summaryHtml sets it). */
+html[data-theme] .found-box + .big-action { margin-top: var(--space-4); }
+
+@media (max-width: 900px) {
+  html[data-theme] .dz { padding: var(--space-5); }
+  html[data-theme] .dz-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .dz,
+  html[data-theme] .dz.is-busy .dz-ico { transition: none; animation: none; }
+}
+
+/* --- 69. Runs instrument pass (2026-12-30, reference-led) ------------------
+   Research: Precision Dark / Linear / Raycast / Stripe tables (web, 2 searches).
+   Rules borrowed: greyscale ladder carries hierarchy; hairlines, not boxes;
+   mono for data and kickers; metrics large at weight 400; colour is state,
+   not decoration; one accent stays reserved for live state and primary action.
+   Scope: the Runs screen only (plus the shared states it renders) until the
+   owner OKs the rollout. Colour comes from tokens only. */
+
+/* 69a. Page head: mono kicker, lighter display title, lit rule start. */
+.page-head-eyebrow {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+html[data-theme] .page-head--compact {
+  position: relative;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 0;
+}
+html[data-theme] .page-head--compact::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent) 0 64px, var(--hairline) 64px);
+}
+html[data-theme] .page-head--compact h1 {
+  font-size: clamp(32px, 3vw, 44px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+
+/* 69b. The job panel reads as an instrument console: flat surface, lit ring,
+   the percentage as one large light metric instead of a bold blob. */
+html[data-theme] #runs-job-panel {
+  background-color: var(--surface);
+  background-image: none;
+  box-shadow: none;
+  border-color: var(--hairline-strong);
+}
+.runs-metric { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.runs-metric-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.runs-metric-value {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.runs-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.num { font-variant-numeric: tabular-nums; }
+
+/* 69c. Key/value rows: muted keys left, tabular values flush right on one
+   shared edge; hairline rules instead of card-in-card boxes. */
+html[data-theme] .runs-details .metric { margin: 0; }
+html[data-theme] .runs-details .metric .row {
+  padding: 10px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+html[data-theme] .runs-details .metric .row span:first-child { color: var(--muted); }
+html[data-theme] .runs-details .metric .row span:last-child {
+  color: var(--text);
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] .runs-details .big { font-size: 34px; font-weight: 400; letter-spacing: -0.03em; }
+html[data-theme] #runs-job-panel .row.meta span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 69d. Status: colour + glyph + label (the glyph is decorative). */
+.status-pill-glyph { font-size: 10px; line-height: 1; margin-right: 6px; }
+
+/* 69e. Signature tide-line, limited: a static accent tick under the active
+   nav item, and a white glint that sweeps a progress bar only while the run
+   is live. Transform-only; parks out of frame under reduced motion. */
+html[data-theme] .nav-item { position: relative; }
+html[data-theme] .nav-item.active::after {
+  content: "";
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent-soft), var(--accent));
+  opacity: 0.85;
+}
+.meter--live > i { position: relative; overflow: hidden; }
+.meter--live > i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--mask-white) 65%, transparent) 50%, transparent 100%);
+  transform: translateX(-140%);
+  animation: runs-tide-sweep 1.7s var(--ease-tide) infinite;
+}
+@keyframes runs-tide-sweep {
+  from { transform: translateX(-140%); }
+  to { transform: translateX(140%); }
+}
+
+/* 69f. States: empty/guidance offers the one next action; a failure stays on
+   the view that failed, in its own non-coral tone, with Retry beside it. */
+.runs-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--bg) 65%, transparent);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.runs-hint span { min-width: 0; }
+#train-error:not(:empty):not(:has(.train-error)) {
+  padding: 10px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--bg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#train-error .train-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger-fill) 45%, transparent);
+  border-left: 3px solid var(--danger-fill);
+  border-radius: var(--radius-md);
+  background-color: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+html[data-theme] #runs-job-panel .error-card { border-left: 3px solid var(--danger-fill); }
+
+@media (prefers-reduced-motion: reduce) {
+  .meter--live > i::after { animation: none; transform: translateX(-140%); }
+}
+html.reduce-motion .meter--live > i::after { animation: none; transform: translateX(-140%); }
+
+/* --- 70. Rollout pass on the remaining screens (owner OK, 2026-12-30) -----
+   Section 69's rules applied to shared components: tabular right-aligned
+   values, one error treatment, live glint on download progress. Tokens only. */
+
+/* 70a. Numbers hold still and sit flush right in key/value rows and size
+   cells; keys stay muted on the left (Stripe's table rule). */
+html[data-theme] .storage-size,
+html[data-theme] .model-facts span,
+html[data-theme] .metric .row span:last-child { font-variant-numeric: tabular-nums; }
+html[data-theme] .metric .row span:first-child { color: var(--muted); }
+html[data-theme] .metric .row span:last-child { color: var(--text); font-weight: 500; }
+@media (min-width: 769px) {
+  html[data-theme] .library-row > .num,
+  html[data-theme] .storage-size,
+  html[data-theme] .project-detail-row > .num { text-align: right; }
+}
+@media (max-width: 768px) {
+  html[data-theme] .storage-size,
+  html[data-theme] .project-detail-row > .num { text-align: left; }
+}
+
+/* 70b. One error treatment everywhere: neutral block, danger left rule,
+   static — never animated, never the coral accent. */
+html[data-theme] .error-card { border-left: 3px solid var(--danger-fill); }
+
+/* ============================================================================
+   71. Tideglass — clean-instrument proportion + motion pass (2026-12-31)
+
+   Brief (owner): the app should feel cool, clean and smooth — a specific,
+   senior-designed product rather than a stack of cards. This layer:
+   - re-proportions the page head (smaller screen title, kicker dash, one
+     quiet hairline) and the card title scale;
+   - replaces the three overlapping entrance systems with one choreographed
+     stagger driven by motion.js (`.ts-rise` + `--i`);
+   - adds the travelling segmented thumb, spring controls, tactile buttons
+     and rows, and refined dialog/toast/empty/choose states;
+   - fixes the sparse-screen composition (Guided measure, Data import width).
+
+   Append-only. Colour comes from tokens / color-mix only. Every motion rule
+   is transform/opacity and is disabled under Reduce motion.
+   ============================================================================ */
+
+/* --- 71.0 One entrance system ----------------------------------------------
+   The frozen `.page` enter keyframe and the section-62m card stagger both
+   fired on every innerHTML replacement (and nested cards too). Motion.js
+   arms only the top-level blocks of each fresh `.page`, so retire the old
+   systems here. */
+html[data-theme] .page { animation: none; }
+html[data-theme] .page .card { animation: none; }
+
+@keyframes ts71-rise {
+  from { opacity: 0; transform: translate3d(0, var(--rise-distance), 0) scale(0.992); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+/* Double class keeps specificity above the legacy nth-child delay rules. */
+html[data-theme] .page .ts-rise.ts-rise {
+  animation-name: ts71-rise;
+  animation-duration: var(--dur-enter);
+  animation-timing-function: var(--ease-out-expo);
+  animation-fill-mode: both;
+  animation-delay: calc(26ms + var(--i, 0) * var(--stagger-step));
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .page .ts-rise.ts-rise { animation: none; opacity: 1; transform: none; }
+}
+html.reduce-motion .page .ts-rise.ts-rise { animation: none !important; opacity: 1 !important; transform: none !important; }
+
+/* --- 71.1 Page head: instrument scale, not editorial scale ---------------- */
+html[data-theme] .page-head--compact {
+  padding: 0 2px 16px;
+  margin-bottom: 22px;
+}
+html[data-theme] .page-head--compact .page-head-main { min-width: 0; }
+html[data-theme] .page-head--compact h1 {
+  margin: 0;
+  font-size: clamp(23px, 1.85vw, 27px);
+  line-height: 1.14;
+  font-weight: 600;
+  letter-spacing: -0.028em;
+}
+html[data-theme] .page-head-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+}
+html[data-theme] .page-head-eyebrow::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.9;
+}
+/* One quiet full-width hairline; the old 64px accent segment read as a stray
+   underline under the title. */
+html[data-theme] .page-head--compact::after {
+  background: var(--hairline);
+  height: 1px;
+}
+html[data-theme] .page-head-side { gap: 10px; }
+@media (max-width: 768px) {
+  html[data-theme] .page-head--compact { margin-bottom: 18px; padding-bottom: 14px; }
+}
+
+/* Card titles step down to the section tier so the scale is
+   27 page / 18 card / 14 body / 12 caption. */
+html[data-theme] .card h2,
+html[data-theme] .card-head h2 {
+  font-size: var(--text-section);
+  line-height: 25px;
+  letter-spacing: -0.018em;
+}
+html[data-theme] .card-head { margin-bottom: 14px; }
+
+/* --- 71.2 Navigation: one indicator (the sliding pill) -------------------- */
+/* Section 69e added a second accent underline inside the active item; the
+   travelling .nav-pill already carries selection. */
+html[data-theme] .nav-item.active::after { display: none; }
+html[data-theme] .nav-item { gap: 6px; padding-top: 9px; padding-bottom: 8px; }
+html[data-theme] .nav-item span { font-size: 12px; letter-spacing: 0.005em; }
+html[data-theme] .nav-item svg {
+  width: 21px;
+  height: 21px;
+  transition: transform var(--dur-base) var(--ease-spring);
+}
+@media (hover: hover) {
+  html[data-theme] .nav-item:hover svg { transform: translateY(-1px) scale(1.07); }
+  html[data-theme] .nav-item:active svg { transform: scale(0.92); }
+}
+html[data-theme] .nav-pill.is-ready {
+  transition:
+    transform 400ms var(--ease-spring),
+    height 400ms var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+html[data-theme] .brand .logo-mark { transition: transform 420ms var(--ease-spring); }
+@media (hover: hover) {
+  html[data-theme] .brand:hover .logo-mark { transform: rotate(-4deg) scale(1.05); }
+}
+
+/* Retire the section-59 sibling blur/scale gimmick: hover states stay on the
+   hovered element only, which reads cleaner next to the sliding thumb. The
+   selector is repeated verbatim (later source, equal specificity) to win. */
+html[data-theme] :where(.segmented, .segmented-control, .example-tabs, .sidebar, .menu) > :is(.segmented-item, .example-tab, .nav-item, .menu-item, .segmented-control > button):not(:hover):not(:focus-visible):not([aria-pressed="true"]):not(.active):not(:disabled) {
+  filter: none;
+  transform: none;
+  opacity: 1;
+}
+
+/* --- 71.3 Buttons: tactile, premium, restrained --------------------------- */
+html[data-theme] .button {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    filter var(--dur-fast) var(--ease-standard),
+    transform 150ms var(--ease-spring);
+}
+@media (hover: hover) {
+  html[data-theme] .button:not(:disabled):hover { transform: translateY(-1px); }
+  html[data-theme] .button.primary:not(:disabled):hover,
+  html[data-theme] .button.btn-primary:not(:disabled):hover {
+    transform: translateY(-1px);
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--mask-white) 16%, transparent) inset,
+      0 10px 26px -10px color-mix(in srgb, var(--accent) 68%, transparent);
+  }
+  html[data-theme] .button.ghost:not(:disabled):hover,
+  html[data-theme] .button.btn-ghost:not(:disabled):hover { transform: translateY(-1px); }
+}
+html[data-theme] .button:not(:disabled):active { transform: translateY(0) scale(0.97); }
+html[data-theme] .button.icon-btn:active { transform: scale(0.9); }
+
+/* --- 71.4 Sliding segmented thumb (motion.js positions it) ----------------- */
+html[data-theme] .segmented,
+html[data-theme] .segmented-control { position: relative; }
+.seg-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-btn-inner);
+  background-color: var(--raised);
+  background-image: var(--card-sheen);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--bg) 55%, transparent),
+    0 1px 0 var(--hairline) inset;
+  opacity: 0;
+  transition:
+    transform 360ms var(--ease-spring),
+    width 360ms var(--ease-spring),
+    height 360ms var(--ease-spring),
+    opacity var(--dur-fast) var(--ease-standard);
+  will-change: transform;
+}
+.seg-thumb--instant { transition: none !important; }
+html[data-theme] .segmented.seg-ready > button,
+html[data-theme] .segmented-control.seg-ready > button {
+  position: relative;
+  z-index: 1;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+html[data-theme] .segmented.seg-ready > button.active,
+html[data-theme] .segmented.seg-ready > button[aria-pressed="true"],
+html[data-theme] .segmented-control.seg-ready > button[aria-pressed="true"] {
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seg-thumb { transition: none; }
+}
+html.reduce-motion .seg-thumb { transition: none !important; }
+
+/* --- 71.5 Rows and choice tiles respond like instruments ------------------ */
+html[data-theme] .model-item,
+html[data-theme] .library-card,
+html[data-theme] .project-row,
+html[data-theme] .data-row,
+html[data-theme] .run-row {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+@media (hover: hover) {
+  html[data-theme] .model-item:hover { border-color: var(--hairline-strong); }
+  html[data-theme] .library-card:hover { transform: translateY(-1px); }
+}
+html[data-theme] .goal-option,
+html[data-theme] .dataset-choice,
+html[data-theme] .example-tab,
+html[data-theme] .eval-hist-item,
+html[data-theme] .menu-item,
+html[data-theme] .step {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    transform 150ms var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+@media (hover: hover) {
+  html[data-theme] .goal-option:hover,
+  html[data-theme] .dataset-choice:hover,
+  html[data-theme] .example-tab:hover,
+  html[data-theme] .eval-hist-item:hover { transform: translateY(-1px); }
+}
+html[data-theme] .goal-option:active,
+html[data-theme] .dataset-choice:active,
+html[data-theme] .example-tab:active,
+html[data-theme] .eval-hist-item:active { transform: scale(0.985); }
+
+/* Spring switch knob. */
+html[data-theme] .toggle i { transition: transform 300ms var(--ease-spring), background-color var(--dur-fast) var(--ease-standard); }
+
+/* Meters glide to new values instead of stepping. */
+html[data-theme] .meter > i { transition: width 600ms var(--ease-out-expo); }
+
+/* --- 71.6 Focus visibility for every custom control ----------------------- */
+html[data-theme] :is(
+  .button, .nav-item, .menu-item, .segmented-item, .step, .model-item,
+  .library-card, .eval-hist-item, .goal-option, .dataset-choice,
+  .example-tab, .icon-btn, .theme-switch, .toggle, .fit-rung
+):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* The dropzone already draws a 3px tide-glow ring on focus/drag. */
+html[data-theme] .dz:focus-visible { outline: none; }
+
+/* --- 71.7 Overlays: dialog, toast ----------------------------------------- */
+@keyframes ts71-dialog {
+  from { opacity: 0; transform: translateY(16px) scale(0.965); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ts71-backdrop { from { opacity: 0; } to { opacity: 1; } }
+html[data-theme] dialog.modal[open] {
+  animation: ts71-dialog 440ms var(--ease-out-expo) both;
+}
+html[data-theme] dialog.modal::backdrop {
+  animation: ts71-backdrop 240ms var(--ease-standard) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] dialog.modal[open],
+  html[data-theme] dialog.modal::backdrop { animation: none; }
+}
+
+html[data-theme] .toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 14px;
+  transition:
+    opacity var(--dur-base) var(--ease-out-expo),
+    transform 380ms var(--ease-spring);
+}
+html[data-theme] .toast::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html[data-theme] .toast.show { transform: translateY(0) scale(1); }
+html[data-theme] .toast:not(.show) { transform: translateY(14px) scale(0.97); }
+
+/* --- 71.8 Empty states: title + one action, balanced ---------------------- */
+html[data-theme] .empty-state {
+  min-height: 220px;
+  padding: 34px 24px;
+}
+html[data-theme] .empty-state > div { padding-top: 52px; }
+html[data-theme] .empty-state h3 { margin: 0; }
+html[data-theme] .empty-state p:empty { display: none; }
+html[data-theme] .empty-state .button { margin-top: 18px; }
+
+/* --- 71.9 Evaluation choose state + honest ghost lanes -------------------- */
+html[data-theme] .eval-choose {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 20px 0 2px;
+}
+html[data-theme] .eval-choose-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  color: var(--accent-text);
+}
+html[data-theme] .eval-choose-mark svg { width: 19px; height: 19px; }
+html[data-theme] .eval-choose-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--text);
+}
+html[data-theme] .eval-lanes--ghost { margin-top: 14px; }
+html[data-theme] .eval-lanes--ghost .eval-lane {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+}
+html[data-theme] .eval-lane-ghost {
+  display: grid;
+  place-items: center;
+  min-height: 158px;
+  padding: 28px 18px;
+  text-align: center;
+}
+
+/* --- 71.10 Guided: a focused wizard column, not a stretched form --------- */
+@media (min-width: 1100px) {
+  html[data-theme] .guided-page {
+    max-width: 980px;
+    width: 100%;
+    margin-inline: auto;
+  }
+}
+/* The verdict card is a flex column; its CTA must not stretch edge to edge. */
+html[data-theme] .message-screen > .button,
+html[data-theme] .message-screen > .big-action { align-self: flex-start; }
+html[data-theme] .guided-page .big-action { min-width: 260px; }
+html[data-theme] .guided-page .steps.guided-steps { margin-bottom: 4px; }
+
+/* --- 71.11 Models bare toolbar: one compact inline control row ----------- */
+html[data-theme] .models-head--bare {
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: 18px;
+}
+html[data-theme] .models-head--bare .field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px 12px;
+  margin: 0;
+}
+html[data-theme] .models-head--bare .field label { margin: 0; white-space: nowrap; }
+html[data-theme] .models-head--bare .field select { width: 232px; min-width: 0; }
+@media (max-width: 768px) {
+  html[data-theme] .models-head--bare .field select { width: 100%; }
+}
+
+/* First-run Data: the one task gets a generous drop surface that fills the
+   fold instead of floating as a thin bar over a void. */
+html[data-theme] .import-card--first .dz { min-height: 184px; }
+html[data-theme] .import-card--first .dz-ico { width: 46px; height: 46px; }
+html[data-theme] .import-card--first .dz-ico svg { width: 23px; height: 23px; }
+@media (max-height: 800px) {
+  html[data-theme] .import-card--first .dz { min-height: 150px; }
+}
+
+/* --- 71.12 Settings density ------------------------------------------------ */
+html[data-theme] .setting-row { padding-top: 13px; padding-bottom: 13px; }
+html[data-theme] .settings-card .card-head { margin-bottom: 10px; }
+html[data-theme] .settings-actions { align-items: center; }
+
+/* --- 71.13 Data drop surface: calmer proportions -------------------------- */
+html[data-theme] .dz { min-height: 104px; }
+@media (max-width: 768px) {
+  html[data-theme] .dz { flex-direction: column; align-items: flex-start; gap: 14px; }
+  html[data-theme] .dz-cta { align-self: stretch; justify-content: center; }
+}
+
+/* --- 71.14 Reduced motion: no travel anywhere in this layer -------------- */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .button,
+  html[data-theme] .nav-item svg,
+  html[data-theme] .brand .logo-mark,
+  html[data-theme] .goal-option,
+  html[data-theme] .dataset-choice,
+  html[data-theme] .example-tab,
+  html[data-theme] .eval-hist-item,
+  html[data-theme] .menu-item,
+  html[data-theme] .step,
+  html[data-theme] .library-card,
+  html[data-theme] .meter > i,
+  html[data-theme] .toggle i,
+  html[data-theme] .toast,
+  html[data-theme] .nav-pill.is-ready { transition: none !important; }
+  html[data-theme] .button:hover,
+  html[data-theme] .button:active,
+  html[data-theme] .goal-option:hover,
+  html[data-theme] .eval-hist-item:hover,
+  html[data-theme] .library-card:hover { transform: none !important; }
+}
+html.reduce-motion .button,
+html.reduce-motion .nav-item svg,
+html.reduce-motion .brand .logo-mark,
+html.reduce-motion .goal-option,
+html.reduce-motion .dataset-choice,
+html.reduce-motion .example-tab,
+html.reduce-motion .eval-hist-item,
+html.reduce-motion .menu-item,
+html.reduce-motion .step,
+html.reduce-motion .library-card,
+html.reduce-motion .meter > i,
+html.reduce-motion .toggle i,
+html.reduce-motion .toast,
+html.reduce-motion .nav-pill.is-ready { transition: none !important; }
+html.reduce-motion .button:hover,
+html.reduce-motion .button:active,
+html.reduce-motion .goal-option:hover,
+html.reduce-motion .eval-hist-item:hover,
+html.reduce-motion .library-card:hover { transform: none !important; }
+
+/* ============================================================================
+   72. Geometry & alignment pass — one frame, one grid, one rhythm (2026-12-31)
+
+   Audit of the 8 screens at 1366x768 found the "messy" feeling came from
+   geometry, not colour:
+   - .grid/.page-grid carried align-items:start, so cards in one row ended at
+     different heights and the page dissolved into floating boxes over void;
+   - sparse task cards (Data import, Evaluate) ended at ~60% of the fold;
+   - the Data dropzone was a centred cluster of unrelated items;
+   - Models' fit column was a fixed 128px that wrapped the reason into ragged
+     two-line stacks and the toolbar had no left anchor;
+   - Library metadata (status + long path) lived in an auto column that pushed
+     the size away from its row;
+   - the Guided verdict <h1 class="simple-verdict"> had no size and rendered at
+     the UA h1 scale, competing with the page title;
+   - Runs showed a redundant single "Train" step pill above the status row.
+
+   This section is append-only and token-only (no raw colour). It changes
+   layout geometry; contracts, ids, actions and copy hooks are untouched.
+   ============================================================================ */
+
+/* --- 72.0 The grid shares one bottom edge per row -------------------------- */
+html[data-theme] .grid,
+html[data-theme] .page-grid { align-items: stretch; }
+/* The Runs detail rail stays content-height next to the tall job console. */
+html[data-theme] .runs-details { align-self: start; }
+
+/* --- 72.1 Card header rhythm: label -> title -> content on one scale ------- */
+html[data-theme] .card-head { margin-bottom: 16px; }
+html[data-theme] .card-head .label { margin-bottom: 3px; }
+html[data-theme] .card-head h2,
+html[data-theme] .card-head h3 { margin: 0; }
+html[data-theme] .card h2 { text-wrap: balance; }
+
+/* --- 72.2 Sparse task cards own the fold instead of floating over it ------- */
+html[data-theme] .import-card--first,
+html[data-theme] .eval-card {
+  min-height: clamp(440px, calc(100svh - 208px), 640px);
+}
+html[data-theme] .import-card { display: flex; flex-direction: column; }
+html[data-theme] .import-card .dz { flex: 1 0 auto; }
+html[data-theme] .import-card > .details { margin-top: auto; padding-top: 18px; }
+
+/* --- 72.3 Data drop surface: icon | contract | action on one baseline ------ */
+html[data-theme] .dz {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 20px;
+  row-gap: 8px;
+  min-height: 172px;
+  padding: 26px 28px;
+  text-align: left;
+}
+html[data-theme] .dz-ico { width: 48px; height: 48px; }
+html[data-theme] .dz-ico svg { width: 23px; height: 23px; }
+html[data-theme] .dz-text { max-width: 58ch; }
+html[data-theme] .dz-cta { justify-self: end; }
+@media (max-width: 768px) {
+  html[data-theme] .dz {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    min-height: 0;
+    padding: 20px;
+  }
+  html[data-theme] .dz-cta { align-self: stretch; justify-content: center; }
+}
+
+/* --- 72.4 Models: anchored toolbar + aligned row columns ------------------ */
+html[data-theme] .models-head--bare {
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px 20px;
+  flex-wrap: wrap;
+}
+html[data-theme] .models-title-copy { min-width: 0; }
+html[data-theme] .models-title-copy .label { margin-bottom: 2px; }
+html[data-theme] .models-head--bare .field { flex: none; }
+html[data-theme] .model-list { margin-top: 6px; }
+html[data-theme] .model-item {
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 182px) minmax(118px, auto);
+  column-gap: 20px;
+  padding: 15px 16px;
+}
+html[data-theme] .model-fit { justify-self: end; align-items: flex-start; }
+html[data-theme] .model-act { justify-self: end; justify-content: flex-end; }
+html[data-theme] .model-item--rec { margin: 0; border-radius: 14px; }
+html[data-theme] .models-card > .meta {
+  margin: 16px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+@media (max-width: 1100px) {
+  html[data-theme] .model-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 10px;
+  }
+  html[data-theme] .model-fit { grid-column: 1; justify-self: start; }
+  html[data-theme] .model-act { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+}
+
+/* --- 72.5 Runs: one status row, bounded chart, no duplicate step pill ------ */
+html[data-theme] #runs-job-panel { display: flex; flex-direction: column; }
+html[data-theme] #runs-job-panel .steps-single { display: none; }
+html[data-theme] .runs-eyebrow { display: block; margin: 2px 0 8px; }
+html[data-theme] #runs-job-panel > .row:not(.meta) {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+html[data-theme] #runs-job-panel .chart-wrap { margin-top: 6px; }
+html[data-theme] #runs-job-panel .chart { max-height: 232px; }
+
+/* --- 72.6 Evaluation: lanes hold a real minimum height --------------------- */
+html[data-theme] .eval-card { display: flex; flex-direction: column; }
+html[data-theme] .eval-lane { min-height: 228px; }
+html[data-theme] .eval-card .field { max-width: 520px; }
+
+/* --- 72.7 Library rows: title line + metadata line, path truncates -------- */
+html[data-theme] .library-card {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "title size action"
+    "meta  meta meta";
+  row-gap: 10px;
+  padding: 16px 18px;
+}
+html[data-theme] .library-card > div:nth-child(1) { grid-area: title; min-width: 0; }
+html[data-theme] .library-card > div:nth-child(2) { grid-area: size; align-self: center; }
+html[data-theme] .library-card > div:nth-child(3) {
+  grid-area: meta;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+html[data-theme] .library-card > div:nth-child(3) .meta {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+}
+html[data-theme] .library-card > :last-child { grid-area: action; align-self: center; }
+html[data-theme] .library-card .file-path {
+  display: block;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 900px) {
+  html[data-theme] .library-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title action"
+      "meta  meta";
+  }
+  html[data-theme] .library-card > div:nth-child(2) { display: none; }
+  html[data-theme] .library-card > :last-child { grid-column: 2; grid-row: 1; }
+}
+
+/* --- 72.8 Settings: cards are columns; actions anchor to the bottom -------- */
+html[data-theme] .settings-card { display: flex; flex-direction: column; }
+html[data-theme] .settings-list { display: flex; flex-direction: column; }
+html[data-theme] .setting-row { min-height: 56px; padding-block: 14px; }
+html[data-theme] .settings-card > .settings-actions {
+  margin-top: auto;
+  padding-top: 18px;
+}
+
+/* --- 72.9 Guided verdict: a card sentence, not a second page title --------- */
+html[data-theme] .simple-verdict {
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  font-size: 19px;
+  line-height: 1.38;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+html[data-theme] .simple-verdict .light-dot { flex: none; width: 12px; height: 12px; }
+html[data-theme] .message-screen > p { max-width: 62ch; }
+
+/* --- 72.10 Selection + small alignment details ---------------------------- */
+html[data-theme] ::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+html[data-theme] .page-head-actions,
+html[data-theme] .page-head-side { flex-wrap: wrap; }
+@media (max-width: 768px) {
+  html[data-theme] .page-head-actions .button,
+  html[data-theme] .page-head-side .button { flex: 1 1 auto; }
+}
+
+/* ============================================================================
+   73. "Your computer" — minimal instrument spec sheet (2027-01-01).
+
+   The same #machine-card renders on Projects (right rail), Runs (the New-run
+   column) and Guided (the computer step). The previous pass stacked a boxed
+   verdict, a two-line caption, a tick gauge per spec, a boxed fit list and a
+   full-width action: several cards inside one card, and the ceiling tag
+   stretched into something that looked like an empty progress bar.
+
+   References this pass: the Plugged hardware-inspector spec ("answer first",
+   28-30px rows, one line per fact with ellipsis + tooltip, quiet greyscale
+   chrome, status never colour alone); Linear/Vercel usage panels (label left,
+   tabular value right, one hairline per row); Rauno Freiberg's terse-card
+   note (fewer rows, information tight and terse); and the dark-tech
+   fine-border discipline (1px hairlines, tonal inner fills, one accent).
+
+   Shape now: quiet eyebrow title + a header re-check icon, one verdict line
+   with a tone dot (the plain-language verdict_copy stays in the DOM for
+   assistive tech but is visually hidden), a GPU identity row, three hairline
+   key/value rows, a two-column fit table with a compact ceiling tag, and a
+   quiet details disclosure. CTL-MC-01 hooks/classes are preserved.
+   ============================================================================ */
+
+/* --- 73.0 Frame ------------------------------------------------------------ */
+html[data-theme] #machine-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 20px 20px 14px;
+}
+
+/* --- 73.1 Header: eyebrow title + quiet re-check icon --------------------- */
+html[data-theme] #machine-card .machine-head {
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+html[data-theme] #machine-card .machine-head h2 {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+html[data-theme] #machine-card .machine-head .icon-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: transparent;
+}
+html[data-theme] #machine-card .machine-head .icon-btn .btn-icon { width: 15px; height: 15px; }
+html[data-theme] #machine-card .machine-head .icon-btn:hover {
+  color: var(--text);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* --- 73.2 Verdict: one line, tone dot, no box ----------------------------- */
+html[data-theme] #machine-card .verdict {
+  position: static;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+}
+html[data-theme] #machine-card .verdict > div {
+  position: static;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+html[data-theme] #machine-card .verdict > div::before {
+  position: static;
+  top: auto;
+  left: auto;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+}
+html[data-theme] #machine-card .verdict .bright,
+html[data-theme] #machine-card .verdict h1.bright {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.022em;
+  color: var(--text);
+  text-wrap: balance;
+}
+/* The plain-language explanation is kept for screen readers + the CTL-MC-01
+   contract, but removed from the visual design (owner: no captions). */
+html[data-theme] #machine-card .verdict-copy {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- 73.3 GPU identity: glyph + one truncated name ------------------------ */
+html[data-theme] #machine-card .spec-identity {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0 0 2px;
+}
+html[data-theme] #machine-card .machine-gpu-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--muted);
+}
+html[data-theme] #machine-card .machine-gpu-glyph .btn-icon { width: 16px; height: 16px; }
+html[data-theme] #machine-card .spec-identity .spec-name {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- 73.4 Spec rows: label left, tabular value right, hairline rows ------ */
+html[data-theme] #machine-card .spec-tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 10px 0 0;
+  border-top: 1px solid var(--hairline);
+}
+html[data-theme] #machine-card .spec-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+html[data-theme] #machine-card .spec-tile:last-child { border-bottom: 0; }
+html[data-theme] #machine-card .spec-key {
+  flex: none;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme] #machine-card .spec-value {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+html[data-theme] #machine-card .spec-unit {
+  margin: 0;
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0;
+  color: var(--muted);
+}
+html[data-theme] #machine-card .spec-value--text {
+  font-size: 12.5px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+/* --- 73.5 Fit table: quiet column heads, precise rungs, compact tag ------- */
+html[data-theme] #machine-card .fit-block {
+  margin: 14px 0 0;
+  padding-top: 13px;
+  border-top: 1px solid var(--hairline);
+}
+html[data-theme] #machine-card .fit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 8px 5px;
+}
+html[data-theme] #machine-card .fit-head .label {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+html[data-theme] #machine-card .fit-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+html[data-theme] #machine-card .fit-rung {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+html[data-theme] #machine-card .fit-rung::before { display: none; }
+html[data-theme] #machine-card .fit-dot {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: center;
+  width: 7px;
+  height: 7px;
+}
+html[data-theme] #machine-card .fit-name {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme] #machine-card .fit-status {
+  grid-column: 3;
+  grid-row: 1;
+  font-size: 11.5px;
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+html[data-theme] #machine-card .fit-rung--ceiling {
+  padding-bottom: 8px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+html[data-theme] #machine-card .fit-ceiling {
+  grid-column: 2;
+  grid-row: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  width: auto;
+  flex-basis: auto;
+  margin: 5px 0 0;
+  padding: 2px 8px 2px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent-text);
+  font-size: 9.5px;
+  line-height: 15px;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+html[data-theme] #machine-card .fit-ceiling .btn-icon { width: 10px; height: 10px; flex: none; }
+html[data-theme] #machine-card .fit-message {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* --- 73.6 Warnings + promoted runtime panel ------------------------------- */
+html[data-theme] #machine-card .machine-warning {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--tint-warning);
+  color: var(--warning-text);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+html[data-theme] #machine-card .machine-warning:empty { display: none; }
+html[data-theme] #machine-card .machine-runtime { margin-top: 12px; }
+html[data-theme] #machine-card .machine-runtime #runtime-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 42%, transparent);
+}
+
+/* --- 73.7 Guided wizard action slot --------------------------------------- */
+html[data-theme] #machine-card .machine-primary-action { margin-top: 14px; }
+html[data-theme] #machine-card .machine-primary-action .big-action {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  min-height: 46px;
+}
+html[data-theme] #machine-card .guided-computer-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--tint-warning);
+  color: var(--warning-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* --- 73.8 Details disclosure --------------------------------------------- */
+html[data-theme] #machine-card .machine-details-row {
+  display: flex;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+html[data-theme] #machine-card .machine-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px 0 6px;
+  margin: 0 0 0 -6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+}
+html[data-theme] #machine-card .machine-details-toggle .btn-icon {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--dur-fast, 140ms) var(--ease-standard);
+}
+html[data-theme] #machine-card .machine-details-toggle[aria-expanded="true"] .btn-icon { transform: rotate(180deg); }
+html[data-theme] #machine-card .machine-details-toggle:hover {
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+html[data-theme] #machine-card .machine-details-body {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
+html[data-theme] #machine-card .machine-details-body[hidden] { display: none; }
+html[data-theme] #machine-card .machine-details-body .metric { margin: 8px 0; }
+html[data-theme] #machine-card .machine-details-body .meta { font-size: 11.5px; line-height: 1.5; }
+
+/* Transient checking / error paragraph inside the card. */
+html[data-theme] #machine-card > .muted {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 2px;
+}
+
+/* --- 73.9 Placement: Runs rail stays content-height; Guided is a column --- */
+html[data-theme] .grid > #machine-card { align-self: start; }
+
+html[data-theme] .guided-computer {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 560px;
+  min-width: 0;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+}
+html[data-theme] .guided-computer #machine-card { padding: 22px 22px 16px; }
+html[data-theme] .guided-computer .machine-primary-action { margin-top: 16px; }
+html[data-theme] .guided-computer .machine-primary-action .big-action {
+  min-height: 48px;
+  font-size: 15px;
+}
+html[data-theme] .guided-runtime-title {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.022em;
+}
+html[data-theme] .guided-runtime .machine-tech-details { margin-top: 12px; }
+
+/* ============================================================================
+   74. Button-row consistency (2027-01-01)
+
+   One rule for every action cluster, distilled from the Vercel/Geist,
+   Atlassian, Material 3 and Apple HIG button guidance:
+   - buttons that share a row share one size, one radius and one 8px gap;
+   - one emphasis per cluster (primary forward action / danger confirm),
+     companions stay quiet (secondary / ghost);
+   - dialog footers read  Cancel -> alternative -> confirm, right aligned;
+   - mutually-exclusive choices are segmented controls, never two buttons
+     with swapped fills.
+   This section is layout/alignment only. Variant colours stay owned by
+   sections 53b and 62e; no new colour literals live here.
+   ========================================================================== */
+
+/* 74.1 Legacy .row pattern: the trailing span/div that directly holds
+   buttons becomes a right-aligned, wrapping button group. */
+html[data-theme] .row > span:has(> .button),
+html[data-theme] .row > div:has(> .button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+html[data-theme] .row > .button { flex: 0 0 auto; }
+
+/* 74.2 Named clusters used by the screens. */
+html[data-theme] .runs-controls,
+html[data-theme] .cta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+html[data-theme] .runs-controls { justify-content: flex-end; }
+html[data-theme] .cta-row { gap: 12px; margin-top: 16px; }
+html[data-theme] .cta-row .button { flex: 0 0 auto; }
+html[data-theme] .cta-row .big-action { margin-top: 0; }
+
+/* 74.3 Dialog footers: one right-aligned rhythm; buttons never stretch. */
+html[data-theme] .modal-actions { align-items: center; gap: 8px; }
+html[data-theme] .modal-actions .button { flex: 0 0 auto; }
+
+/* 74.4 Settings + first-run action rows keep an even rhythm. */
+html[data-theme] .settings-actions { gap: 8px; }
+html[data-theme] .first-run-actions .button { flex: 0 0 auto; }
+
+/* 74.5 Project banner actions form one quiet, even cluster. */
+html[data-theme] .project-banner > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 74.6 Inline export status: pill, path and row action wrap as one line. */
+html[data-theme] [data-export-panel] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+html[data-theme] [data-export-panel] .meta { min-width: 0; }
+html[data-theme] [data-export-panel] .button { flex: 0 0 auto; }
+
+/* 74.7 Narrow windows: dialog and CTA groups stack full-width, in order. */
+@media (max-width: 560px) {
+  html[data-theme] .modal-actions { flex-direction: column; align-items: stretch; }
+  html[data-theme] .modal-actions .button { width: 100%; }
+  html[data-theme] .cta-row { flex-direction: column; align-items: stretch; }
+  html[data-theme] .cta-row .button { width: 100%; }
+  html[data-theme] .first-run-actions { flex-direction: column; align-items: stretch; }
+  html[data-theme] .first-run-actions-main { margin-left: 0; }
+  html[data-theme] .first-run-actions .button { width: 100%; }
+}
+
+/* --- 72.11 Projects master/detail top-aligns ------------------------------ */
+/* The "Your computer" rail is denser and taller than the project list;
+   stretching the list card centred its empty state below the 768px fold and
+   collided with the CSS-drawn empty mark. The pair top-aligns instead. */
+html[data-theme] .projects-layout { align-items: start; }
+html[data-theme] .projects-card .project-list { margin-top: 4px; }
+
+/* ============================================================================
+   75. Sidebar hover rail (2027-01-01) — ported from the Magic UI /
+   Aceternity collapsible sidebar, adapted to the classic-script stack.
+
+   At rest the desktop rail is a 64px icon column (labels collapsed). While
+   the pointer or keyboard focus is inside it, app.js adds .sidebar-expanded
+   to <html>, the rail opens to 240px, every item lays out as an icon + label
+   row, and the label fades in. The grid column and the rail width animate
+   together, so the content pane glides over instead of snapping. app.js
+   re-measures the sliding nav pill on open/close because row heights change.
+
+   Same section: remove the section-59 sibling blur from the sidebar only.
+   Section 59's :has() selector computes to (0,8,2) and the section-71
+   retirement attempt sits at (0,7,2), so it loses — that is why nav items
+   still blurred each other on hover. The rule below adds .workspace plus the
+   same five :not()s to reach (0,9,1), wins for .sidebar > .nav-item only,
+   and leaves the blur that menus and segmented controls still use untouched.
+
+   Desktop only (min-width: 769px): below that the sidebar is the approved
+   horizontal bottom bar and keeps its labels. No new colour literals.
+   ============================================================================ */
+
+/* 75.1 The sibling blur never applies to nav-rail items (any width). */
+html[data-theme] .workspace .sidebar > .nav-item:not(:hover):not(:focus-visible):not(.active):not([aria-pressed="true"]):not(:disabled) {
+  filter: none;
+  transform: none;
+  opacity: 1;
+}
+
+@media (min-width: 769px) {
+  /* 75.2 Rest: a 64px icon rail; labels collapsed away. */
+  html[data-theme] .workspace {
+    grid-template-columns: 64px minmax(0, 1fr);
+    transition: grid-template-columns var(--motion-slow) var(--ease-standard);
+  }
+  html[data-theme] .sidebar {
+    width: 64px;
+    padding-left: 8px;
+    padding-right: 8px;
+    transition: width var(--motion-slow) var(--ease-standard), padding-left var(--motion-slow) var(--ease-standard), padding-right var(--motion-slow) var(--ease-standard);
+  }
+  /* Keep nav items as a stable flex row in both states so icons never jump.
+     Labels stay in the DOM but collapse to zero width/opacity (no display
+     toggling, no animation replay on tab switch). */
+  html[data-theme] .sidebar .nav-item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+    padding-left: 12px;
+    padding-right: 12px;
+    overflow: hidden;
+    transition: padding-left var(--motion-slow) var(--ease-standard), padding-right var(--motion-slow) var(--ease-standard), gap var(--motion-slow) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+  }
+  html[data-theme] .sidebar .nav-item span {
+    display: inline-block;
+    flex: 0 0 0px;
+    width: 0;
+    min-width: 0;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 13px;
+    text-align: left;
+    transform: translateX(-4px);
+    transition: max-width var(--motion-slow) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), transform var(--motion-slow) var(--ease-standard), width var(--motion-slow) var(--ease-standard), flex-basis var(--motion-slow) var(--ease-standard);
+    pointer-events: none;
+  }
+  html[data-theme] .sidebar .nav-item svg { flex: 0 0 auto; }
+
+  /* 75.3 Open: .sidebar-expanded on <html>, set by app.js on
+     mouseenter/focusin, cleared on mouseleave/focusout. */
+  html[data-theme].sidebar-expanded .workspace { grid-template-columns: 240px minmax(0, 1fr); }
+  html[data-theme].sidebar-expanded .sidebar { width: 240px; }
+  html[data-theme].sidebar-expanded .sidebar .nav-item {
+    gap: 10px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  html[data-theme].sidebar-expanded .sidebar .nav-item span {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 160px;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+}
+
+/* 75.4 Motion preferences: the rail still opens, it just does not glide. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .workspace,
+  html[data-theme] .sidebar,
+  html[data-theme] .sidebar .nav-item,
+  html[data-theme] .sidebar .nav-item span { transition: none; }
+}
+html[data-theme].reduce-motion .workspace,
+html[data-theme].reduce-motion .sidebar,
+html[data-theme].reduce-motion .sidebar .nav-item,
+html[data-theme].reduce-motion .sidebar .nav-item span { transition: none; }
+
+/* 75. Dark hero background: flat palette neutral (owner 2027-01-01) — no
+   accent-tinted gradient; the canvas shader/wordmark provides the colour. */
+html[data-theme]:not([data-theme="light"]) .hero-wordmark-card,
+:root:not([data-theme="light"]) .hero-wordmark-card {
+  background-color: var(--bg);
+  background-image: none;
+}
+html[data-theme]:not([data-theme="light"]) .hero-wordmark-card::after,
+:root:not([data-theme="light"]) .hero-wordmark-card::after {
+  background: none;
+}

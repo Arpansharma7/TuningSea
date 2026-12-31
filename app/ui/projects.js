@@ -251,14 +251,14 @@ window.TS = window.TS || {};
       <div class="project-row-main">
         <div class="project-row-head">
           <button type="button" class="project-name-link" data-action="project-open:${project.id}" title="Open project details">${esc(project.name)}</button>
-          ${archived ? h.statusPill(P().segmentArchived || 'Archived', 'neutral') : ''}
-          ${isActive ? h.statusPill(P().activeBadge || 'Active', 'accent') : h.statusPill(info.label, info.tone)}
+          ${archived ? h.statusPill(P().segmentArchived || 'Archived', 'neutral', { glyph: '■' }) : ''}
+          ${isActive ? h.statusPill(P().activeBadge || 'Active', 'accent', { glyph: '▶' }) : h.statusPill(info.label, info.tone, { glyph: '●' })}
         </div>
         <div class="project-row-meta meta">${meta}</div>
         ${h.stepper(info.steps, { className: 'project-stepper', label: `${project.name} progress` })}
       </div>
       <div class="project-row-actions">
-        ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'secondary', archived)}
+        ${h.button('Start tuning', `project-start-tuning:${project.id}`, 'secondary small', archived)}
         ${h.menu('More', moreItems, { ariaLabel: `More actions for ${project.name}` })}
       </div>
     </div>`;
@@ -308,13 +308,13 @@ window.TS = window.TS || {};
         ? `<div class="project-list">${rows.map(projectRowHtml).join('')}</div>`
         : `<p class="meta project-empty-search">No projects match "${h.esc(state.search)}".</p>`;
     } else if (state.segment === '1') {
-      body = h.emptyState(P().noArchivedTitle || 'Nothing archived', P().noArchivedBody || '');
+      body = h.emptyState(P().noArchivedTitle || 'Nothing archived', '');
     } else if (state.hasArchived) {
-      body = h.emptyState(P().noProjectsTitle || 'No projects yet', P().noActiveProjectsBody || '');
+      body = h.emptyState(P().noProjectsTitle || 'No projects yet', '');
     } else {
       body = h.emptyState(
         P().noProjectsTitle || 'No projects yet',
-        P().noProjectsBody || '',
+        '',
         h.button(P().newProject || 'New project', 'project-new', 'primary'),
       );
     }
@@ -343,19 +343,33 @@ window.TS = window.TS || {};
       evaluate: d.best_validation_pass_rate != null,
       export: Number(d.export_count || 0) > 0,
     }, String(d.latest_status || ''));
+    const RUN_VIEW = {
+      completed: ['Complete', 'success', '✓'],
+      failed: ['Failed', 'danger', '✕'],
+      running: ['Training', 'accent', '▶'],
+      starting: ['Starting', 'accent', '▶'],
+      stopping: ['Stopping', 'warning', '■'],
+      paused: ['Paused', 'neutral', '‖'],
+      interrupted: ['Interrupted', 'neutral', '‖'],
+      stopped: ['Stopped', 'neutral', '■'],
+    };
     const runs = (d.runs || []).map((r) => {
-      const tone = r.status === 'completed' ? 'success' : r.status === 'failed' ? 'danger' : 'neutral';
+      const view = RUN_VIEW[r.status] || [r.status || '—', 'neutral', '●'];
       return `<div class="project-detail-row">
         <div><div class="item-title">${h.runName && h.runName(r.id) ? `${esc(h.runName(r.id))} · ` : ''}Run #${esc(r.id)} · ${esc(r.repo_id || '—')}</div>
         <div class="meta">${esc(r.dataset_stem || '—')} · ${esc(fmtDate(r.started_at))}</div></div>
-        ${h.statusPill(r.status || '—', tone)}
+        ${h.statusPill(view[0], view[1], { glyph: view[2] })}
         ${h.button('View details', `project-run-open:${r.id}`, 'secondary small')}</div>`;
     }).join('');
-    const exports = (d.exports || []).map((e) => `<div class="project-detail-row">
+    const EXPORT_VIEW = { completed: ['Completed', 'success', '✓'], failed: ['Failed', 'danger', '✕'], cancelled: ['Canceled', 'neutral', '■'] };
+    const exports = (d.exports || []).map((e) => {
+      const view = EXPORT_VIEW[e.status] || [e.status || '—', 'accent', '▶'];
+      return `<div class="project-detail-row">
         <div><div class="item-title">${esc(e.kind || 'Export')} #${esc(e.id)}</div>
         <div class="meta">${e.dest_path ? `<code class="file-path">${esc(e.dest_path)}</code>` : '—'}</div></div>
-        ${h.statusPill(e.status || '—', e.status === 'completed' ? 'success' : 'neutral')}
-        <span class="meta">${esc(fmtSize(e.size_bytes))}</span></div>`).join('');
+        ${h.statusPill(view[0], view[1], { glyph: view[2] })}
+        <span class="meta num">${esc(fmtSize(e.size_bytes))}</span></div>`;
+    }).join('');
     const archived = Boolean(d.archived);
     const moreItems = [
       h.menuItem(P().rename || 'Rename', `project-rename:${d.id}`),
@@ -370,7 +384,7 @@ window.TS = window.TS || {};
           <div class="meta">${esc(goalLabel(d.goal))} · ${esc(d.dataset_stem || 'No dataset yet')}</div></div>
         <div class="project-detail-actions">
           ${h.stepper(info.steps, { className: 'project-stepper', label: `${d.name} progress` })}
-          ${h.button('Start tuning', `project-start-tuning:${d.id}`, 'secondary', archived)}
+          ${h.button('Start tuning', `project-start-tuning:${d.id}`, 'secondary small', archived)}
           ${h.menu('More', moreItems, { ariaLabel: `More actions for ${d.name}` })}
         </div>
       </div>
@@ -462,7 +476,7 @@ window.TS = window.TS || {};
     }
     return `<div class="ts-banner project-banner" role="status">
       <span>${esc(s.projectNone || 'No project selected')}</span>
-      <span>${h.button(s.projectNew || 'New project', 'project-new', 'small')}
+      <span>${h.button(s.projectNew || 'New project', 'project-new', 'ghost small')}
       ${h.button(s.projectChange || 'Change', 'project-change', 'ghost small')}</span></div>`;
   }
 
@@ -500,9 +514,9 @@ window.TS = window.TS || {};
         <div class="meta" id="project-name-helper">${esc(P().nameHelper || '')}</div></div>
       ${state.dialogKind === 'create' ? `<div class="field"><label>${esc(P().goalLabel || '')}</label><div>${goalOptionsHtml()}</div></div>` : ''}
       <div class="field-error-f" id="project-form-error" role="alert"></div>
-      <div class="row stack-3"><span></span><span>
-        ${h.button(P().cancel || 'Cancel', 'project-dialog-cancel', 'ghost small')}
-        ${h.button(submitLabel, submitAction, 'small')}</span></div>`;
+      <div class="modal-actions">
+        ${h.button(P().cancel || 'Cancel', 'project-dialog-cancel', 'ghost')}
+        ${h.button(submitLabel, submitAction, 'primary')}</div>`;
   }
 
   function openNewProject() {
@@ -632,9 +646,9 @@ window.TS = window.TS || {};
       ${blocked ? `<div class="error-card" role="alert"><p id="project-delete-blocked">${esc(d.active_run ? (P().deleteActiveRun || '') : (P().deleteActiveExport || ''))}</p></div>` : ''}
       <p class="meta">${esc(P().deleteKeepsData || '')}</p>
       <div class="field-error-f" id="project-form-error" role="alert"></div>
-      <div class="row stack-3"><span></span><span>
-        ${h.button(P().cancel || 'Cancel', 'project-dialog-cancel', 'ghost small')}
-        <button class="button ${mode === 'files' ? 'danger' : ''} small" type="button" id="project-delete-confirm" data-action="project-delete-confirm" ${blocked ? 'disabled' : ''}>${esc(confirmLabel)}</button></span></div>`;
+      <div class="modal-actions">
+        ${h.button(P().cancel || 'Cancel', 'project-dialog-cancel', 'ghost')}
+        <button class="button ${mode === 'files' ? 'danger btn-danger' : 'primary btn-primary'}" type="button" id="project-delete-confirm" data-action="project-delete-confirm" ${blocked ? 'disabled' : ''}>${esc(confirmLabel)}</button></div>`;
   }
 
   async function openDelete(id) {
@@ -671,7 +685,7 @@ window.TS = window.TS || {};
       confirm.textContent = mode === 'files'
         ? (P().deleteFilesConfirm || 'Delete project and its files')
         : (P().deleteListOnlyConfirm || 'Remove from list');
-      confirm.className = `button ${mode === 'files' ? 'danger' : ''} small`;
+      confirm.className = `button ${mode === 'files' ? 'danger btn-danger' : 'primary btn-primary'}`;
     }
   }
 
@@ -719,9 +733,10 @@ window.TS = window.TS || {};
       .replace('{imported}', String(conflict.imported_stem || stem || ''));
     openDialog('import-conflict', `<div class="label">${esc(S().projectCurrent || 'Project')}</div>
       <h2 id="project-dialog-title">${esc(body)}</h2>
-      <div class="row stack-3"><span>${h.button(P().cancel || 'Cancel', 'project-import-cancel', 'ghost small')}</span><span>
-        ${h.button(S().importConflictReplace || 'Replace data', 'project-import-replace', 'ghost small')}
-        ${h.button(S().importConflictNew || 'Start new project', 'project-import-new', 'small')}</span></div>`,
+      <div class="modal-actions">
+        ${h.button(P().cancel || 'Cancel', 'project-import-cancel', 'ghost')}
+        ${h.button(S().importConflictReplace || 'Replace data', 'project-import-replace', 'ghost')}
+        ${h.button(S().importConflictNew || 'Start new project', 'project-import-new', 'primary')}</div>`,
       '[data-action="project-import-new"]');
   }
 

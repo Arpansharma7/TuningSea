@@ -37,8 +37,8 @@ window.TS = window.TS || {};
     const banner = window.TS.projects && typeof window.TS.projects.bannerHtml === 'function'
       ? window.TS.projects.bannerHtml()
       : '';
-    return `<div class="page">
-      ${h.pageHead(section, title, copy)}
+    return `<div class="page guided-page">
+      ${h.pageHead(section, title, copy, '', { eyebrow: true, compact: true })}
       <div class="grid">
         ${banner}
         ${stepBarHtml(stepKey)}
@@ -101,12 +101,34 @@ window.TS = window.TS || {};
     }
   }
 
+  // The computer step reuses the same Machine Sense card as Projects/Runs,
+  // centred in a narrow wizard column with the one wizard action beneath it.
+  function computerFrame(bodyHtml) {
+    return `<div class="guided-computer">${bodyHtml}</div>`;
+  }
+
+  function technicalDetailsHtml(health, full) {
+    const rows = [
+      ['PID', health.pid],
+      ['Uptime', health.uptime_seconds != null ? `${health.uptime_seconds}s` : null],
+      ['Schema', health.schema_version],
+      ['Bind', health.bind ? health.bind.host : null],
+      ['OS', health.platform],
+      ['Python', health.python],
+    ];
+    const keep = full ? null : new Set(['PID', 'OS', 'Python']);
+    return rows
+      .filter(([key, value]) => (!keep || keep.has(key)) && value != null && value !== '')
+      .map(([key, value]) => `<div class="metric"><div class="row"><span>${key}</span><span>${h.esc(String(value))}</span></div></div>`)
+      .join('');
+  }
+
   async function renderComputer(generation) {
     const view = h.$('#view');
     const S = h.simple();
     if (!api.available()) {
       view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-        `<section class="card span-12 message-screen"><h1>Desktop bridge unavailable</h1><p class="muted">This build must run inside the TuningSea desktop app.</p></section>`);
+        computerFrame(`<section class="card span-12 message-screen"><h1>Desktop bridge unavailable</h1><p class="muted">This build must run inside the TuningSea desktop app.</p></section>`));
       h.finishRender(view);
       return;
     }
@@ -117,55 +139,51 @@ window.TS = window.TS || {};
       let hw = window.TS.machine.state.hardware;
       if (!hw) {
         view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-          `<section class="card span-12"><div class="label">Your computer</div><p class="muted">${h.dotMatrix('think', 'Checking')} Checking your computer...</p></section>`);
+          computerFrame(window.TS.machine.checkingCard('machine-card', 'guided-machine')));
         h.finishRender(view);
         try { hw = await window.TS.machine.ensureHardware(); } catch { hw = null; }
         if (h.isStale(generation)) return;
       }
       if (!hw) {
         view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-          `<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`);
+          computerFrame(`<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`));
         h.finishRender(view);
         return;
       }
       const ms = hw.machine_sense;
-      const gpu = hw.gpu;
-      const { color, sentence, offer, specs } = window.TS.machine.verdictSentence(ms, gpu);
+      const gpu = hw.gpu || {};
+      const { color, sentence } = window.TS.machine.verdictSentence(ms, gpu);
       if (gpu.torch_available === false) {
-        view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-          `<section class="card span-12 message-screen">
-            <h1 class="simple-verdict"><span class="light-dot light-yellow" aria-hidden="true"></span>${h.esc(S.gettingReadyTitle || 'Getting your computer ready')}</h1>
-            <p class="muted">${h.esc(specs)}</p>
-            <div id="runtime-panel">${window.TS.runtime.panelHtml()}</div>
-            <details class="details"><summary>${h.esc(S.showDetails || 'Show technical details')}</summary>
-              <div class="metric"><div class="row"><span>PID</span><span>${h.esc(health.pid)}</span></div></div>
-              <div class="metric"><div class="row"><span>OS</span><span>${h.esc(health.platform)}</span></div></div>
-              <div class="metric"><div class="row"><span>Python</span><span>${h.esc(health.python)}</span></div></div>
-            </details>
-          </section>`);
+        const runtimeCard = `<section class="card computer-panel guided-machine guided-runtime" id="machine-card" data-tier="low">
+          <div class="verdict"><div><h1 class="bright machine-runtime-title">${h.esc(S.gettingReadyTitle || 'Getting your computer ready')}</h1></div></div>
+          ${window.TS.machine.gpuIdentityHtml(gpu)}
+          ${window.TS.machine.specTilesHtml(hw)}
+          <div class="machine-runtime"><div id="runtime-panel">${window.TS.runtime.panelHtml()}</div></div>
+          <details class="details machine-tech-details"><summary>${h.esc(S.showDetails || 'Show technical details')}</summary>
+            ${technicalDetailsHtml(health, false)}
+          </details>
+        </section>`;
+        view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '', computerFrame(runtimeCard));
         h.finishRender(view);
         return;
       }
-      view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-        `<section class="card span-12 message-screen">
-          <h1 class="simple-verdict"><span class="light-dot light-${color}" aria-hidden="true"></span>${h.esc(sentence)}</h1>
-          ${offer ? `<p>${h.esc(offer)}</p>` : ''}
-          <p class="muted">${h.esc(specs)}</p>
-          ${ms.qlora && !ms.qlora.available ? `<div id="runtime-panel">${window.TS.runtime.panelHtml()}</div>` : ''}
-          <details class="details"><summary>${h.esc(S.showDetails || 'Show technical details')}</summary>
-            <div class="metric"><div class="row"><span>PID</span><span>${h.esc(health.pid)}</span></div></div>
-            <div class="metric"><div class="row"><span>Uptime</span><span>${h.esc(health.uptime_seconds)}s</span></div></div>
-            <div class="metric"><div class="row"><span>Schema</span><span>${h.esc(health.schema_version)}</span></div></div>
-            <div class="metric"><div class="row"><span>Bind</span><span>${h.esc(health.bind.host)}</span></div></div>
-            <div class="metric"><div class="row"><span>OS</span><span>${h.esc(health.platform)}</span></div></div>
-            <div class="metric"><div class="row"><span>Python</span><span>${h.esc(health.python)}</span></div></div>
-          </details>
-          ${color === 'red' ? '<p class="muted">Fast training needs an NVIDIA graphics card. You can still prepare your examples in Data.</p>' : h.button(S.start || 'Start', 'simple-start', 'big-action')}
-        </section>`);
+      const cta = color === 'red'
+        ? `<p class="guided-computer-note">Fast training needs an NVIDIA graphics card. You can still prepare your examples in Data.</p>`
+        : h.button(S.start || 'Start', 'simple-start', 'primary big-action');
+      const card = window.TS.machine.machineSense(hw, null, false, true, {
+        id: 'machine-card',
+        className: 'guided-machine',
+        headline: sentence,
+        hideCheck: true,
+        promoteRuntime: true,
+        primaryActionHtml: cta,
+        extraDetailsHtml: technicalDetailsHtml(health, true),
+      });
+      view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '', computerFrame(card));
     } catch {
       if (h.isStale(generation)) return;
       view.innerHTML = pageWrap('computer', 'Guided setup', S.checkTitle || 'Your computer', '',
-        `<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`);
+        computerFrame(`<section class="card span-12 message-screen"><h1>Could not check this computer</h1><p class="muted">The local service did not respond.</p>${h.button('Retry check', 'backend-retry')}</section>`));
     }
     h.finishRender(view);
   }
@@ -216,13 +234,13 @@ window.TS = window.TS || {};
           <div class="metric"><div class="row"><span>${h.esc(item.display_name)}</span><span>${h.esc(item.adapter.size_bytes ? (item.adapter.size_bytes / h.GB).toFixed(2) + ' GB' : '')}</span></div></div>
           <div data-export-panel="${h.esc(item.run_id)}:adapter" data-plain="1">${window.TS.library.exportStatusHtml(copyRecord, true)}</div>
           ${copyDone ? `
-            ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'big-action')}
-            ${h.button(S.saveDone || 'Done', 'guided-goto-projects', 'ghost')}`
+            <div class="cta-row">${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'big-action primary')}
+            ${h.button(S.saveDone || 'Done', 'guided-goto-projects', 'big-action ghost')}</div>`
           : copyActive ? `
-            ${h.button(S.saveCopyWorking || 'Preparing your copy…', `library-export:adapter:${item.run_id}`, 'big-action', true)}`
+            <div class="cta-row">${h.button(S.saveCopyWorking || 'Preparing your copy…', `library-export:adapter:${item.run_id}`, 'big-action primary', true)}</div>`
           : `
-            ${h.button(S.saveCopyButton || 'Save a copy of my model', `library-export:adapter:${item.run_id}`, 'big-action')}
-            ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'ghost')}`}
+            <div class="cta-row">${h.button(S.saveCopyButton || 'Save a copy of my model', `library-export:adapter:${item.run_id}`, 'big-action primary')}
+            ${h.button(S.tryTitle || 'Try it', 'simple-goto-try', 'big-action ghost')}</div>`}
         ` : `
           <p class="muted">${h.esc(S.saveNeedRun || 'Train a model first.')}</p>
           ${h.button(S.backToData || 'Back to your examples', 'simple-back-data', 'big-action')}`}

@@ -852,6 +852,12 @@ def create_app(
             await run_in_threadpool(terminate_current_for_shutdown)
         except Exception:  # noqa: BLE001 - shutdown must proceed regardless
             logger.exception("training termination during shutdown failed", extra={"extra": {}})
+        try:
+            from .evaluation.compare import release_inference_worker
+
+            await run_in_threadpool(release_inference_worker)
+        except Exception:  # noqa: BLE001 - shutdown must proceed regardless
+            logger.exception("inference worker release during shutdown failed", extra={"extra": {}})
         if on_shutdown is not None:
             asyncio.get_running_loop().create_task(_exit_after_response(on_shutdown))
         return {"status": "shutting_down"}

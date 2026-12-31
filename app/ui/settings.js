@@ -150,7 +150,7 @@ window.TS = window.TS || {};
       ? `<div class="meta">Last saved ${h.esc(new Date(s.updated_at).toLocaleString('en-GB', { hour12: false }))}</div>`
       : '<div class="meta">Using defaults.</div>';
     return `<div class="page settings-page">
-      ${h.pageHead('App preferences', 'Settings', '')}
+      ${h.pageHead('App preferences', 'Settings', '', '', { eyebrow: true, compact: true })}
       <div class="grid settings-grid">
         <section class="card span-6 settings-card">
           <div class="card-head"><h2>General</h2></div>
@@ -183,16 +183,18 @@ window.TS = window.TS || {};
             <label for="data-directory">Data folder</label>
             <input id="data-directory" type="text" value="${h.esc(s.data_directory)}" autocomplete="off" spellcheck="false" data-action="settings-path-input" />
           </div>
-          <div class="meta">Datasets, exports, and new training outputs.</div>
           <div class="meta form-error" id="settings-error" role="alert" hidden></div>
-          <div class="settings-actions">${h.button('Save location', 'settings-save', 'secondary', !storageDirty)} ${updated}</div>
+          <div class="settings-actions">${h.button('Save location', 'settings-save', 'secondary small', !storageDirty)} ${updated}</div>
         </section>
 
         ${mode === 'advanced' ? `<section class="card span-6 settings-card">
           <div class="card-head"><h2>Training</h2></div>
           <div class="settings-list">
             <div class="setting-row"><div><div class="item-title">Checkpoints after a run</div><div class="muted">The trained adapter is always kept.</div></div>
-              <span>${h.button('Keep last', 'settings-keep-last', keepAll ? 'ghost small' : 'small')} ${h.button('Keep all', 'settings-keep-all', keepAll ? 'small' : 'ghost small')}</span></div>
+              ${h.segmented([
+                { value: 'last', label: 'Keep last', action: 'settings-keep-last' },
+                { value: 'all', label: 'Keep all', action: 'settings-keep-all' },
+              ], keepAll ? 'all' : 'last', null, { label: 'Checkpoints to keep' })}</div>
           </div>
           <div class="label stack-4">Reliability & privacy</div>
           <div class="settings-list">
@@ -202,7 +204,7 @@ window.TS = window.TS || {};
             ${privacyRow('Share anonymous usage data', 'Basic stability info only.')}
           </div>
           ${hasGatedModel ? `<div class="label stack-4">Hugging Face token</div>
-          <div class="row stack-2"><span class="field field-grow"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_?"></span><span>${h.button('Save token', 'token-save', 'small')}</span></div>
+          <div class="row stack-2"><span class="field field-grow"><input id="hf-token" type="password" autocomplete="off" placeholder="hf_?"></span><span>${h.button('Save token', 'token-save', 'secondary')}</span></div>
           <div class="meta" id="token-status"></div>` : ''}
         </section>
 
@@ -214,7 +216,7 @@ window.TS = window.TS || {};
           </div>
           <div class="meta">${sameStorageRoot ? 'Moves app data after a verified copy.' : 'Moves the app data folder; the current dataset/export folder stays where it is.'}</div>
           <div class="meta" id="storage-disk-result" role="status"></div>
-          <div class="settings-actions">${h.button('Choose folder', 'storage-choose:settings', 'ghost small')} ${h.button('Check space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data', 'storage-move', 'secondary small')}</div>
+          <div class="settings-actions">${h.button('Choose folder', 'storage-choose:settings', 'ghost small')} ${h.button('Check space', 'storage-disk-check:settings', 'ghost small')} ${h.button('Move data', 'storage-move', 'primary small')}</div>
         </section>
 
         <section class="card span-12 settings-card">
@@ -226,7 +228,6 @@ window.TS = window.TS || {};
           </details>
         </section>` : ''}
 
-        ${window.TS.machine.state.hardware ? window.TS.machine.machineSense(window.TS.machine.state.hardware, window.TS.machine.state.preflight, false, false) : `<section class="card span-12"><div class="label">Your computer</div><p class="muted">Hardware check unavailable right now.</p></section>`}
       </div>
     </div>`;
   }
@@ -274,6 +275,13 @@ window.TS = window.TS || {};
       return;
     }
     const generation = h.bumpGeneration();
+    if (!state.cache) {
+      view.innerHTML = `<div class="page">
+        ${h.pageHead('App preferences', 'Settings', '', '', { eyebrow: true, compact: true })}
+        <div class="grid">${h.loadingCard('settings')}</div>
+      </div>`;
+      h.finishRender(view);
+    }
     try {
       if (!state.cache) {
         const res = await api.getSettings();
@@ -297,12 +305,6 @@ window.TS = window.TS || {};
         if (api.ok(cat) && cat.data) hasGatedModel = (cat.data.models || []).some((m) => m.gated);
       } catch { /* no gated models assumed */ }
       if (h.isStale(generation)) return;
-      if (!window.TS.machine.state.hardware) {
-        void window.TS.machine.ensureHardware().then(() => {
-          if (h.isStale(generation)) return;
-          if (window.TS.shell && window.TS.shell.currentRoute() === 'settings') window.TS.shell.render('settings');
-        }).catch(() => null);
-      }
       const mode = (window.TS.guided && window.TS.guided.state.mode) || 'simple';
       // Storage overview is shown in Advanced mode only.
       const storagePromise = mode === 'advanced' ? loadStorage() : null;
@@ -422,7 +424,7 @@ window.TS = window.TS || {};
     h.openModal(`<div class="label">Move data folder</div>
       <h2>Move the app data folder to <code class="file-path">${h.esc(target)}</code>?</h2>
       <p class="muted">TuningSea will copy the app data folder — your models, training runtime, app database and caches — to the new folder, verify every file, and only then remove the old copy. Datasets, exports and new training outputs move only when they are inside that app data folder; a separate datasets folder stays where it is. This can take a while for large models. Training, exports and downloads must not be running.</p>
-      <div class="row stack-3"><span></span><span>${h.button('Cancel', 'storage-move-cancel', 'ghost small')} ${h.button('Move data here', 'storage-move-confirm', 'small')}</span></div>`);
+      <div class="modal-actions">${h.button('Cancel', 'storage-move-cancel', 'ghost')}${h.button('Move data here', 'storage-move-confirm', 'primary')}</div>`);
   }
 
   async function doMove() {
@@ -475,7 +477,7 @@ window.TS = window.TS || {};
       ${size != null ? `<p class="muted">Size: ${h.esc(fmtSize(size))}</p>` : ''}
       ${path ? `<p class="meta"><code class="file-path">${h.esc(path)}</code></p>` : ''}
       <p class="muted">This permanently deletes its files on this computer. This cannot be undone.${kind === 'run' ? ' A run that is still running can never be deleted — stop or pause it first.' : ''}</p>
-      <div class="row stack-3"><span></span><span>${h.button('Cancel', 'storage-delete-cancel', 'ghost small')} ${h.button('Delete', 'storage-delete-confirm', 'danger small')}</span></div>`);
+      <div class="modal-actions">${h.button('Cancel', 'storage-delete-cancel', 'ghost')}${h.button('Delete', 'storage-delete-confirm', 'danger')}</div>`);
   }
 
   async function doDelete() {
@@ -528,7 +530,7 @@ window.TS = window.TS || {};
       <h2>Delete ${toDelete.length} old backup${toDelete.length === 1 ? '' : 's'}?</h2>
       ${toDelete.map((f) => `<p class="meta">${h.esc(f.name)} · ${h.esc(fmtSize(f.bytes))} · ${h.esc(fmtDateTime(f.modified_at))}</p>`).join('')}
       <p class="muted">This frees ${h.esc(fmtSize(freed))}. The newest backup (${h.esc(files[0].name)}) is kept. This cannot be undone. A backup can contain saved test answers from evaluations.</p>
-      <div class="row stack-3"><span></span><span>${h.button('Cancel', 'storage-delete-old-backups-cancel', 'ghost small')} ${h.button('Delete old backups', 'storage-delete-old-backups-confirm', 'danger small')}</span></div>`);
+      <div class="modal-actions">${h.button('Cancel', 'storage-delete-old-backups-cancel', 'ghost')}${h.button('Delete old backups', 'storage-delete-old-backups-confirm', 'danger')}</div>`);
   }
 
   async function doDeleteOldBackups() {
@@ -587,7 +589,7 @@ window.TS = window.TS || {};
       </div>
       <div class="meta" id="first-run-status" role="status"></div>
       <div class="first-run-actions">
-        ${h.button('Choose folder', 'storage-choose:first-run', 'ghost small')}
+        ${h.button('Choose folder', 'storage-choose:first-run', 'ghost')}
         <span class="first-run-actions-main">${h.button('Continue', 'first-run-use', 'primary')}</span>
       </div>
     </div>`);
@@ -599,7 +601,7 @@ window.TS = window.TS || {};
     if (!status) return Promise.resolve(null);
     if (!target) { status.textContent = 'Choose a folder first.'; return Promise.resolve(null); }
     status.textContent = 'Checking space...';
-    return api.storageCheck(target).then((res) => {
+    return api.storageDiskCheck(target).then((res) => {
       if (!api.ok(res) || !res.data) {
         status.textContent = (res && res.data && res.data.error && res.data.error.message) || 'Could not check that folder.';
         return null;
